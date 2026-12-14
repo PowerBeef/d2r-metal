@@ -18,7 +18,33 @@
 *.mobileprovision
 *.provisionprofile
 # Switch 密钥文件（./setup.sh 解包游戏时用） | Switch key files (used by ./setup.sh to extract the game)
-prod.keys
-title.keys
+*.[kK][eE][yY][sS]
+*[kK][eE][yY][sS]*.[zZ][iI][pP]
 /private/
 /artifacts/
+
+# Private raw audio and GPU captures
+*.pcm
+*.gputrace/
+*.nvncap
+*.nvncap.*
+
+# Local game packages
+*.[nN][sS][pP]
+*.[xX][cC][iI]
+
+# Machine-specific editor indexes
+/compile_commands.json
+/.cache/clangd/
+/.ruff_cache/
+
+# Private engine databases and recovery copies
+*.gpr
+*.rep/
+*.gzf
+*.gar
+**/re/ghidra/
+**/re/export/
+**/re/notes/
+**/re/snap/
+**/re/recovered/

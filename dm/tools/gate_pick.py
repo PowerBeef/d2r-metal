@@ -28,6 +28,7 @@ auto never picks core, full, long or device: ask for those tiers by name.
 import argparse
 import fnmatch
 import glob
+import shlex
 import json
 import os
 import re
@@ -49,6 +50,14 @@ RULES = [
     ('docs/*', 'unit', 'docs'),
     ('LICENSE', 'unit', 'docs'),
     ('.github/*', 'unit', 'GitHub CI (runs there)'),
+    ('.codex/*', 'unit', 'Codex project settings'),
+    ('.agents/skills/*', 'unit', 'project skills'),
+    ('dm/verify/dev.sh', 'unit', 'local development checks'),
+    ('pyrightconfig.json', 'unit', 'Python editor settings'),
+    ('dm/tools/compdb.py', 'unit', 'clangd index generation'),
+    ('dm/verify/test_dev.py', 'unit', 'workflow tests'),
+    ('dm/tools/check_update.py', 'unit', 'read-only game version check'),
+    ('dm/tools/audio_qc.py', 'unit', 'PCM analysis'),
     ('dm/switches.tsv', 'unit', 'the switch registry (quick_switches)'),
     # Full: what only the apps, the replays or the picture sets exercise
     ('dm/gfx/tests/nvn_replay*', 'full', 'the frame replayer (full_rays_replay)'),
@@ -107,7 +116,9 @@ def changed(base, root=ROOT):
         mb = git(root, 'merge-base', 'HEAD', base).strip()
     except subprocess.CalledProcessError:
         mb = 'HEAD'
-    files = set(git(root, 'diff', '--name-only', '--no-renames', mb).split()) | set(git(root, 'ls-files', '--others', '--exclude-standard').split())
+    files = set(git(root, 'diff', '--name-only', '-z', '--no-renames', mb).split('\0'))
+    files.update(git(root, 'ls-files', '-z', '--others', '--exclude-standard').split('\0'))
+    files.discard('')
     return mb, sorted(f for f in files if f not in SETUP_FILES)
 
 
@@ -181,8 +192,9 @@ def checks(files, root=ROOT):
     for pattern, cmd, what in CHECKS:
         for f in files:
             if not fnmatch.fnmatchcase(f, pattern) or classify(f, root)[0] == 'unit': continue
+            if f.startswith('dm/verify/scenarios/manual/'): continue
             if pattern.endswith('.scn') and (scenario_tier(f, root) != 'core' or not os.path.exists(os.path.join(root, f))): continue
-            out.setdefault(cmd.replace('{file}', f), (what, []))[1].append(f)
+            out.setdefault(cmd.replace('{file}', shlex.quote(f)), (what, []))[1].append(f)
     return [(cmd, what, fs) for cmd, (what, fs) in out.items()]
 
 

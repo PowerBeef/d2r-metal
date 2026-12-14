@@ -15,7 +15,10 @@ void *objmap_del(const void *k) { for (int i = 0; i < 8; i++) if (om[i].k == k) 
 static _Atomic int g_sig;
 void hle_signal_system_event(void *g) { (void)g; atomic_fetch_add_explicit(&g_sig, 1, memory_order_seq_cst); }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }   // 真实现要客体线程 + SDK 内核事件；单测只数触发次数 | the real implementation needs a guest thread + SDK kernel event; the unit test only counts triggers
-int main(void) {
+int main(int argc, char **argv) {
+    int require_output = argc == 2 && !strcmp(argv[1], "--require-output");
+    if (argc != 1 && !require_output) return 2;
+    setenv("DM_AUDIO", "0", 1);
     {   // 5.1 下混（期望按 Q15 系数手算：0.707·0.707 = 16384/32768 = 0.5，0.707 = 23170/32768）：顺序 左前 右前 中置 低音 左后 右后 | 5.1 downmix (expected values worked out by hand from the Q15 coefficients: 0.707*0.707 = 16384/32768 = 0.5, 0.707 = 23170/32768): order front left, front right, centre, LFE, rear left, rear right
         static const struct { int16_t in[6]; int16_t l, r; const char *what; } c[] = {
             { { 0, 0, 10000, 0, 0, 0 }, 5000, 5000, "只有中置（对白）→ 左右各 5000" },
@@ -64,11 +67,14 @@ int main(void) {
     char out2[64]; gbuf b2[6]; static int16_t pcm2[6][4800 * 2]; g_sig = 0;
     if (h_au_Open(out2, ev, NULL, prm)) return 1;
     for (int i = 0; i < 6; i++) { h_au_SetBuf(&b2[i], pcm2[i], sizeof pcm2[i], sizeof pcm2[i]); h_au_Append(out2, &b2[i]); }
-    t0 = now_ns(); h_au_Start(out2);
+    uint64_t start_calls = dm_audio_render_calls(), paused_calls = start_calls;
+    h_au_Start(out2);
+    int real = ao(out2)->au != NULL;
+    t0 = now_ns();
     int got2 = 0, order_ok = 1, susp = 0, resumed = 0;
     while (got2 < 6 && now_ns() - t0 < 10000000000ull) {
         uint64_t ms = (now_ns() - t0) / 1000000;
-        if (!susp && ms >= 150) { dm_audio_suspend(1); susp = 1; }
+        if (!susp && ms >= 150) { dm_audio_suspend(1); paused_calls = dm_audio_render_calls(); susp = 1; }
         if (susp && !resumed && ms >= 350) { dm_audio_suspend(0); resumed = 1; }
         gbuf *r = h_au_Released(out2);
         if (!r) { usleep(1000); continue; }
@@ -79,5 +85,14 @@ int main(void) {
     int sig2 = atomic_load_explicit(&g_sig, memory_order_acquire);
     int ok2 = got2 == 6 && order_ok && sig2 == 6 && total > 520;
     printf("暂停 / 恢复：释放 %d/6 按序=%d 事件 %d（期望 6）总时长下限 520 ms，真结果 %.0f ms %s\n", got2, order_ok, sig2, total, ok2 ? "✓" : "✗");
-    return !ok2;
+    if (!ok2 || !susp || !resumed) return 1;
+    if (!real) {
+        puts("⚪ AUDIO real output unavailable, only the silent sink was exercised");
+        return require_output ? 3 : 0;
+    }
+    uint64_t before = paused_calls - start_calls, after = dm_audio_render_calls() - paused_calls;
+    int callbacks = before > 0 && after > 0 && !g_suspended;
+    printf("AUDIO %s callbacks before=%llu after=%llu\n", callbacks ? "OK" : "RED",
+           (unsigned long long)before, (unsigned long long)after);
+    return !callbacks;
 }

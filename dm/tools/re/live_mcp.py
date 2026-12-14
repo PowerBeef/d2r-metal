@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# MCP server `dm-live`: the live analysis harness as tools for a Claude Code session (stdio; run with $DM_ROOT/re/venv/bin/python, which has
+# MCP server `dm-live`: the live analysis harness as tools for an MCP client (stdio; run with $DM_ROOT/re/venv/bin/python, which has
 # the mcp package). It keeps one headless game alive between calls, so a session can ask a question of the running game step by step:
 #   game_start / game_step / game_stop   a headless CLI game with the live hooks on; each step is a scenario line (the control port's commands,
 #                                        `live do=add …`, `stick 0 1 frames=60`, `state`, `expect …`); its outputs land in a run of the run store
@@ -8,7 +8,7 @@
 #   report / counts / cover / cover_diff / edges / view / ingest   the run store's reports (live.py) and the write-back (re.sh ingest)
 #   cost / draws / writes / replay / feature_map                   call costs, tagged draws, watch records by tick, a recorded session replayed
 #                                                                  with new hooks, and the map of code by feature (featuremap.py)
-# Register (main checkout): claude mcp add dm-live -s local -- "$DM_ROOT/re/venv/bin/python" -I "$PWD/dm/tools/re/live_mcp.py"
+# Optional local command from the main checkout: "$DM_ROOT/re/venv/bin/python" -I "$PWD/dm/tools/re/live_mcp.py"
 # What the tools return names game functions and carries runtime values: for the session only, never for a commit, an issue or a web page.
 # One game run at a time: game_start refuses while a session is up.
 import contextlib

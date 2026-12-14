@@ -1,0 +1,9 @@
+{
+  "include": ["dm/tools", "dm/verify", "dm/ios/tools", "dm/gfx/tools"],
+  "exclude": ["**/__pycache__", "dm/third_party", "artifacts"],
+  "extraPaths": ["dm/tools", "dm/verify", "dm/ios/tools"],
+  "venvPath": "artifacts",
+  "venv": "ci-venv",
+  "pythonVersion": "3.14",
+  "typeCheckingMode": "basic"
+}

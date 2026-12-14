@@ -54,7 +54,9 @@ def newest(p):   # the newest mtime inside p (a run folder counts as recent whil
 
 
 def current_chain():
-    try: m = re.search(r'#define DMSH_CHAIN "([0-9a-f]{12})"', open(os.path.join(REPO, 'dm', 'gfx', 'nvn', 'dmsh_chain.h'), encoding='utf-8').read())
+    try:
+        with open(os.path.join(REPO, 'dm', 'gfx', 'nvn', 'dmsh_chain.h'), encoding='utf-8') as header:
+            m = re.search(r'#define DMSH_CHAIN "([0-9a-f]{12})"', header.read())
     except OSError: m = None
     return m.group(1) if m else None
 

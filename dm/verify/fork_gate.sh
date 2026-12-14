@@ -18,7 +18,7 @@
 #   long   on demand (1.5-2.5 h): benchmarks (first, while the machine is cool), random play, sanitizer hosts, fnfuzz
 #   device the real phone (when it is there): smoke.sh, lifecycle.sh
 #   A red step in quick or unit stops the run there when later tiers were asked for (DM_GATE_KEEP_GOING=1 runs them anyway)
-#   Results: $DM_ROOT/run/gate/<time>_<tiers>/ (one folder per step: log.txt, result.json, junit.xml), summary.json; latest points at the most recent run
+#   Results: $DM_ROOT/run/gate/<time>_<tiers>_<pid>/ (one folder per step: log.txt, result.json, junit.xml), summary.json; latest points at the most recent run
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; DM="$ROOT/dm"
 export DM_ROOT="${DM_ROOT:-$HOME/dm-work}"
@@ -47,8 +47,10 @@ if [ "${TIERS[*]}" = auto ]; then   # what a change runs (quick unit), after the
   read -ra TIERS <<< "$(head -1 <<< "$PICK")"; tail -n +2 <<< "$PICK"
 fi
 for t in "${TIERS[@]}"; do case "$t" in quick|unit|core|full|long|device) ;; *) echo "🔴 未知层 | unknown tier: $t"; gate_abort "unknown tier: $t";; esac; done
-OUT="$DM_ROOT/run/gate/$(date +%Y%m%d_%H%M%S)_$(IFS=_; echo "${TIERS[*]}")"; mkdir -p "$OUT"; ln -sfn "$OUT" "$DM_ROOT/run/gate/latest"
-STEPS="$OUT/steps.tsv"; : > "$STEPS"
+OUT="$DM_ROOT/run/gate/$(date +%Y%m%d_%H%M%S)_$(IFS=_; echo "${TIERS[*]}")_$$"
+mkdir -p "$OUT" || gate_abort "cannot create gate directory $OUT"
+ln -sfn "$OUT" "$DM_ROOT/run/gate/latest" || gate_abort "cannot update gate/latest"
+STEPS="$OUT/steps.tsv"; : > "$STEPS" || gate_abort "cannot write steps.tsv"
 # Informational steps (measurements with no threshold): a RED verdict is recorded as INFO and doesn't make the gate red; ERROR (a timeout, a command
 # that could not start) still does
 INFO_STEPS="long_pso_cold"
@@ -57,7 +59,7 @@ INFO_STEPS="long_pso_cold"
 UNAVAIL_OK="$DM_ROOT/gate/unavailable_ok.tsv"
 HEAD_SHA=$(git -C "$ROOT" rev-parse --short HEAD); DIRTY=$(git -C "$ROOT" status --porcelain -- . ':!dm/gfx/tools/dmsh_chain.lock' ':!dm/gfx/nvn/dmsh_chain.h' ':!dm/gfx/nvn/c1_full.tsv' | wc -l | tr -d ' ')
 T0=$SECONDS
-echo "FORKGATE 开始 | start: 层 | tiers ${TIERS[*]} @ $HEAD_SHA（未提交改动 | uncommitted changes: $DIRTY）→ $OUT"
+echo "FORKGATE 开始 | start: 层 | tiers ${TIERS[*]} @ ${HEAD_SHA} (uncommitted changes ${DIRTY})→ $OUT"
 
 # GNU timeout (coreutils, docs/DEPENDENCIES.md) bounds the touch cases and the rewrite regression. A stand-in that ran them without a limit used to hide
 # a hang, so every tier past quick needs the real one
@@ -75,7 +77,7 @@ step() {   # step <名字 | name> <超时秒 | timeout s> -- <命令 | command�
   local rc=$? v; case $rc in 0) v=OK;; 1) v=RED;; *) v=ERROR;; esac
   if [ "$v" = RED ]; then case " $INFO_STEPS " in *" $name "*) v=INFO;; esac; fi   # an informational step's RED is reported, not counted
   local un ux; read -r un ux <<< "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(len(r.get("unavailable", [])), len(r.get("unexpected_unavailable", [])))' "$d/result.json" 2>/dev/null || echo 0 0)"
-  printf '%s\t%s\t%s\t%s\n' "$name" "$v" "$((SECONDS - s))" "$un" >> "$STEPS"
+  printf '%s\t%s\t%s\t%s\n' "$name" "$v" "$((SECONDS - s))" "$un" >> "$STEPS" || gate_abort "cannot record gate step"
   printf '%-28s %-5s %4ss%s%s\n' "$name" "$v" "$((SECONDS - s))" "$([ "$un" != 0 ] && echo "  ⚪ $un 项不可用 | unavailable")" "$([ "${ux:-0}" != 0 ] && echo ", $ux not expected here ($UNAVAIL_OK)")"
 }
 lock_on() {   # 开窗的层持 Mac 游戏锁；子进程见 XT_LOCK_HELD=1 就不再取 | tiers that open windows hold the Mac game lock; children see XT_LOCK_HELD=1 and do not take it again
@@ -83,16 +85,24 @@ lock_on() {   # 开窗的层持 Mac 游戏锁；子进程见 XT_LOCK_HELD=1 就�
   source "$DM/ios/tools/mlock.sh" && mlock_acquire "fork_gate ${TIERS[*]} ~$1 min" || { echo "🔴 拿不到 Mac 游戏锁 | could not take the Mac game lock"; gate_abort "could not take the Mac game lock"; }
   trap mlock_release EXIT
 }
-scenarios() {   # 精选场景：scenarios/*.scn（不含 saves/ 生成器与 faults/） | curated scenarios: scenarios/*.scn (not the saves/ generators or faults/)
-  ls "$DM/verify/scenarios/"*.scn
+# Keep each path as one argument, including in checkouts with spaces (macOS Bash 3.2).
+split_scenarios() {
+  local path rc
+  headless=()
+  front=()
+  for path in "$@"; do
+    grep -qE '^[[:space:]]*(app|background|system_quit|swipe_away|fe|front)([[:space:]]|$)' "$path"
+    rc=$?
+    case $rc in
+      0) front+=("$path");;
+      1) headless+=("$path");;
+      *) gate_abort "cannot classify scenario $path";;
+    esac
+  done
 }
-# Steps that need a front end (the app command and its macros, front-end test input fe), and the `front` header: a headless host has none
-FRONT_RE='^[[:space:]]*(app|background|system_quit|swipe_away|fe|front)([[:space:]]|$)'
-headless_scenarios() { for f in "$@"; do grep -qE "$FRONT_RE" "$f" || echo "$f"; done; }
-front_scenarios() { for f in "$@"; do grep -qE "$FRONT_RE" "$f" && echo "$f"; done; }
 par_scenarios() {   # par_scenarios <backend> <并行数 | jobs> <文件… | files…>：每个场景单独一个 scenario.py 进程 | one scenario.py process per scenario
   local be=$1 jobs=$2; shift 2
-  printf '%s\n' "$@" | xargs -P "$jobs" -I{} python3 "$DM/tools/scenario.py" run {} --backend "$be" --headless
+  printf '%s\0' "$@" | xargs -0 -P "$jobs" -n 1 python3 "$DM/tools/scenario.py" run --backend "$be" --headless
 }
 export -f par_scenarios
 scn_run() {   # scn_run <scenario.py run arguments…>: windowed runs are background runs; a front one that stays disturbed is not judged (exit 3, ⚪ line) = unavailable, not red
@@ -154,9 +164,10 @@ for tier in "${TIERS[@]}"; do
     ;;
   core)
     make -C "$DM/host" -s >/dev/null 2>&1 || { echo "🔴 宿主编译失败 | host build failed"; gate_abort "host build failed"; }
-    step core_scenarios 1200 -- bash -c 'par_scenarios cli 3 "$@"' _ $(headless_scenarios $(scenarios))
+    split_scenarios "$DM/verify/scenarios/"*.scn
+    step core_scenarios 1200 -- bash -c 'par_scenarios cli 3 "$@"' _ "${headless[@]}"
     lock_on 10
-    step core_front_scenarios 900 -- bash -c 'scn_run "$@" --backend cli' _ $(front_scenarios $(scenarios))   # windowed, one at a time, in the background (front-end lifecycle: minimize / quit)
+    step core_front_scenarios 900 -- bash -c 'scn_run "$@" --backend cli' _ "${front[@]}"   # windowed, one at a time, in the background (front-end lifecycle: minimize / quit)
     step core_touchcases 900 -- bash -c touch_cases
     # The picture chain at this Mac's Recommended on the CLI host (scenarios/picture: SMAA, 16x, shadows, 3D 75% with the MetalFX 3D pass, AA switched live)
     step core_picture 900 -- bash -c 'par_scenarios cli 2 "$@"' _ "$DM/verify/scenarios/picture/rec.scn" "$DM/verify/scenarios/picture/rec75.scn" "$DM/verify/scenarios/picture/recfg.scn" "$DM/verify/scenarios/picture/rect.scn" "$DM/verify/scenarios/picture/rec75t.scn" "$DM/verify/scenarios/picture/aa_toggle.scn"
@@ -172,11 +183,11 @@ for tier in "${TIERS[@]}"; do
     lock_on 15
     step full_macapp_build 900 -- bash -c fresh_mac_app
     # Background runs at this Mac's Recommended picture (DM_TEST_VIDEO_FIRSTBOOT=1: Display Mode = full screen, emulated off screen, the same drawable as real full screen)
-    step full_macapp_scenarios 1800 -- bash -c 'DM_TEST_VIDEO_FIRSTBOOT=1 scn_run "$@" --backend mac-app' _ $(scenarios)
+    step full_macapp_scenarios 1800 -- bash -c 'DM_TEST_VIDEO_FIRSTBOOT=1 scn_run "$@" --backend mac-app' _ "$DM/verify/scenarios/"*.scn
     step full_pso_mac 900 -- python3 "$DM/tools/pso_seed.py" gate --backend mac-app   # warm-up coverage on the Mac App test copy at this Mac's Recommended
     step full_smoke_mac 900 -- bash "$DM/ios/tools/smoke_mac.sh" 1   # 也按 HEAD 重出 iOS 包的 Mac 版（ios-mac 场景用它） | also rebuilds the iOS package for the Mac from HEAD (the ios-mac scenarios use it)
     step full_pso_ios 900 -- python3 "$DM/tools/pso_seed.py" gate --backend ios-mac   # and on the iOS package smoke_mac has just rebuilt
-    step full_iosmac_scenarios 1800 -- bash -c 'scn_run "$@" --backend ios-mac' _ $(scenarios)   # front runs (the iOS package takes the front): a disturbed one is redone, then ⚪
+    step full_iosmac_scenarios 1800 -- bash -c 'scn_run "$@" --backend ios-mac' _ "$DM/verify/scenarios/"*.scn   # front runs (the iOS package takes the front): a disturbed one is redone, then ⚪
     step full_metal_validation 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/enter_game.scn" --backend cli --headless --metal-validation api
     step full_metal_validation_rec 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/picture/recfg.scn" --backend cli --headless --metal-validation api   # at the Recommended picture
     step full_metal_validation_rt 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/picture/recfg.scn" --backend cli --headless --metal-validation api --env DM_RT=1   # the same, with ray tracing on
@@ -187,8 +198,9 @@ for tier in "${TIERS[@]}"; do
     step full_golden_shots 1200 -- bash -c 'python3 "$DM/verify/golden.py" shots check; rc=$?; [ $rc -eq 3 ] && exit 0; exit $rc'
     step full_rays_replay 1800 -- bash "$DM/verify/rays_replay.sh" check   # the Mac's ray planes byte for byte against a kept capture (⚪ until recorded)
     step full_golden_picture 2400 -- bash -c 'python3 "$DM/verify/golden.py" shots check --set orig,conv,rect,rec75,rec75t,phone; rc=$?; [ $rc -eq 3 ] && exit 0; exit $rc'   # FLIP sets (screenshot_gate.md)
-    step full_faults 1200 -- bash -c 'par_scenarios cli 3 "$@"' _ $(headless_scenarios "$DM/verify/scenarios/faults/"*.scn)   # 故障矩阵（scenarios/faults/README.md） | the fault matrix (scenarios/faults/README.md)
-    step full_faults_front 600 -- bash -c 'scn_run "$@" --backend cli' _ $(front_scenarios "$DM/verify/scenarios/faults/"*.scn)
+    split_scenarios "$DM/verify/scenarios/faults/"*.scn
+    step full_faults 1200 -- bash -c 'par_scenarios cli 3 "$@"' _ "${headless[@]}"   # 故障矩阵（scenarios/faults/README.md） | the fault matrix (scenarios/faults/README.md)
+    step full_faults_front 600 -- bash -c 'scn_run "$@" --backend cli' _ "${front[@]}"
     ;;
   long)
     lock_on 120
@@ -222,7 +234,7 @@ for tier in "${TIERS[@]}"; do
       step device_smoke 1800 -- bash "$DM/ios/tools/smoke.sh"
       step device_lifecycle 1800 -- bash "$DM/ios/tools/lifecycle.sh"
     else
-      printf 'device\tUNAVAIL\t0\t1\n' >> "$STEPS"; echo "⚪ device 不可用：手机不在 | unavailable: the phone is not reachable"
+      printf 'device\tUNAVAIL\t0\t1\n' >> "$STEPS" || gate_abort "cannot record gate step"; echo "⚪ device 不可用：手机不在 | unavailable: the phone is not reachable"
     fi
     ;;
   esac

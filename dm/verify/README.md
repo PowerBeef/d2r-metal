@@ -11,6 +11,8 @@ Terms used throughout this directory:
 - **Run directory**: the directory holding all the output of one run (logs, screenshots, record files).
 - `$DM_ROOT`: the workspace root, default `~/dm-work`. Game files, build outputs, baselines and run artifacts all live under it and never go into the repository.
 
+See [local development checks](../../docs/CODEX.md), [audio QC](AUDIO.md) and [benchmarks](bench/README.md) for focused workflows.
+
 ## What you need for what you run
 
 | What you need | What you can run |

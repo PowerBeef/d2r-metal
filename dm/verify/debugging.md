@@ -74,7 +74,7 @@ When the host ends through its own exit paths it prints one `PROBE_SUMMARY <name
 - **Record once, ask many times:** `live.py replay <recording> --hooks <file>` replays a `replay.py` recording (the golden routes are in `$DM_ROOT/data/switch/golden/replay`) with the file's hooks and `watch` lines armed from the start, compares the per-tick state with the recording (a hook that changed the game shows as the first divergent tick) and reports the run. The `walk` route with a watch and two hooks: identical over 799 ticks. Mid-game rows by tick: the same replay with a watch on a renderer field written every frame lists its writer at ticks 400 and 401 (`live.py writes --tick 400-401`), and a live watch on the hero's position during a walk shows two writers at each tick, the unit-light update and the transform update.
 - **The map of code by feature:** `dm/tools/re/featuremap.py run <plan>` drives a headless game through a plan of actions (scenario steps under `action <label>`), trapping every block again before each action and dumping what ran after it; what an action ran less what runs while idle is its own code, and each function is tagged by the actions it ran in (`ui/inventory`, `area/* (13)`, `shared: area x13, combat x2`), with whether it ever runs while idle. The first plan (`featuremap_basic.plan`: two panels, walking, seven areas, a fight) takes 96 s for 12 actions and tagged about 5,000 functions; `featuremap_wide.plan` (the combined panel's tabs, the waypoint, the stash, an NPC's dialog, the skill buttons, a save, two fights, 14 areas over the five acts) takes 4 minutes for 41 windows and tagged 5,824 (4,965 that never run while idle); `merge` adds a run to `$DM_ROOT/re/live/features.tsv`, which the `dm-live` `lookup` tool shows and `re.sh ingest` writes as comments (`dm/tools/re/README.md`).
 - **A check list in one run:** name each hook after its question (`name=D47_SetPipeline`), dump `live do=counts file=counts_<phase>.tsv` at each phase and re-arm the list (a re-armed hook's counters start over); `live.py table` then prints one line per hook with its hits per phase, callers and values.
-- **Runs, reports and the write-back:** `live.py run <scenario>` keeps a run in `$DM_ROOT/re/live/runs`; `report`, `edges`, `view` and `re.sh ingest` join it with the map, and the MCP server `dm-live` offers the same to a Claude Code session with a game kept alive between calls (`dm/tools/re/README.md`, "Live runs"). `type=x0:Unit` in a hook's spec names what a register points at for the reports.
+- **Runs, reports and the write-back:** `live.py run <scenario>` keeps a run in `$DM_ROOT/re/live/runs`; `report`, `edges`, `view` and `re.sh ingest` join it with the map, and the MCP server `dm-live` offers the same to an MCP client with a game kept alive between calls (`dm/tools/re/README.md`, "Live runs"). `type=x0:Unit` in a hook's spec names what a register points at for the reports.
 - **Tests:** `dm/host/tests/t_live.c` (every relocation case, flags and floating-point registers kept, captures, filters, budgets, return values, four threads, refusals, disarm, re-arming, count-only hooks, block coverage in two passes, a watchpoint's five writes; skip, register rewrite and return-value hooks with and without `DM_LIVE_PATCH`, the on/off switch, a two-value filter, exact instruction counts for a call and its caller, tick and phase markers, a tagged draw and one re-marked by `tag=set`, name rows in the three text forms, a watch that waits for its pointer), `dm/tools/re/test_live.py` and `test_featuremap.py` on synthetic data, and `dm/verify/scenarios/live_hooks.scn`, `engine_assumptions.scn` and `names.scn` on the CLI host.
 
 ## The debugger
@@ -88,7 +88,7 @@ When the host ends through its own exit paths it prints one `PROBE_SUMMARY <name
 3. Once one is attached, it executes `__builtin_debugtrap()`, so the debugger stops on the tick thread at the tick entry. After `continue` or `process detach` the game carries on.
 4. If no debugger arrives within the wait, the game carries on by itself.
 
-The watchdogs (`DM_WATCH`, `DM_WATCH_STALL`) count the wait and the time stopped in the debugger as no progress. For a debugging session, start the host by hand (the CLI host command in `CLAUDE.md`) with neither set. The scenario runner always sets `DM_WATCH` and arms the 15 s stall limit, so a stop under it must be short.
+The watchdogs (`DM_WATCH`, `DM_WATCH_STALL`) count the wait and the time stopped in the debugger as no progress. For a debugging session, start the host by hand (the CLI host command in [the development reference](../../docs/DEVELOPMENT.md#commands)) with neither set. The scenario runner always sets `DM_WATCH` and arms the 15 s stall limit, so a stop under it must be short.
 
 ```bash
 DM_BREAK_AT_TICK=40 DM_ROMFS=… DM_SAVE=… ./dmhost "$(../tools/product.sh path touch)" main sdk
@@ -122,7 +122,7 @@ The same game state is readable without a debugger: the control port's `state` /
 Xcode's LLDB can serve the Model Context Protocol, so an agent can drive the same session:
 
 1. In the lldb session: `(lldb) protocol-server start MCP`. `protocol-server get MCP` shows the listener.
-2. In the agent's MCP configuration, the server command is `xcrun lldb-mcp` (stdio). For Claude Code: `claude mcp add lldb -- xcrun lldb-mcp`.
+2. In the agent's MCP configuration, the server command is `xcrun lldb-mcp` (stdio). The optional project entry `d2r-lldb` is disabled by default. For a trusted local debugging session use `codex -c mcp_servers.d2r-lldb.enabled=true` after starting the LLDB listener.
 3. Its tools are `command` (runs one lldb command, for example `dm bt`) and `debugger_list`.
 
 Only one lldb may serve MCP at a time: with more, `lldb-mcp` stops with "too many MCP servers running". An lldb that was killed leaves its `~/.lldb/lldb-mcp-<pid>.json` behind; delete stale ones.
@@ -135,7 +135,7 @@ fifo=$(mktemp -u); mkfifo "$fifo"; exec 3<>"$fifo"; rm -f "$fifo"
 exec "$(xcrun --find lldb)" "$@" <&3 3<&- >>"${TMPDIR:-/tmp}/lldb-mcp-backend.log" 2>&1
 ```
 
-Register it with `claude mcp add lldb -e LLDB_EXE_PATH=/path/to/wrapper -- xcrun lldb-mcp`. The agent then attaches with `process attach -p <pid>` and loads the commands above with `command script import <full path>/dm/tools/lldb/dm.py`. Start the program yourself and attach: `process launch` through `lldb-mcp` never returns, with or without the wrapper, and blocks every later command until that lldb is killed. To serve from your own lldb again, first stop that one: `pkill -f 'lldb -O protocol start MCP'`.
+For the wrapper workaround, set `LLDB_EXE_PATH` in the server environment for this session only. The agent then attaches with `process attach -p <pid>` and loads the commands above with `command script import <full path>/dm/tools/lldb/dm.py`. Start the program yourself and attach: `process launch` through `lldb-mcp` never returns, with or without the wrapper, and blocks every later command until that lldb is killed. To serve from your own lldb again, first stop that one: `pkill -f 'lldb -O protocol start MCP'`.
 
 ## Sanitizer builds
 

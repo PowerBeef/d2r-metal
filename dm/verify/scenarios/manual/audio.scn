@@ -1,0 +1,16 @@
+# Measure underruns only during steady playback, after loading. Run without PCM dumps.
+name audio
+requires cli
+save warlock
+timeout 180
+env DM_AUDIO=1
+enter_game
+sleep 3
+remember audio_callbacks as=before
+remember audio_dry as=start_dry
+sleep 10
+expect_state audio_callbacks>=$before+1 audio_dry=$start_dry timeout=1
+quit
+check no_red
+check no_red_log
+check exit 0

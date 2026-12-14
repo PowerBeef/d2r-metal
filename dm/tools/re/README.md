@@ -2,18 +2,32 @@
 
 A private, persistent Ghidra database of the game's `main` program, so that fixes can rest on what the engine actually does. Sessions and people query it through a local server; the names it collects flow back into the repo's debugging tools.
 
-**Everything it produces stays on your machine, in `$DM_ROOT/re` (default `~/dm-work/re`).** Decompiled code, disassembly, string dumps and Ghidra files never go into this repository, an issue, a pull request or a web page (CONTRIBUTING rule 1, [docs/DERIVED.md](../../../docs/DERIVED.md)). What may enter the repo is what already does: addresses with descriptions in our own words, and original tool code like this folder. The local `pre-commit` guard refuses disassembler databases and staged lines that look like decompiler output. `$DM_ROOT/re` keeps its own local git history for the exports and notes, with no remote and a hook that refuses every push.
+**Everything it produces stays on your machine, in `$DM_ROOT/re` (default `~/dm-work/re`).** Decompiled code, disassembly, string dumps and Ghidra files never go into this repository, an issue, a pull request or a web page (CONTRIBUTING rule 1, [docs/DERIVED.md](../../../docs/DERIVED.md)). What may enter the repo is what already does: addresses with descriptions in our own words, and original tool code like this folder. The local `pre-commit` guard refuses disassembler databases and staged lines that look like decompiler output. `$DM_ROOT/re` is outside the checkout. Exports stay out of Git. Setup leaves any earlier local history intact.
 
 ## Requirements
 
 - Ghidra 12.2 (`brew install ghidra`, then `brew pin ghidra`: an upgrade converts projects one way) and Java 25 (`brew install openjdk@25`).
-- Python 3.13 for PyGhidra (its JPype wheels stop at 3.13) and `uv`. `re.sh setup` builds `$DM_ROOT/re/venv`; the project venv is not used.
+- Python 3.13 and `uv`. Setup installs the PyGhidra wheel and type stubs from the selected Ghidra distribution into `$DM_ROOT/re/venv`. JPype1 is pinned to 1.5.2 because 1.8.1 produced Java property initialization errors with PyGhidra 3.2.0 in a working decompilation. The installed versions are recorded in `re/log/toolchain.txt`.
 - The extracted game files (`./setup.sh`), about 3 GB of disk for the project, and memory: run one Ghidra process at a time, not next to a game run or an Xcode build.
+
+## Check the installation without game data
+
+Use an absolute `DM_ROOT` outside the checkout. Use the same directory for each command. The default is `~/dm-work`. Setup creates new private directories with owner-only access. Set `GHIDRA_INSTALL_DIR` to the distribution containing `Ghidra/application.properties` and `JAVA_HOME` to the JDK if the Homebrew defaults do not apply.
+
+```bash
+dm/tools/re/re.sh setup
+dm/tools/re/re.sh doctor
+dm/verify/dev.sh analysis
+dm/tools/re/re.sh status
+```
+
+Doctor reports tool versions and distinguishes installation health from the presence of a project or export. The Ghidra self-test compiles a separate ARM64 arithmetic function, imports and analyzes it, checks decompiler output, writes a comment, reopens the project, then packs and restores it with a note. The temporary data stays under `re/log` and is removed after the test. No game project is opened or query server started. The test has a three-minute timeout. Commands needing an absent game database exit 3. Keep Ghidra pinned until a copy has passed a migration test.
+
+For focused Python checks, use `pyright --project dm/tools/re --pythonpath "${DM_ROOT:-$HOME/dm-work}/re/venv/bin/python" dm/tools/re/checkpoint.py dm/tools/re/toolcheck.py dm/tools/re/test_checkpoint.py`. Ghidra provides Python type stubs for Java modules loaded at runtime. Pyright can report missing Python source for these modules. Confirm runtime behavior with the self-test.
 
 ## Building the database (once)
 
 ```bash
-dm/tools/re/re.sh setup       # $DM_ROOT/re, the 3.13 venv (pyghidra, pyghidra-mcp), local history
 dm/tools/re/re.sh convert     # ExeFS main → re/in/main.elf (nso2elf.py)
 dm/tools/re/re.sh import      # into the project; a function at each .eh_frame start; non-returning imports
 dm/tools/re/re.sh check       # relocations, relocated bytes, text bytes, eh_frame functions → CHECK OK
@@ -23,12 +37,32 @@ dm/tools/re/re.sh reflect     # the engine's own class / field / enum registrati
 dm/tools/re/re.sh tables      # the data tables' columns and where each table hangs → export/tables.json (tables.py; runs the game: server stopped)
 dm/tools/re/re.sh autoname    # bulk naming candidates → $DM_ROOT/re/names_auto.tsv (autoname.py; prints coverage)
 dm/tools/re/re.sh seed        # what the repo already knows, plus the reflection and data tables and the bulk names (below)
-dm/tools/re/re.sh export      # names and types as text, committed to the local history
-dm/tools/re/re.sh snap        # a .gzf snapshot (the last two are kept)
+dm/tools/re/re.sh export      # names and types as private files
+dm/tools/re/re.sh snap        # checkpoint the program and private research
 ```
 
 - `nso2elf.py` turns the NSO into a standard ELF shared object, so Ghidra's own ELF loader applies all 63,284 relocations and names the 656 imports. It adds section headers (Ghidra only analyses unwind tables in blocks named `.eh_frame*` and only treats `.got*` as read-only). No byte is changed.
 - **Addresses.** The program sits at base `0x7100000000`, so the low 32 bits of a project address are the `main+0x…` offset: a function Ghidra calls `FUN_71…` followed by `005d3bc0` is `main+0x5d3bc0`. Tools take and print `main+0x…`.
+
+## Preserve and verify the research
+
+Stop the query server and close the Ghidra window before taking a snapshot. Finish any writes to the notes or exports first. Run `dm/tools/re/re.sh snap` after important annotations and before changing tool versions or game builds. Each new directory under `re/snap/main-<UTC timestamp>` contains the packed program, available notes, curated names, enums, exports, selected analysis records and a SHA-256 manifest. Only the completed directory is published. Older copies stay in place. Watch disk usage.
+
+```bash
+# Set SNAP to the directory printed by the snapshot command.
+dm/tools/re/re.sh verify-snap "$SNAP"
+dm/tools/re/re.sh restore-copy "$SNAP"
+```
+
+Verification checks the files against the manifest. Use trusted private snapshots only. Restore creates a new workspace under `re/recovered/copy-…`, leaving the active project alone. Open its `re/ghidra/d2r.gpr` to check representative comments, names and types. Earlier standalone GZF files can still be opened in a separate Ghidra project. They lack the new sidecar files and manifest.
+
+Snapshots contain private program data. Keep an independent copy of the complete verified directory on private encrypted storage. A snapshot on the same disk cannot cover loss of that disk or workspace. The environment, original inputs, live traces, reference files and other projects are outside the snapshot. Preserve those separately as needed.
+
+## Engine fidelity workflow
+
+Keep each game build in a separate workspace. Record the build ID, export profile, host revision, question and observable expectation in a private note. Distinguish static observations, inferences, measured behavior and conflicting evidence. Never carry offsets or confidence across builds without checking them again.
+
+For rendering, start with a single scene and record the expected frame ordering or state transition. For audio, isolate buffer order, channel routing and callbacks from the listening test. For save or lifecycle behavior, use disposable copies and check the round trip. Turn the finding into a minimal synthetic test on the host side, change one behavior and rerun the test. Verify against the matching game build when available. Update the engine change register with a description in your own words and the test result. Keep private code, traces and annotations out of the register.
 
 ## Querying it
 
@@ -53,7 +87,7 @@ dm/tools/re/re.sh stop        # SIGINT: the server saves, then closes the projec
 dm/tools/re/re.sh addrcheck   # every main+0x… the sources cite lands in a known function or name (addrcheck.py; last line READDR OK|RED)
 ```
 
-In a main-checkout Claude Code session the same server is an MCP server: `claude mcp add --transport http -s local ghidra http://127.0.0.1:8000/mcp`. Worktree sessions and subagents use `re.sh q`.
+Prefer `re.sh q` for one-off queries. Keep any optional MCP connection local and limited to one checkout.
 
 ## The live snapshot
 
@@ -90,7 +124,7 @@ dm/tools/re/re.sh ingest [run] --unknown u-…-NN --resolution "what the run sho
 - **`re.sh ingest`** writes a `[live: <run>]` comment on each function a hook recorded (for a feature map run: `runs during: <tag>` on each tagged function), a computed-call reference for each resolved edge (so `q xrefs` and call graphs show it) and a `dm-live` bookmark on each function coverage saw run. It names and types nothing: names stay a person's decision. With `--unknown` it also closes a row of the unknowns ledger with a `[probed: <run>, <product>]` resolution and runs `unknowns.py check`. It refuses a run made on another product than the snapshot's.
 - **More reports** (`dm/verify/debugging.md` "Live hooks" says how each is recorded): `live.py cost [run]` (instructions and cycles per call for `cost=1` hooks, and their on / off difference when `ab=1` hooks alternated), `ab [run]` (a `DM_NVN_UB` run's paired differences), `draws [run] [--by …] [--hook H]` (the tagged-draw log: which call, and with `tag=set` which item, asked for each draw; shader keys named from `dm/gfx/nvn/shader_map.tsv`, tag values from the run's name tables: the control port's `names` dump and `nameof=` hooks), `writes [run] --tick N` (watch records by game tick), `dump --tick A-B`, and `replay <recording> --hooks F` (a recorded session replayed with new hooks and watches armed from the start; the ticks are compared with the recording).
 - **The feature map** (`featuremap.py`): `run <plan>` drives a headless game through the plan's actions with block coverage (every block that ran is trapped again before each action) and writes `features.tsv` in the run: each function that ran only during actions, the actions it ran in, a tag (`ui/inventory`, `area/* (6)`, `a+b`, `shared: area x13, combat x2`) and whether any block of it runs while idle (`new`). A plan is text: `save`, `env`, `setup` and its steps, then `action <label>` blocks of scenario steps; a label starting with `idle` is one more baseline window. `report [run]` prints each action's own functions, `merge [run]` adds the run to `$DM_ROOT/re/live/features.tsv`. A tag says when code runs; it is evidence for a name, never a name. `featuremap_basic.plan` is a first plan made of public scenario steps and `featuremap_wide.plan` a wider one (41 windows, 4 minutes); `re.sh ingest <run>` on a feature-map run wrote 5,824 function comments in 5 s.
-- **`live_mcp.py`** is the same as tools for a Claude Code session, plus a game kept alive between calls: `game_start` / `game_step` (one scenario line: `live do=add …`, `stick 0 1 frames=60`, `state`) / `game_stop`, `run_scenario`, `lookup`, `struct`, `report`, `counts`, `cover`, `cover_diff`, `cost`, `draws`, `writes`, `replay`, `feature_map`, `edges`, `view`, `ingest`. Register it from the main checkout: `claude mcp add dm-live -s local -- "$DM_ROOT/re/venv/bin/python" -I "$PWD/dm/tools/re/live_mcp.py"`.
+- **`live_mcp.py`** exposes the reports to an MCP client, plus a game kept alive between calls: `game_start` / `game_step` (one scenario line: `live do=add …`, `stick 0 1 frames=60`, `state`) / `game_stop`, `run_scenario`, `lookup`, `struct`, `report`, `counts`, `cover`, `cover_diff`, `cost`, `draws`, `writes`, `replay`, `feature_map`, `edges`, `view`, `ingest`. The optional stdio command from the main checkout is `"$DM_ROOT/re/venv/bin/python" -I "$PWD/dm/tools/re/live_mcp.py"`.
 
 ## What `seed` writes
 
@@ -123,7 +157,9 @@ Each step stamps what it used as it runs (`log/stamps.json`): `import` the game 
 | `tables.py` | Records the data tables' column arrays and record arrays from the running game (lldb) |
 | `autoname.py` | Bulk naming candidates from strings, thunks, vtables, table callbacks and packet handlers |
 | `seed.py` | Writes the repo's knowledge, the reflection and data tables and the accepted bulk names into the project |
-| `export.py` | Names and types as text, local history commit |
+| `export.py` | Names and types as private text files |
+| `checkpoint.py` | Verified snapshots and recovery into separate projects |
+| `toolcheck.py` | Toolchain diagnostics and offline ARM64 self-test |
 | `serve.py` | Starts pyghidra-mcp without the startup index |
 | `q.py` | Command-line client of the server |
 | `dbprofile.py`, `test_dbprofile.py` | The database profile: what produced the export and what changed since (`re.sh profile`); unit test on synthetic files |
@@ -131,7 +167,7 @@ Each step stamps what it used as it runs (`log/stamps.json`): `import` the game 
 | `addrcheck.py`, `test_addrcheck.py` | Checks the `main+0x…` addresses cited in the sources against the game's function table and the export; unit test on synthetic data |
 | `live_index.py`, `test_live_index.py` | The live snapshot (`re.sh live-index`, `live-decomp`): blocks, call sites and rewritten addresses from the product's image; functions, prototypes and `/dm` types from the project; the decompile cache. Unit test on synthetic data |
 | `ingest.py` | Writes a live run's findings into the project (`re.sh ingest`): comments, computed-call references, coverage bookmarks, the unknowns ledger |
-| `live_mcp.py` | The MCP server `dm-live`: the reports and a game kept alive between calls, for a Claude Code session |
+| `live_mcp.py` | The MCP server `dm-live`: the reports and a game kept alive between calls, for an MCP client |
 | `featuremap.py` | The map of code by feature: a plan of actions driven on a headless game with block coverage; `run`, `report`, `merge` (`featuremap_basic.plan` is a first plan) |
 | `test_featuremap.py` | Unit test of the plan parser, the tags and the per-action sets on synthetic coverage files |
 | `test_live.py` | Unit test of the report and write-back logic on synthetic records and a hand-built snapshot |

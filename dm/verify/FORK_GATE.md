@@ -38,7 +38,7 @@ A feature with a verify mode or a test of its own runs that too. `explain` also 
 
 ## Results
 
-- Each step runs through `dm/tools/dmtest.py`, which writes `result.json` and a JUnit file into the step's folder under `$DM_ROOT/run/gate/<time>_<tiers>/`; the step's console output sits beside it as `<step>.console`.
+- Each step runs through `dm/tools/dmtest.py`, which writes `result.json` and a JUnit file into the step's folder under `$DM_ROOT/run/gate/<time>_<tiers>_<pid>/`; the step's console output sits beside it as `<step>.console`.
 - `steps.tsv` lists every step: name, verdict (OK / RED / ERROR / UNAVAIL, or INFO: the RED of an informational step, a measurement with no threshold, which doesn't make the gate red; `INFO_STEPS` in `fork_gate.sh`), seconds, unavailable items.
 - `summary.json` and the last line, `FORKGATE OK|RED {json}`, give the tiers, the commit, the time, the red steps and the number of unavailable items. A run that stops early (an unknown tier, no game lock, the host doesn't build) still ends with that line: `RED`, with an `abort` reason, exit 2.
 - **A red in `quick` or `unit` stops the run** when later tiers were asked for: the verdict line says `abort` with the red steps, exit 2. Those failures are cheap to fix, and the game tiers would run 15 to 45 minutes on a tree already known to be wrong. `DM_GATE_KEEP_GOING=1` runs the later tiers anyway.

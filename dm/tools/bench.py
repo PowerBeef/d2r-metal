@@ -90,8 +90,9 @@ def seg_stats(ivs):
     v = [x for x in ivs if x > 0]; dropped = sum(1 for x in ivs if x < 0)
     if not v: return dict(frames=0, dropped=dropped)
     mean = statistics.fmean(v)
+    limit = slow_limit(v)
     return dict(frames=len(v), dropped=dropped, mean_ms=round(mean, 3), p50_ms=round(pct(v, 50), 3), p95_ms=round(pct(v, 95), 3), p99_ms=round(pct(v, 99), 3),
-                max_ms=round(max(v), 3), slow_share=round(sum(1 for x in v if x > slow_limit(v)) / len(v), 4), fps=round(1000 / mean, 2))
+                max_ms=round(max(v), 3), slow_share=round(sum(x > limit for x in v) / len(v), 4), fps=round(1000 / mean, 2))
 
 
 def mann_whitney(a, b):
@@ -117,13 +118,13 @@ def mann_whitney(a, b):
     n = n1 + n2; var = n1 * n2 / 12 * ((n + 1) - sum(t ** 3 - t for t in ties.values()) / (n * (n - 1)))
     if var <= 0: return u, 1.0
     z = (abs(u - mu) - 0.5) / math.sqrt(var)
-    return u, math.erfc(z / math.sqrt(2))
+    return u, min(1.0, math.erfc(z / math.sqrt(2)))
 
 
-def holm(rows, alpha=0.05):
+def holm(rows, alpha=0.05, family_size=0):
     """Holm's step-down correction over every row that carries a p: sorted by p, the row of rank k (from 0) stays significant while p <= alpha / (m - k);
     after the first that fails, every later one fails too. Sets row['holm'] True / False; rows without p (too few runs) are left as they are."""
-    ps = sorted((r for r in rows if isinstance(r.get('p'), (int, float))), key=lambda r: r['p']); m = len(ps); ok = True
+    ps = sorted((r for r in rows if isinstance(r.get('p'), (int, float))), key=lambda r: r['p']); m = max(family_size, len(ps)); ok = True
     for k, r in enumerate(ps):
         ok = ok and r['p'] <= alpha / (m - k); r['holm'] = ok
     return rows
@@ -221,7 +222,7 @@ def metric(seg, path):
     """「序列.统计」取值（present.p95_ms、work_ms.p95 …），没有返回 None。 | Value of "series.stat" (present.p95_ms, work_ms.p95 ...), None when absent."""
     a, b = path.split('.', 1)
     v = seg.get(a, {}).get(b) if isinstance(seg.get(a), dict) else None
-    return v if isinstance(v, (int, float)) else None
+    return v if isinstance(v, (int, float)) and math.isfinite(v) else None
 
 
 def window_info(run_dir):
@@ -246,7 +247,8 @@ def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None):
     try:
         while True:
             if attempt:   # a disturbed attempt: cool down, keep its folder as .disturbedK and redo the rep in a fresh folder of the same name (DM_FRAMES, DM_NVN_TSV stay valid)
-                wait_cool(cool); os.rename(out_dir, f'{out_dir}.disturbed{attempt}')
+                th0, waited = wait_cool(cool)
+                os.rename(out_dir, f'{out_dir}.disturbed{attempt}')
             os.makedirs(out_dir, exist_ok=True)
             runner = scenario.Runner(route, backend, out_dir, False)
             if mpt:   # 系统的 Metal 读数（metalperftrace listen）陪跑整遍 | the system's Metal readings (metalperftrace listen) for the whole run
@@ -313,6 +315,13 @@ def picture_env(name, backend, user_env):
     return picture.env(name, backend, user_env)
 
 
+def route_segments(route):
+    marks = [step['kw'].get('name') for step in scenario.parse(route)[1] if step['op'] == 'mark']
+    if len(marks) < 2 or marks[-1] != 'end' or not all(marks) or len(set(marks)) != len(marks):
+        raise scenario.ScenarioError('timed routes need distinct named segments followed by mark end')
+    return marks[:-1]
+
+
 def cmd_run(a):
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S'); name = os.path.splitext(os.path.basename(a.route))[0]
     base = os.path.join(DM_ROOT, 'run', 'bench', f'{name}_{stamp}')
@@ -321,12 +330,16 @@ def cmd_run(a):
         print(f'== 第 {i + 1}/{a.reps} 遍 | run {i + 1}/{a.reps}', flush=True)
         reps.append(run_once(a.route, a.backend, os.path.join(base, f'r{i + 1}'), env, a.host, a.cool, a.mpt))
     verdict = rep_verdict(reps)
-    res = dict(schema='bench/1', route=name, backend=a.backend, picture=a.picture, started=stamp, env=env, host=a.host, environment=environment(), verdict=verdict, reps=reps, summary=summarize(reps))
+    missing = [f"r{i}/{s}" for i, r in enumerate(reps, 1) if r['ok'] for s in a.segments
+               if not any(metric(r['segments'].get(s, {}), m) is not None for m in METRICS)]
+    if missing and verdict == 'OK': verdict = 'NOT_JUDGED'
+    res = dict(schema='bench/1', route=name, backend=a.backend, picture=a.picture, started=stamp, env=env, host=a.host, environment=environment(), verdict=verdict, missing=missing, reps=reps, summary=summarize(reps))
     out = a.out or os.path.join(base, 'bench.json')
     with open(out, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
     keep(base, a)
     show(res)
-    if verdict == 'NOT_JUDGED': print(not_judged_line('BENCH', name, reps) + f' → {out}')
+    if verdict == 'NOT_JUDGED' and missing and not any(r.get('disturbed') for r in reps): print(f"⚪ BENCH {name} not judged: no measurements for {', '.join(missing)} → {out}")
+    elif verdict == 'NOT_JUDGED': print(not_judged_line('BENCH', name, reps) + f' → {out}')
     else: print(f"BENCH {verdict} {name} {sum(r['ok'] for r in reps)}/{len(reps)} 遍 | runs → {out}")
     print('RESULT ' + json.dumps(dict(name='bench', verdict={'NOT_JUDGED': 'UNAVAILABLE'}.get(verdict, verdict), route=name, summary=res['summary'], file=out), ensure_ascii=False))
     return {'OK': 0, 'NOT_JUDGED': 3}.get(verdict, 1)
@@ -350,15 +363,21 @@ def cmd_ab(a):
         env, host = var[v]; reps[v].append(run_once(a.route, a.backend, os.path.join(base, f'{i:02d}{v}'), env, host, a.cool))
     rows = compare(reps, a.metric)
     envinfo = environment()
+    all_reps = reps['A'] + reps['B']
+    verdict = rep_verdict(all_reps)
+    gaps = not_judged(rows, [a.metric], a.segments)
+    if gaps and verdict == 'OK': verdict = 'NOT_JUDGED'
     res = dict(schema='bench-ab/1', route=name, backend=a.backend, picture=a.picture, started=stamp, order=order, a=dict(env=var['A'][0], host=a.a_host), b=dict(env=var['B'][0], host=a.b_host),
-               environment=envinfo, rows=rows, reps=reps)
+               environment=envinfo, rows=rows, reps=reps, verdict=verdict, metric=a.metric, not_judged=gaps)
     out = a.out or os.path.join(base, 'ab.json')
     with open(out, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
     keep(base, a)
-    ledger = ledger_write(stamp, envinfo, f'{name}@{a.picture}', a.metric, a.a_env or a.a_host or '-', a.b_env or a.b_host or '-', rows)
-    verdict = rep_verdict([r for v in reps.values() for r in v])
-    if verdict == 'NOT_JUDGED': print(not_judged_line('BENCH-AB', name, [r for v in reps.values() for r in v]) + f' → {out}')
-    else: print(f"BENCH-AB {verdict} {name} → {out}（账本 | ledger {ledger}）")
+    if verdict == 'OK':
+        ledger = ledger_write(stamp, envinfo, f'{name}@{a.picture}', a.metric, a.a_env or a.a_host or '-', a.b_env or a.b_host or '-', rows)
+        print(f"BENCH-AB OK {name} → {out} (ledger {ledger})")
+    elif verdict == 'RED': print(f"BENCH-AB RED {name} → {out}")
+    elif any(r.get('disturbed') for r in all_reps): print(not_judged_line('BENCH-AB', name, all_reps) + f' → {out}')
+    else: print(f"⚪ BENCH-AB {name} not judged: insufficient {a.metric} samples for {', '.join(gaps[a.metric])} → {out}")
     print('RESULT ' + json.dumps(dict(name='bench-ab', verdict={'NOT_JUDGED': 'UNAVAILABLE'}.get(verdict, verdict), route=name, rows=[{k: r.get(k) for k in ('segment', 'diff', 'ci95', 'p', 'verdict')} for r in rows], file=out), ensure_ascii=False))
     return {'OK': 0, 'NOT_JUDGED': 3}.get(verdict, 1)
 
@@ -367,15 +386,18 @@ def compare(reps, m):
     """A / B 各遍按段取指标 m：Mann-Whitney + 中位数差的自助区间，判「没差别 / B 慢 / B 快」。 | Per segment, metric m over the A / B runs: Mann-Whitney + bootstrap interval of the median difference, judged "no difference / B slower / B faster"."""
     rows = []
     segs = sorted({n for v in reps.values() for r in v if r['ok'] for n in r['segments']})
+    expected = {side: sum(r['ok'] for r in runs) for side, runs in reps.items()}
     for n in segs:
         va = [x for x in (metric(r['segments'].get(n, {}), m) for r in reps['A'] if r['ok']) if x is not None]
         vb = [x for x in (metric(r['segments'].get(n, {}), m) for r in reps['B'] if r['ok']) if x is not None]
-        if len(va) < 2 or len(vb) < 2: rows.append(dict(segment=n, metric=m, verdict='not enough runs')); continue
+        if len(va) != expected['A'] or len(vb) != expected['B'] or min(len(va), len(vb)) < 2:
+            rows.append(dict(segment=n, metric=m, verdict='not enough runs', a=va, b=vb))
+            continue
         u, p = mann_whitney(va, vb); d, lo, hi = boot_median_diff(va, vb)
         worse = not m.endswith('.fps')   # 除了 fps，越大越差 | except fps, larger is worse
         sig = p < 0.05 and (lo > 0 or hi < 0)
         verdict = 'no difference' if not sig else ('B slower' if (d > 0) == worse else 'B faster')
-        rows.append(dict(segment=n, metric=m, a=va, b=vb, median_a=statistics.median(va), median_b=statistics.median(vb), diff=round(d, 4), ci95=[round(lo, 4), round(hi, 4)], u=u, p=round(p, 4), verdict=verdict))
+        rows.append(dict(segment=n, metric=m, a=va, b=vb, median_a=statistics.median(va), median_b=statistics.median(vb), diff=round(d, 4), ci95=[round(lo, 4), round(hi, 4)], u=u, p=p, verdict=verdict))
         print(f"  {n:<10} {m}: A {statistics.median(va):.3f} B {statistics.median(vb):.3f}  B−A {d:+.3f} [{lo:+.3f}, {hi:+.3f}]  p {p:.3f}  → {verdict}")
     return rows
 
@@ -403,12 +425,17 @@ def cmd_profile(a):
     out = os.path.join(DM_ROOT, 'run', 'bench', f'{name}_profile_{stamp}')
     r = run_once(a.route, a.backend, out, picture_env(a.picture, a.backend, {'DM_SAMPLER': f'{a.ms}:{{dir}}/prof.tsv', **parse_env(a.env or [])}), a.host, a.cool)
     res, smp, names = bench_why.analyse(out); res.update(route=name, picture=a.picture, ms=a.ms, ok=r['ok'], segments_timing=r['segments'])
+    verdict = rep_verdict([r])
+    missing = [s for s in a.segments if not res['segments'].get(s, {}).get('hot')]
+    if verdict == 'OK' and missing:
+        verdict = 'NOT_JUDGED'
+    res.update(verdict=verdict, missing=missing)
     with open(os.path.join(out, 'why.json'), 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
     if smp: bench_why.folded(smp, names, os.path.join(out, 'stacks.folded'))
     bench_why.report(res, a.top)
     for fl in res['flags']: print(f'⚠️ {fl}: the samples are off, so the hot tables are only a guide')
-    verdict = rep_verdict([r])
-    if verdict == 'NOT_JUDGED': print(not_judged_line('BENCH-PROFILE', name, [r]))
+    if r.get('disturbed'): print(not_judged_line('BENCH-PROFILE', name, [r]))
+    elif verdict == 'NOT_JUDGED': print(f"⚪ BENCH-PROFILE {name} not judged: missing samples for {', '.join(missing)}")
     else: print(f"BENCH-PROFILE {verdict} {name} → {os.path.join(out, 'why.json')}")
     print('RESULT ' + json.dumps(dict(name='bench-profile', verdict={'NOT_JUDGED': 'UNAVAILABLE'}.get(verdict, verdict), route=name, late={k: len(v['late']) for k, v in res['segments'].items()}, flags=res['flags'], file=os.path.join(out, 'why.json')), ensure_ascii=False))
     return {'OK': 0, 'NOT_JUDGED': 3}.get(verdict, 1)
@@ -454,9 +481,14 @@ def cmd_headroom(a):
     for seg, rr in rows.items():
         fit = headroom_fit(rr, periods[seg]); res['segments'][seg] = dict(rows=rr, period_ms=periods[seg], **fit)
         print(f"{seg}: period {periods[seg]:.2f} ms; " + (f"own work {fit['own_work_ms']:.1f} ms at full clock, about {fit['free_ms']:.1f} ms free, {fit['ms_per_n'] * 1000:.2f} ms per 1000 of load; heaviest clean load {fit['last_clean_n']}" if fit['free_ms'] is not None else f"no fit (heaviest clean load {fit['last_clean_n']}): raise the steps"))
+    missing = [s for s in a.segments if res['segments'].get(s, {}).get('free_ms') is None]
+    res['verdict'] = 'RED' if not r['ok'] and not r.get('disturbed') else 'UNAVAILABLE' if missing or not r['ok'] else 'OK'
+    res['missing'] = missing
+    if res['verdict'] == 'UNAVAILABLE':
+        print(f"⚪ BENCH-HEADROOM {name} not judged: missing fits {missing}, disturbed {r.get('disturbed')}")
     with open(os.path.join(root, 'headroom.json'), 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
-    print('RESULT ' + json.dumps(dict(name='bench-headroom', verdict='OK', route=name, segments={k: {x: v[x] for x in ('own_work_ms', 'free_ms', 'last_clean_n')} for k, v in res['segments'].items()}, file=os.path.join(root, 'headroom.json'))))
-    return 0
+    print('RESULT ' + json.dumps(dict(name='bench-headroom', verdict=res['verdict'], route=name, segments={k: {x: v[x] for x in ('own_work_ms', 'free_ms', 'last_clean_n')} for k, v in res['segments'].items()}, file=os.path.join(root, 'headroom.json'))))
+    return {'OK': 0, 'UNAVAILABLE': 3, 'RED': 1}[res['verdict']]
 
 
 # ---------- 对留存基线的回归 A/B | regression A/B against a kept baseline ----------
@@ -545,7 +577,7 @@ def cmd_regress(a):
     metrics = [m for m in a.metrics.split(',') if m]; bad = [m for m in metrics if m not in METRICS]
     if bad or not metrics: print(f'🔴 BENCH-REGRESS unknown metric {bad or a.metrics!r}'); return 2
     # Runs guard: the route's segments x the metrics are the comparisons Holm corrects for; with too few runs no row could ever be significant
-    segs = [st['kw'].get('name') for st in scenario.parse(a.route)[1] if st['op'] == 'mark' and st['kw'].get('name') != 'end']
+    segs = a.segments
     ncmp = len(metrics) * max(len(segs), 1); need = min_reps(ncmp)
     if a.reps < need:
         print(f'🔴 BENCH-REGRESS --reps {a.reps} cannot reach significance over {ncmp} comparisons (smallest p {2 / math.comb(2 * a.reps, a.reps):.4f} > {0.05 / ncmp:.4f}); use --reps {need}'); return 2
@@ -562,8 +594,7 @@ def cmd_regress(a):
         reps[v].append(run_once(a.route, a.backend, os.path.join(out, f'{i:02d}{v}'), picture_env(a.picture, a.backend, benv if v == 'A' else {}), hosts[v], a.cool))
     keep(out, a)
     envinfo = environment(); by = {m: compare(reps, m) for m in metrics}; rows = [r for rr in by.values() for r in rr]
-    holm(rows)   # one family: every segment x metric of this regression
-    for m, rr in by.items(): ledger_write(stamp, envinfo, f'{name}@{a.picture}', m, f'baseline {bname}', 'current', rr)
+    holm(rows, family_size=ncmp)   # one family: every segment x metric of this regression
     for r in rows:
         if 'holm' in r: print(f"  {r['segment']:<10} {r['metric']}: {r['verdict']}, p {r['p']:.3f} → Holm {'ok' if r['holm'] else 'n.s.'}")
         else: print(f"  {r['segment']:<10} {r['metric']}: {r['verdict']}")
@@ -572,11 +603,13 @@ def cmd_regress(a):
     dist = [f"{os.path.basename(r['dir'])}: " + '; '.join(x['what'] for x in r['disturbed']) for v in reps.values() for r in v if r.get('disturbed')]
     if dist: unjudged['disturbed'] = dist   # reps the desk still disturbed after their redos (run_once): not judged, never OK
     verdict = 'RED' if slower or rv == 'RED' else 'UNAVAILABLE' if unjudged else 'OK'
+    if rv == 'OK' and not unjudged:
+        for m, rr in by.items(): ledger_write(stamp, envinfo, f'{name}@{a.picture}', m, f'baseline {bname}', 'current', rr)
     with open(os.path.join(out, 'regress.json'), 'w', encoding='utf-8') as f:
-        json.dump(dict(route=name, picture=a.picture, hosts=hosts, sides=sides, order=order, verdict=verdict, not_judged=unjudged, rows=rows, environment=envinfo), f, ensure_ascii=False, indent=1)
+        json.dump(dict(route=name, picture=a.picture, hosts=hosts, sides=sides, order=order, verdict=verdict, not_judged=unjudged, rows=rows, environment=envinfo, reps=reps), f, ensure_ascii=False, indent=1)
     gap = '; '.join(f"{m} ({', '.join(s)})" for m, s in unjudged.items() if m != 'disturbed')
     dgap = f"{len(dist)} runs disturbed ({'; '.join(dist)[:160]})" if dist else ''
-    if verdict == 'UNAVAILABLE': print(f'⚪ BENCH-REGRESS {name}: not judged, ' + '; '.join(x for x in (dgap, f'fewer than 2 runs a side with a value: {gap}' if gap else '') if x))
+    if verdict == 'UNAVAILABLE': print(f'⚪ BENCH-REGRESS {name}: not judged, ' + '; '.join(x for x in (dgap, f'incomplete measurements: {gap}' if gap else '') if x))
     else: print(f"BENCH-REGRESS {verdict} {name}: {len(slower)} significantly slower after Holm" + ''.join(f"\n  {r['segment']} {r['metric']} +{r['diff']}" for r in slower) + (f'\n  not judged: {gap}' if gap else '')
                 + (f'\n  not judged: {dgap}' if dgap else ''))
     print('RESULT ' + json.dumps(dict(name='bench-regress', verdict=verdict, route=name, slower=[(r['segment'], r['metric'], r['diff']) for r in slower], not_judged=unjudged), ensure_ascii=False))
@@ -622,6 +655,11 @@ def main(argv):
                         help="rec (default): this Mac's Recommended in full screen (dm/tools/picture.py); orig: the host's own defaults, windowed; rec75 / phone: those sets")
     for x in (r, b, pr, rg): x.add_argument('--redo', type=int, default=REDO, help=f'how many times a disturbed rep is redone in its slot before the benchmark is not judged (default {REDO})')
     a = ap.parse_args(argv)
+    if a.cmd in ('run', 'ab', 'regress', 'headroom', 'profile'):
+        if getattr(a, 'redo', 0) < 0: ap.error('--redo must be nonnegative')
+        if getattr(a, 'reps', 1) < 1: ap.error('--reps must be positive')
+        try: a.segments = route_segments(a.route)
+        except (OSError, scenario.ScenarioError) as exc: ap.error(str(exc))
     REDO = getattr(a, 'redo', REDO)
     held = scenario.game_lock(__file__, argv, f"bench {a.cmd} {os.path.basename(getattr(a, 'route', ''))} ~{getattr(a, 'reps', 1) * (10 if a.cmd == 'headroom' else 2)} min", a.cmd in ('run', 'ab', 'profile', 'regress', 'headroom'))   # 开窗跑局先拿 Mac 游戏锁 | runs that open a window take the Mac game lock first
     if held is not None: return held
@@ -632,6 +670,7 @@ def main(argv):
     if a.cmd == 'baseline': return cmd_baseline(a)
     if a.cmd == 'regress': return cmd_regress(a)
     with open(a.file, encoding='utf-8') as f: res = json.load(f)
+    if res.get('verdict') and res['verdict'] != 'OK': print(f"Stored verdict {res['verdict']}. Partial data follows.")
     if res.get('schema') == 'bench-ab/1':   # 一次 A / B 的各遍都存着全部指标：换指标重比不必重跑 | an A / B keeps every metric of every run: comparing on another metric needs no rerun
         ms = [m for x in (a.metric or ['nvn_ms.p50,cpu_ms.p50,gpu_ms.p50,proc_cpu_ms.p50']) for m in x.split(',') if m]
         bad = [m for m in ms if m not in METRICS]

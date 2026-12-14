@@ -23,11 +23,14 @@ class FakePort:
 
     def run(self):
         self.conn, _ = self.srv.accept()
+        self.srv.close()
         self.conn.sendall(self.backlog)   # iOS 日志端口一连上先补发旧日志 | the iOS log port replays the old log first
         buf = b''
         while True:
             d = self.conn.recv(4096)
-            if not d: return
+            if not d:
+                self.conn.close()
+                return
             buf += d
             *lines, buf = buf.split(b'\n')
             for line in lines:
@@ -96,7 +99,9 @@ class DmctlTest(unittest.TestCase):
         srv = socket.socket(); srv.bind(('127.0.0.1', 0)); srv.listen(1); port = srv.getsockname()[1]
         def accept_and_close(): srv.accept()[0].close()
         threading.Thread(target=accept_and_close, daemon=True).start()
+        self.addCleanup(srv.close)
         c = dmctl.Ctl(port)
+        self.addCleanup(c.close)
         time.sleep(0.2)
         with self.assertRaises((TimeoutError, OSError)): c.cmd('state', reply_timeout=1)
 

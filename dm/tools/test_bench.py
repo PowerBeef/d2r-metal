@@ -44,6 +44,14 @@ class BenchTest(unittest.TestCase):
         _, p = bench.mann_whitney(a, b); self.assertLess(p, 0.001)
         _, p = bench.mann_whitney(a, [x + 0.05 for x in a]); self.assertGreater(p, 0.3)
 
+    def test_timed_routes(self):
+        self.assertEqual(bench.route_segments(ROUTE), ['town', 'wild'])
+        with self.assertRaises(bench.scenario.ScenarioError):
+            bench.route_segments(Path(ROUTE).with_name('warp_tour.scn'))
+
+    def test_central_normal_probability(self):
+        self.assertEqual(bench.mann_whitney(list(range(12)), list(range(12)))[1], 1)
+
     def test_bootstrap(self):
         d, lo, hi = bench.boot_median_diff([10, 10.2, 9.9, 10.1], [12, 12.1, 11.8, 12.2])
         self.assertAlmostEqual(d, 2.0, places=6); self.assertGreater(lo, 0); self.assertGreaterEqual(hi, lo)
@@ -54,6 +62,9 @@ class BenchTest(unittest.TestCase):
         self.assertEqual((s['frames'], s['dropped'], s['slow_share']), (100, 2, 0.1))
         self.assertAlmostEqual(s['mean_ms'], 18.37, places=2); self.assertEqual(s['p50_ms'], 16.7)
         self.assertEqual(bench.seg_stats([0, 0])['frames'], 0)
+        with mock.patch.object(bench, 'slow_limit', wraps=bench.slow_limit) as limit:
+            self.assertEqual(bench.seg_stats([33.3] * 99 + [50])['slow_share'], 0.01)
+            limit.assert_called_once()
 
     def test_segments_and_metric(self):
         with tempfile.TemporaryDirectory() as d:
@@ -79,7 +90,7 @@ class BenchTest(unittest.TestCase):
             ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.3.94012-r49', d, git={'rev': 'r1', 'dirty': False})
             self.assertTrue(ok, why)
             for rel in ('host/dmhost', 'gfx/nvn/shader_map.tsv', 'product/main.fixups.tsv', f'msl/b-{CHAIN}/x.metallib'): self.assertTrue(os.path.isfile(os.path.join(d, rel)), rel)
-            meta = json.load(open(os.path.join(d, 'meta.json'), encoding='utf-8'))
+            meta = json.loads(Path(d, 'meta.json').read_text(encoding='utf-8'))
             self.assertEqual((meta['chain'], meta['product'], meta['rev']), (CHAIN, '3.3.94012-r49', 'r1'))
             self.assertEqual(bench.baseline_env(d), {'SCN_PRODUCT': os.path.join(d, 'product'), 'DM_MSL_DIR': os.path.join(d, 'msl')})
             Path(prod, 'main.fixups.tsv').write_text('v2', encoding='utf-8')
@@ -139,6 +150,16 @@ class BenchTest(unittest.TestCase):
         rc, out, rj = self.regress_out(['--metrics', 'cpu_ms.p50,present.p95_ms'], lambda i: {**slow(i), 'wild': seg(i)})   # a slowdown is red even with a comparison not judged
         self.assertEqual((rc, rj['verdict']), (1, 'RED'), out); self.assertIn('town cpu_ms.p50 +', out); self.assertIn('not judged: present.p95_ms (town, wild)', out)
         self.assertEqual(bench.not_judged([], ['cpu_ms.p50'], []), {'cpu_ms.p50': ['(no segment)']})
+
+    def test_one_missing_value_blocks_ledger(self):
+        def partial(i):
+            value = {'cpu_ms': {'p50': 2.0}}
+            return {'town': value, 'wild': {} if i == 5 else value}
+        with mock.patch.object(bench, 'ledger_write', side_effect=raise_if_called):
+            rc, out, report = self.regress_out(['--metrics', 'cpu_ms.p50'], partial)
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(report['not_judged'], {'cpu_ms.p50': ['wild']})
+        self.assertFalse(bench.holm([dict(p=0.04)], family_size=2)[0]['holm'])
 
     def test_regress_disturbed(self):   # a run the desk still disturbed after its redos is a not_judged reason: grey (exit 3), never OK; a slowdown stays red
         def seg(i):
@@ -204,16 +225,16 @@ class BenchTest(unittest.TestCase):
                 def call(argv, want=0):
                     seen.clear(); rc = bench.main(argv); self.assertEqual(rc, want, argv); self.assertNotIn('DM_GAME_RES', os.environ); return list(seen)
                 rec = {k: v for k, v in picture.REC.items()}
-                [(_, got)] = call(['run', ROUTE, '--reps', '1'])
+                [(_, got)] = call(['run', ROUTE, '--reps', '1'], 3)
                 self.assertEqual((got['DM_GAME_RES'], got['DM_TEST_FULLSCREEN_AT']), ('2560x1440', '1')); self.assertLessEqual(rec.items(), got.items())
-                [(_, got)] = call(['run', ROUTE, '--reps', '1', '--env', 'DM_GAME_RES=1600x900'])
+                [(_, got)] = call(['run', ROUTE, '--reps', '1', '--env', 'DM_GAME_RES=1600x900'], 3)
                 self.assertEqual(got['DM_GAME_RES'], '1600x900')
-                [(_, got)] = call(['run', ROUTE, '--reps', '1', '--picture', 'orig'])
+                [(_, got)] = call(['run', ROUTE, '--reps', '1', '--picture', 'orig'], 3)
                 self.assertNotIn('DM_AA_MODE', got)
-                runs = call(['ab', ROUTE, '--reps', '1', '--b-env', 'DM_AA_MODE=1'])
+                runs = call(['ab', ROUTE, '--reps', '1', '--b-env', 'DM_AA_MODE=1'], 3)
                 self.assertEqual(len(runs), 2); self.assertTrue(all(got['DM_NVN_ANISO'] == '16' for _, got in runs))
                 self.assertEqual([got['DM_AA_MODE'] for _, got in runs], ['0', '1'])
-                [(_, got)] = call(['profile', ROUTE])
+                [(_, got)] = call(['profile', ROUTE], 3)
                 self.assertTrue(got['DM_SAMPLER'].startswith('4:') and got['DM_SAMPLER'].endswith('prof.tsv')); self.assertEqual(got['DM_SHADOW_SIZE'], '4096')
                 runs = call(['regress', ROUTE, '--reps', '6'], 3)   # the fake runs measure nothing, so no comparison is judged: grey, not OK
                 self.assertEqual(len(runs), 12)
@@ -221,7 +242,7 @@ class BenchTest(unittest.TestCase):
                     self.assertEqual(got['DM_ENV_SHADOWS'], '1', d)
                     if d.endswith('A'): self.assertEqual((got['SCN_PRODUCT'], got['DM_MSL_DIR']), (os.path.join(os.path.realpath(base), 'r1', 'product'), os.path.join(os.path.realpath(base), 'r1', 'msl')))
                     else: self.assertNotIn('SCN_PRODUCT', got)
-                rj = json.load(open(next(Path(t, 'run', 'bench').glob('town_loop_regress_*/regress.json')), encoding='utf-8'))
+                rj = json.loads(next(Path(t, 'run', 'bench').glob('town_loop_regress_*/regress.json')).read_text(encoding='utf-8'))
                 self.assertEqual(rj['picture'], 'rec')
 
 
@@ -234,7 +255,7 @@ class BenchTest(unittest.TestCase):
              mock.patch.object(bench.scenario, 'Runner', FakeRunner), mock.patch.object(bench.scenario, 'game_lock', lambda *a: None), \
              mock.patch.object(bench, 'wait_cool', lambda s: (None, 0)), mock.patch.object(bench, 'thermal', lambda: None), \
              mock.patch.object(bench, 'environment', lambda: {'git': {'rev': 'x'}}), mock.patch.object(bench, 'DM_ROOT', t):
-            self.assertEqual(bench.main(['ab', ROUTE, '--reps', '1', '--a-env', 'DM_NVN_PASSGPU={dir}/pg.tsv', '--b-env', 'DM_NVN_PASSGPU={dir}/pg.tsv']), 0)
+            self.assertEqual(bench.main(['ab', ROUTE, '--reps', '1', '--a-env', 'DM_NVN_PASSGPU={dir}/pg.tsv', '--b-env', 'DM_NVN_PASSGPU={dir}/pg.tsv']), 3)
         self.assertEqual(len(seen), 2)
         for d, v in seen: self.assertEqual(v, os.path.join(d, 'pg.tsv'))
         self.assertNotIn('DM_NVN_PASSGPU', os.environ)
@@ -310,16 +331,38 @@ class BenchRedoTest(unittest.TestCase):
 
     def test_cmd_run_not_judged(self):
         FakeRunner.OUTCOMES = ['ok'] + ['disturbed'] * 3
-        a = types.SimpleNamespace(route='town.scn', backend='cli', reps=2, env=None, host=None, out=str(self.dir / 'bench.json'), cool=0, mpt=False, picture='rec')
+        a = types.SimpleNamespace(route='town.scn', segments=['town'], backend='cli', reps=2, env=None, host=None, out=str(self.dir / 'bench.json'), cool=0, mpt=False, picture='rec')
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf): rc = bench.cmd_run(a)
         self.assertEqual(rc, 3); self.assertIn('⚪ BENCH town not judged: 1 of 2 runs disturbed', buf.getvalue())
         self.assertEqual(json.loads(Path(a.out).read_text(encoding='utf-8'))['verdict'], 'NOT_JUDGED')
 
+    def test_headroom_without_measurements(self):
+        for outcome, code in [('ok', 3), ('red', 1), ('disturbed', 3)]:
+            FakeRunner.OUTCOMES = [outcome] * 3
+            with mock.patch.object(bench.scenario, 'game_lock', return_value=None), contextlib.redirect_stdout(io.StringIO()):
+                rc = bench.main(['headroom', ROUTE, '--steps', '0'])
+            self.assertEqual(rc, code)
+
+    def test_missing_data(self):
+        for cmd, file in [('run', 'bench.json'), ('ab', 'ab.json')]:
+            FakeRunner.OUTCOMES = ['ok'] * 4
+            path = self.dir / file
+            with mock.patch.object(bench.scenario, 'game_lock', return_value=None), \
+                 mock.patch.object(bench, 'ledger_write', side_effect=raise_if_called), \
+                 mock.patch.object(bench, 'segments', return_value={'town': {'nvn_ms': {'p50': 2}}}), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                rc = bench.main([cmd, ROUTE, '--out', str(path), '--reps', '2'])
+            self.assertEqual(rc, 3)
+            result = json.loads(path.read_text())
+            self.assertEqual(result['verdict'], 'NOT_JUDGED')
+            self.assertIn('wild', str(result.get('missing') or result.get('not_judged')))
+
     def test_ab_slot_order_after_redo(self):
         FakeRunner.OUTCOMES = ['ok', 'disturbed', 'ok', 'ok', 'ok']   # the second slot (B) is redone once in place
-        a = types.SimpleNamespace(route='town.scn', backend='cli', reps=2, a_env='', b_env='', a_host=None, b_host=None, metric='gpu_ms.p50', out=str(self.dir / 'ab.json'), cool=0, picture='rec')
-        with contextlib.redirect_stdout(io.StringIO()): rc = bench.cmd_ab(a)
+        a = types.SimpleNamespace(route='town.scn', segments=['town'], backend='cli', reps=2, a_env='', b_env='', a_host=None, b_host=None, metric='gpu_ms.p50', out=str(self.dir / 'ab.json'), cool=0, picture='rec')
+        with mock.patch.object(bench, 'segments', return_value={'town': {'gpu_ms': {'p50': 2}}}), contextlib.redirect_stdout(io.StringIO()):
+            rc = bench.cmd_ab(a)
         self.assertEqual(rc, 0)
         slots = [os.path.basename(o) for o, _ in FakeRunner.seen]
         self.assertEqual(slots, ['01A', '02B', '02B', '03B', '04A'])   # ABBA kept: the redo runs in its own slot before the next one

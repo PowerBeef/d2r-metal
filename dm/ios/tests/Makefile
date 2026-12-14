@@ -48,7 +48,18 @@ t_update_rules: t_update_rules.c ../Sources/dm_update_rules.h
 	$(CC) $(CFLAGS) -I../Sources t_update_rules.c -o $@
 t_metal_cache_guard: t_metal_cache_guard.c ../Sources/dm_metal_cache_guard.c ../Sources/dm_metal_cache_guard.h
 	$(CC) $(CFLAGS) -I../Sources t_metal_cache_guard.c ../Sources/dm_metal_cache_guard.c -o $@
-test: $(TARGET) $(BINDING_TARGETS) t_native_art t_skill_aim t_joy_travel t_vkbd t_awake t_update_rules $(METAL_CACHE_TARGET)
+test: synthetic $(BINDING_TARGETS) t_native_art
+	./t_native_art
+	python3 test_native_art_capture.py
+	python3 test_native_binding_seam.py
+	python3 test_skill_aim_front.py
+	$(call fixture_test,t_native_binding)
+	$(call fixture_test,t_game_bridge)
+	$(call fixture_test,t_native_hud_bridge)
+
+# Shell checks that need neither generated art nor private binding fixtures.
+.PHONY: synthetic
+synthetic: $(TARGET) t_binding_freshness t_portal_sequence t_binding_group t_native_hud_identity t_skill_aim t_joy_travel t_vkbd t_awake t_update_rules $(METAL_CACHE_TARGET)
 	./$(METAL_CACHE_TARGET)
 	./t_vkbd
 	./t_awake
@@ -56,24 +67,17 @@ test: $(TARGET) $(BINDING_TARGETS) t_native_art t_skill_aim t_joy_travel t_vkbd 
 	./$(TARGET)
 	./t_skill_aim
 	./t_joy_travel
-	./t_native_art
 	python3 test_slowframe.py
 	python3 test_s3_steps.py
 	python3 test_soak_report.py
-	python3 test_native_art_capture.py
 	python3 test_touch_layout_options.py
 	python3 test_touch_layout_language.py
-	$(call fixture_test,t_native_binding)
-	$(call fixture_test,t_game_bridge)
 	./t_binding_freshness
 	./t_portal_sequence
 	./t_binding_group
 	./t_native_hud_identity
-	$(call fixture_test,t_native_hud_bridge)
 	python3 test_skill_live.py
 	python3 test_portal_receipt.py
-	python3 test_native_binding_seam.py
-	python3 test_skill_aim_front.py
 	python3 test_touch_receipt.py --source ../Sources/front_ios.m
 clean:
 	rm -f $(TARGET) $(BINDING_TARGETS) t_native_art t_skill_aim t_joy_travel t_vkbd t_awake t_update_rules $(METAL_CACHE_TARGET)

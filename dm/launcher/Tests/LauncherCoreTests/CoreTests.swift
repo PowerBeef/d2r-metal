@@ -59,6 +59,8 @@ let sample = """
     #expect(PackageKind.guess("Diablo II Resurrected [0100726014352800][v2228224].nsp") == .update)
     #expect(PackageKind.guess("Diablo II Resurrected Reign of the Warlock [01007260143530a1][v0].nsp") == .dlc)
     #expect(PackageKind.guess("D2R UPDATE 1.0.34.nsp") == .update)
+    #expect(PackageKind.guess("D2R [v2293760].nsp") == .update)
+    #expect(PackageKind.guess("Warlock [0100726014352800][v2293760][Up v1.0.35.0].nsp") == .update)
     #expect(PackageKind.guess("game.xci") == nil)
 }
 
@@ -87,6 +89,21 @@ func fakeNSP(_ names: [String]) throws -> URL {
     guard case .ok = GameFileCheck.package(dlc, expected: .dlc) else { Issue.record("dlc not recognized"); return }
     guard case .elsewhere(.update, _) = GameFileCheck.package(upd, expected: .base) else { Issue.record("update in the base selector not redirected"); return }
     guard case .wrong = GameFileCheck.package(other, expected: .base) else { Issue.record("another game accepted"); return }
+}
+
+@Test func newerUpdateLabelWarnsWithoutOverridingTheTitleCheck() throws {
+    let package = try fakeNSP(["0100726014352800000000000000000c.tik"])
+    let named = package.deletingPathExtension().appendingPathExtension("[v2293760].nsp")
+    defer { for file in [package, named] { try? FileManager.default.removeItem(at: file) } }
+    try FileManager.default.moveItem(at: package, to: named)
+    guard case .note(let text) = GameFileCheck.package(named, expected: .update) else {
+        Issue.record("expected a version warning"); return
+    }
+    #expect(text.contains("1.0.35.0") && text.contains("1.0.34.0"))
+    guard case .elsewhere(.update, _) = GameFileCheck.package(named, expected: .base) else {
+        Issue.record("wrong selector accepted")
+        return
+    }
 }
 
 @Test func keyFilesAreCheckedWithoutShowingValues() throws {

@@ -19,6 +19,8 @@ A change runs `auto`, then by hand the short checks it printed (`dm/tools/gate_p
 
 ### No game files needed
 
+For an isolated checkout, run `dm/verify/dev.sh bootstrap` once and `dm/verify/dev.sh ci` for the same checks as GitHub Actions. On Apple silicon, run `dm/verify/dev.sh native` for the Mac host, graphics, launcher and independent iOS tests. See [the workflow guide](docs/CODEX.md) and [audio verification](dm/verify/AUDIO.md).
+
 | Command | What it checks |
 |---|---|
 | `python3 dm/i18n/scan_literals.py` | Whether any Chinese text the player can see bypasses the string table; see [dm/i18n/README.md](dm/i18n/README.md) |

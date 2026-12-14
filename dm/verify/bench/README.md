@@ -13,6 +13,12 @@ python3 dm/tools/bench.py ab dm/verify/bench/town_loop.scn --reps 6 \
 python3 dm/tools/bench.py show bench.json
 ```
 
+## Evidence checks
+
+Run `dm/verify/dev.sh bench` to test the analysis and parse every route without game files. For timings, use a route with distinct named marks followed by `mark end`. The two survey tours have no timed segments. Choose the primary metric in advance, match the picture, resolution, save, build options and backend, and leave the machine idle. Start with an A/A control and then six repetitions per side. Keep captures, validation, audio dumps and profiling separate from timed runs.
+
+Read the last RESULT and the JSON file together. A real failure exits 1, invalid arguments exit 2 and unjudged results exit 3. A run needs measurements in every requested segment of each accepted repetition. A/B and regression tests require at least two runs per side and a finite value for each selected metric in every accepted run of each segment. Missing comparisons still count toward the planned Holm family. Profiling needs samples attributed to each segment and headroom needs a fit. Disturbed or incomplete comparisons stay out of the ledger. Check per-run thermal and focus records, including those in regress.json. The cooldown is bounded, so inspect warnings even after a successful run. An inconclusive difference cannot establish equivalence.
+
 ## Picture
 
 Runs default to **this Mac's Recommended picture in full screen** (`--picture rec`), the picture players get here; `--picture orig` keeps the host's own defaults in a window, as runs had before. The sets live in `dm/tools/picture.py`, which says how each key is pinned and how the sets differ:
@@ -50,7 +56,7 @@ A rep the desk disturbed (the scenario runner's detector: another app took the f
 - **Mann-Whitney U**: two-sided, exact by permutation when there are at most 20000 arrangements, otherwise the normal approximation with tie correction.
 - **Bootstrap**: a 95% interval of the B − A difference in medians, with a fixed seed.
 
-A difference is reported only when the interval lies entirely on one side of 0 and p < 0.05. With 4 runs per variant the smallest possible p is 2/70 ≈ 0.029, so use at least 4 and preferably 6. Every comparison is appended to `$DM_ROOT/run/bench/ledger.tsv`.
+A difference is reported only when the interval lies entirely on one side of 0 and p < 0.05. With 4 runs per variant the smallest possible p is 2/70 ≈ 0.029, so use at least 4 and preferably 6. Each complete A/B comparison is appended to `$DM_ROOT/run/bench/ledger.tsv`.
 
 Checked on this tree (Apple M6, macOS 27):
 - **A/A run** (two identical variants): "no difference", town −0.004 ms [−0.032, +0.056], p = 1.0.
@@ -105,7 +111,7 @@ The product and the library are APFS clones (`cp -cR`), so they share blocks wit
 
 `regress` runs the baseline host (A) on its own rewrite output and shader library (`SCN_PRODUCT`, `DM_MSL_DIR`) against the current host (B) on the current ones, in ABBA order, and judges each metric as `ab` does. It prints both sides (`baseline <N>: <product> b-<chain>; current: …`) and records them in `regress.json`.
 
-Every segment × metric of one regression is one family of comparisons, and the p values get **Holm's correction**: sorted by p, the k-th smallest (from 0) of m stays significant while p ≤ 0.05 / (m − k). Only "B slower" (interval on one side of 0) that also passes Holm is red; the ledger's verdict column says `(Holm ok)` or `(Holm n.s.)`. A **runs guard** refuses (red, exit 2, before any run) a `--reps` too small to ever reach Holm's strictest level: the exact test's smallest p is 2 / C(2n, n), so the defaults (3 metrics × 2 `town_loop` segments = 6 comparisons) need 5 runs a side, and the long tier's 6 keep a margin; 4 metrics need 6. Every segment × metric must also be judged: one that got no p, because fewer than 2 runs a side had a value (a `present.*` metric at a picture whose present is not measured, a segment missing from the runs), makes the regression ⚪ (exit code 3) with the metric and segments named, never OK; a significant slowdown elsewhere is still red. A rep still disturbed after its redos (see above) is a `not_judged` reason too (`disturbed`, naming the reps). `regress.json` records the `verdict` and the `not_judged` list.
+Every segment × metric of one regression is one family of comparisons, and the p values get **Holm's correction**: sorted by p, the k-th smallest (from 0) of m stays significant while p ≤ 0.05 / (m − k). Only "B slower" (interval on one side of 0) that also passes Holm is red; the ledger's verdict column says `(Holm ok)` or `(Holm n.s.)`. A **runs guard** refuses (red, exit 2, before any run) a `--reps` too small to ever reach Holm's strictest level: the exact test's smallest p is 2 / C(2n, n), so the defaults (3 metrics × 2 `town_loop` segments = 6 comparisons) need 5 runs a side, and the long tier's 6 keep a margin; 4 metrics need 6. Every segment × metric must also be judged: one that got no p, because any accepted run lacked a value (a `present.*` metric at a picture whose present is not measured, a segment missing from the runs), makes the regression ⚪ (exit code 3) with the metric and segments named, never OK; a significant slowdown elsewhere is still red. A rep still disturbed after its redos (see above) is a `not_judged` reason too (`disturbed`, naming the reps). `regress.json` records the `verdict` and the `not_judged` list.
 
 `gpu_ms` is not in the default metrics: on a fast Mac the GPU lowers its clock when it has room, so a GPU-side change shows up as a clock change rather than as time (the M6 holds 60 fps at 40% of its capacity in town). Pass `--metrics gpu_ms.p50` with an ABBA when a change is GPU-bound, and read it with that in mind. With no baseline, or a baseline kept before snapshots existed (a host alone), it is ⚪ (exit code 3) before any run starts: an old host on a newer rewrite output would read thread slots it does not fill. `regress` runs on the `cli` backend only, since the kept host is a command-line host.
 

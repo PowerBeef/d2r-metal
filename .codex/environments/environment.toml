@@ -1,0 +1,45 @@
+version = 1
+name = "D2R Metal"
+
+[setup]
+script = ""
+
+[[actions]]
+name = "Check prerequisites"
+icon = "tool"
+command = "dm/verify/dev.sh doctor"
+
+[[actions]]
+name = "Prepare test environment"
+icon = "tool"
+command = "dm/verify/dev.sh bootstrap"
+
+[[actions]]
+name = "Quick checks"
+icon = "test"
+command = "dm/verify/dev.sh quick"
+
+[[actions]]
+name = "Source and tool tests"
+icon = "test"
+command = "dm/verify/dev.sh ci"
+
+[[actions]]
+name = "Native tests"
+icon = "test"
+command = "dm/verify/dev.sh native"
+
+[[actions]]
+name = "Benchmark tests"
+icon = "test"
+command = "dm/verify/dev.sh bench"
+
+[[actions]]
+name = "Audio QC"
+icon = "test"
+command = "dm/verify/dev.sh audio"
+
+[[actions]]
+name = "Ghidra self-test"
+icon = "test"
+command = "dm/verify/dev.sh analysis"

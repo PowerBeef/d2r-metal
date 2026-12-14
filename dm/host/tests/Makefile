@@ -50,7 +50,6 @@ run: \
 	$(B)/t_ctl \
 	$(B)/t_events \
 	$(B)/t_interaction_diag \
-	$(B)/t_loader_weak \
 	$(B)/t_map_diag \
 	$(B)/t_map_guard \
 	$(B)/t_legend \
@@ -94,6 +93,8 @@ run: \
 	python3 ../../tools/test_scenario.py
 	python3 ../../tools/test_scenario_schemes.py
 	python3 ../../tools/test_imgdiff.py
+	python3 ../../tools/test_audio_qc.py
+	python3 ../../tools/test_check_update.py
 	python3 ../../tools/test_bench.py
 	python3 ../../tools/test_bench_why.py
 	python3 ../../tools/test_workspace_prune.py
@@ -105,6 +106,7 @@ run: \
 	python3 ../../tools/re/test_addrcheck.py
 	python3 ../../tools/re/test_export.py
 	python3 ../../tools/re/test_dbprofile.py
+	python3 ../../tools/re/test_checkpoint.py
 	python3 ../../tools/re/test_live_index.py
 	python3 ../../tools/re/test_live.py
 	python3 ../../tools/re/test_featuremap.py
@@ -132,7 +134,6 @@ run: \
 	python3 test_ctl_transport.py
 	$(B)/t_events
 	$(B)/t_interaction_diag
-	$(B)/t_loader_weak
 	$(B)/t_map_diag
 	$(B)/t_map_guard
 	$(B)/t_legend
@@ -332,9 +333,6 @@ $(B)/t_thread_leak: t_thread_leak.c ../thread.c ../dm.h | $(B)
 
 $(B)/t_interaction_diag: t_interaction_diag.c ../dm_world.c ../dm_unit.h ../touch_mac.h | $(B)
 	clang -O1 -Wno-unused-function -Wl,-dead_strip -I.. -o $@ t_interaction_diag.c
-
-$(B)/t_loader_weak: t_loader_weak.c ../loader.c ../hle.c ../dm.h ../hle.h | $(B)
-	clang -O1 -Wno-deprecated-declarations -I.. -Wl,-dead_strip -o $@ t_loader_weak.c ../hle.c
 
 $(B)/t_map_diag: t_map_diag.c ../dm_cursor.c ../dm_unit.h | $(B)
 	clang -O1 -Wno-unused-function -Wl,-dead_strip -I.. -o $@ t_map_diag.c

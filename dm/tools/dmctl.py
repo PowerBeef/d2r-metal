@@ -41,15 +41,18 @@ class Ctl:
             finally: srv.close()
         else:
             while True:
+                candidate = None
                 try:
-                    self.sock = socket.create_connection((host, port), timeout=2)
+                    candidate = socket.create_connection((host, port), timeout=2)
                     if forwarded:   # iproxy accepts at once and hangs up while nothing listens on the phone yet, so a connection counts only once the far side doesn't close it
-                        self.sock.settimeout(1.0)
+                        candidate.settimeout(1.0)
                         try:
-                            if not self.sock.recv(1, socket.MSG_PEEK): raise ConnectionResetError('the far side is not up yet')
+                            if not candidate.recv(1, socket.MSG_PEEK): raise ConnectionResetError('the far side is not up yet')
                         except TimeoutError: pass
+                    self.sock = candidate
                     break
                 except OSError:
+                    if candidate is not None: candidate.close()
                     if time.time() > end: raise
                     time.sleep(0.2)
         self.sock.settimeout(None)

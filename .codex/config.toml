@@ -1,0 +1,6 @@
+# Optional Xcode debugger bridge. Start an LLDB session first (dm/verify/debugging.md).
+# Keep machine-specific tools and access policies out of the shared defaults.
+[mcp_servers.d2r-lldb]
+command = "xcrun"
+args = ["lldb-mcp"]
+enabled = false

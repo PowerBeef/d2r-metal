@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
@@ -94,6 +95,22 @@ class ScenarioTest(unittest.TestCase):
         res, code = r.go()
         assert fb.host is not None
         return res, code, fb.host
+
+    def test_audio_requires_callback_progress_and_no_new_underruns(self):
+        path = TOOLS.parent / 'verify/scenarios/manual/audio.scn'
+        for callbacks, dry, passed in [(10, 2, True), (9, 2, False), (10, 3, False)]:
+            runner = scenario.Runner(str(path), 'cli', str(self.dir), False)
+            runner.c = mock.Mock()
+            runner.c.cmd.side_effect = [dict(audio_callbacks=9), dict(audio_dry=2),
+                                        dict(audio_callbacks=callbacks, audio_dry=dry)]
+            for step in runner.steps:
+                if step['op'] == 'remember': runner.do(step)
+                if step['op'] != 'expect_state': continue
+                step['kw']['timeout'] = -1
+                if passed: runner.do(step)
+                else:
+                    with self.assertRaises(scenario.ScenarioError): runner.do(step)
+            self.assertEqual(runner.c.cmd.call_count, 3)
 
     def test_run_ok_with_macro_and_expects(self):
         res, code, host = self.run_scn('enter_game\nexpect_state in_game=true hp>=1\npress PLUS\nexpect panel act=OpenPanel name=PlayerInventoryExpansionLayout timeout=2\ncheck no_red\ncheck event loading_done\n')

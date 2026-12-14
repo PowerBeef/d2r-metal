@@ -21,7 +21,7 @@ class Pick(unittest.TestCase):
 
     def write(self, path, text='x\n'):
         p = os.path.join(self.root, path); os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, 'w', encoding='utf-8').write(text)
+        with open(p, 'w', encoding='utf-8') as f: f.write(text)
 
     def tiers(self, *files):
         return g.pick(list(files), self.root)[0]
@@ -48,6 +48,12 @@ class Pick(unittest.TestCase):
         cmds = [c for c, _, _ in g.checks(['dm/host/dm_live.c'], self.root)]
         self.assertTrue(any('live_hooks.scn' in c and 'engine_assumptions.scn' in c for c in cmds)); self.assertIn(g.ENTER, cmds)   # the live hooks' scenarios, and a game
         for pattern, cmd, what in g.CHECKS: self.assertTrue(cmd and what, pattern)
+
+    def test_manual_and_spaced_scenarios(self):
+        files = ['dm/verify/scenarios/manual/audio.scn', 'dm/verify/scenarios/with space.scn']
+        for path in files: self.write(path, 'name route\nenter_game\n')
+        self.assertEqual([cmd for cmd, _, _ in g.checks(files, self.root)],
+                         ["python3 dm/tools/scenario.py run 'dm/verify/scenarios/with space.scn' --headless"])
 
     def test_cli_prints_the_per_change_tiers(self):
         run = lambda *a: subprocess.run([sys.executable, os.path.join(g.ROOT, 'dm', 'tools', 'gate_pick.py'), *a], capture_output=True, text=True, cwd=g.ROOT).stdout
@@ -84,19 +90,19 @@ class Pick(unittest.TestCase):
         def git(*a):
             subprocess.run(['git', '-C', self.root, *a], check=True, capture_output=True)
         git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't')
-        for f in ('docs/a.md', 'dm/host/b.c', 'dm/gfx/tools/dmsh_chain.lock', 'dm/gfx/nvn/old.m'):
+        for f in ('docs/a file.md', 'dm/host/b.c', 'dm/gfx/tools/dmsh_chain.lock', 'dm/gfx/nvn/old.m'):
             self.write(f)
         git('add', '-A'); git('commit', '-qm', 'base'); git('tag', 'base')
         self.write('dm/host/b.c', 'y\n'); git('commit', '-qam', 'pushed? no: after the base')   # a commit not on the base
-        self.write('docs/a.md', 'y\n')                         # an unstaged edit
+        self.write('docs/a file.md', 'y\n')                         # an unstaged edit
         self.write('dm/gfx/tools/dmsh_chain.lock', 'y\n')      # setup.sh's rewrite: never part of a change
-        self.write('dm/tools/new.py')                          # a new file
+        self.write('dm/tools/new file.py')                          # a new file
         os.remove(os.path.join(self.root, 'dm/gfx/nvn/old.m'))   # a deletion
         _, files = g.changed('base', self.root)
-        self.assertEqual(files, ['dm/gfx/nvn/old.m', 'dm/host/b.c', 'dm/tools/new.py', 'docs/a.md'])
+        self.assertEqual(files, ['dm/gfx/nvn/old.m', 'dm/host/b.c', 'dm/tools/new file.py', 'docs/a file.md'])
         self.assertEqual(g.pick(files, self.root)[0][-1], 'full')
         _, files = g.changed('no-such-ref', self.root)   # no merge base: the working tree against HEAD
-        self.assertEqual(files, ['dm/gfx/nvn/old.m', 'dm/tools/new.py', 'docs/a.md'])
+        self.assertEqual(files, ['dm/gfx/nvn/old.m', 'dm/tools/new file.py', 'docs/a file.md'])
 
 
 class Passed(unittest.TestCase):
@@ -121,7 +127,7 @@ class Passed(unittest.TestCase):
 
 class LongOnly(unittest.TestCase):
     def test_list_is_honest(self):   # every entry names a real file, and no step outside long runs it (quick_scenarios only parses scenario files)
-        gate = open(os.path.join(g.ROOT, 'dm', 'verify', 'fork_gate.sh'), encoding='utf-8').read()
+        with open(os.path.join(g.ROOT, 'dm', 'verify', 'fork_gate.sh'), encoding='utf-8') as f: gate = f.read()
         start, end = gate.index('\n  long)'), gate.index('\n  device)')
         others = [l for l in (gate[:start] + gate[end:]).splitlines() if l.strip().startswith('step ') and 'quick_scenarios' not in l]
         for p in g.LONG_ONLY:

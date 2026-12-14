@@ -1,0 +1,4 @@
+interface:
+  display_name: "D2R Metal Verification"
+  short_description: "Run project tests, benchmarks and audio QC"
+  default_prompt: "Use $d2r-verify to check this change and summarize the evidence."

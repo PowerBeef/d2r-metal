@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Exports the meaningful names and the types under the /dm category of the engine-analysis database as text ($DM_ROOT/re/export), and commits them to the local repository in $DM_ROOT/re (no remote, pushes refused).
+# Exports the meaningful names and the types under the /dm category of the engine-analysis database as text ($DM_ROOT/re/export) without staging or committing them.
 #   export/main.names.tsv  offset name kind confidence source evidence (guestsyms.py reads the first five columns):
 #                          source = manual (hand names), seed (seeding and the loader), auto:<rule> (bulk names from names_auto.tsv that seed
 #                          wrote; auto:dropped = a bulk name whose row is gone), analysis;
@@ -15,7 +15,6 @@ import argparse
 import datetime
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -43,7 +42,7 @@ def classify(off, plain_name, src, conf, evidence, auto, seeded):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--no-commit', action='store_true')
+    ap.add_argument('--no-commit', action='store_true', help=argparse.SUPPRESS)  # Accepted for old invocations.
     ap.add_argument('--maxmem', default=os.environ.get('GHIDRA_MAXMEM', '10g'))
     a = ap.parse_args()
     ghidra_db.start(a.maxmem)
@@ -97,12 +96,6 @@ def main():
     for r in rows: k = r[4].split(':')[0]; by[k] = by.get(k, 0) + 1
     print(f'  names: {len(rows)} {by}; types: {len(types)}')
     dbprofile.write({'exported': datetime.datetime.now().isoformat(timespec='seconds'), 'export_counts': {'names': len(rows), 'types': len(types)} | by})
-    if not a.no_commit:
-        git = ['git', '-C', str(ghidra_db.RE)]
-        subprocess.run(git + ['add', '-A', 'export', 'notes'] + (['names.tsv'] if seed.NAMES.exists() else []), check=True)
-        if subprocess.run(git + ['diff', '--cached', '--quiet'], check=False).returncode:
-            subprocess.run(git + ['commit', '-qm', f'export: {len(rows)} names, {len(types)} types'], check=True)
-            print('  committed to the local-only repository in', ghidra_db.RE)
     print('EXPORT OK', OUT / 'main.names.tsv')
 
 

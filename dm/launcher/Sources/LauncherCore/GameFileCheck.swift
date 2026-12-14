@@ -22,7 +22,17 @@ public enum GameFileCheck {
         guard let h = try? FileHandle(forReadingFrom: url) else { return .wrong("Can't read this file") }
         defer { try? h.close() }
         guard let head = try? h.read(upToCount: 0x200), head.count >= 16 else { return .wrong("This file is empty or too short") }
-        if head.prefix(4) == Data("PFS0".utf8) { return nsp(h, head: head, expected: expected) }
+        if head.prefix(4) == Data("PFS0".utf8) {
+            let verdict = nsp(h, head: head, expected: expected)
+            // A filename can warn early, but only the extracted program identifies the build.
+            if expected == .update, case .ok = verdict {
+                let name = url.lastPathComponent.lowercased()
+                if name.contains("[v2293760]") || name.contains("1.0.35.0") {
+                    return .note("Update labeled 1.0.35.0. This port requires 1.0.34.0. Installation checks the program files.")
+                }
+            }
+            return verdict
+        }
         if head.count >= 0x104, head[0x100..<0x104] == Data("HEAD".utf8) {
             return expected == .dlc ? .note("A game card image; unpacking reads what it holds") : .note("A game card image (.xci); its contents are checked while unpacking")
         }

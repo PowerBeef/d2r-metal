@@ -8,11 +8,13 @@ while IFS= read -r -d '' f; do
       echo "✗ $f is rewritten by ./setup.sh for this machine; never commit it"; bad=1;;
     dm/ios/local.env|dm/ios/Gen/*)
       echo "✗ $f is local signing config / generated from game files"; bad=1;;
-    *.nsp|*.NSP|*.xci|*.XCI|*.nca|*.keys|*.data|*.d2s|*.d2i)
+    *.[nN][sS][pP]|*.[xX][cC][iI]|*.nca|*.[kK][eE][yY][sS]|*[kK][eE][yY][sS]*.[zZ][iI][pP]|*.data|*.d2s|*.d2i)
       echo "✗ $f looks like game content, keys or saves"; bad=1;;
+    *.pcm|*.gputrace/*)
+      echo "✗ $f is a local audio or GPU capture"; bad=1;;
     *.nvncap|*.nvncap.*)
       echo "✗ $f is an NVN frame capture (game memory and textures; kept in \$DM_ROOT)"; bad=1;;
-    *.gpr|*.rep|*.gzf|*.gdt|*.idb|*.i64|*.bndb|*/re/export/*|*/re/notes/*)
+    *.gpr|*.rep|*.rep/*|*.gzf|*.gar|*.gdt|*.idb|*.i64|*.bndb|*/re/export/*|*/re/notes/*|*/re/snap/*|*/re/recovered/*|*/re/ghidra/*)
       echo "✗ $f is a disassembler database or engine-analysis output (kept in \$DM_ROOT/re)"; bad=1;;
   esac
   size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)

@@ -1,6 +1,6 @@
-# CLAUDE.md
+# D2R Metal development reference
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Paths and commands start at the repository root. See [the workflow guide](CODEX.md) for test selection, local actions and setup. Historical measurements and workspace notes describe the original development machine. Verify them on each new Mac.
 
 This is **d2r-metal** (`PowerBeef/d2r-metal`), developed independently since 2026-10-28; it started as a fork of `jhaizhou-ops/d2r-mobile`.
 - The project ports the Nintendo Switch build of Diablo II: Resurrected + Reign of the Warlock (1.0.34.0 = PC 3.3.94012) to macOS and iOS / iPadOS.
@@ -27,24 +27,22 @@ It is a hard fork: there is no upstream remote, and no merges or pull requests g
 - **`origin`** = `PowerBeef/d2r-metal`. **`main` is the trunk**: all work lands there, and the user's apps are built from it.
   - It is public: never force-push it, rebase it, or reset it.
   - Bigger work can use a short-lived local topic branch, merged into `main` with `--no-ff` when done.
-- **Commits:** one topic per commit (or a short series), English message, ending with the attribution line.
+- **Commits:** one topic per commit (or a short series), English message.
 - **Changing what the engine does gets a row:** every rewrite entry, shader rule, hard-coded shader key, raised engine field and take-over has a row in `docs/ENGINE_CHANGES.md` (what the engine does, what we do, why, setting, switch, test, commit, measured effect with device and date, status). Add or update it in the same commit; `dm/tools/enginemap.py check` (gate step `quick_enginemap`) goes red otherwise. Look there before changing a picture feature, and add tried-and-rejected ideas to its list.
 - **The three files `./setup.sh` rewrites for local tools stay dirty and are never committed:** `dm/gfx/tools/dmsh_chain.lock`, `dm/gfx/nvn/dmsh_chain.h`, `dm/gfx/nvn/c1_full.tsv`.
   - Don't `git reset --hard` / `git checkout .` over them. Restoring them means re-running `./setup.sh`, which re-translates every shader (about 12 min from scratch, 1–3 min with the compile cache of 4e21ea3).
   - Switch branches with `git switch`.
   - `./setup.sh` links the tracked pre-commit guard (`dm/tools/git-hooks/pre-commit`): it refuses these files, `dm/ios/local.env`, `dm/ios/Gen/`, game, key and save file types, analysis databases, lines that look like decompiler output, and anything over 2 MB.
-- **Worktrees and parallel sessions** (git worktrees, Claude Code `--worktree` or desktop worktree sessions):
+- **Worktrees and parallel sessions**:
   - **A new worktree is missing local files:**
     - The three `setup.sh` rewrites are tracked, so a worktree gets the committed versions. When the branch hasn't changed them, copy the main checkout's rewritten copies in. Otherwise run `./setup.sh` in the worktree.
-    - `dm/ios/local.env` and the host header generated from the RomFS (`dm/host/dm_hud_exp.h`) are gitignored. Copy them, or regenerate the header with `make -C dm/host <header> ROMFS=$DM_ROOT/data/switch/3.3.94012/Update/RomFS`.
-    - Claude Code copies the gitignored files listed in a `.worktreeinclude` at the repo root (`.gitignore` syntax) into the worktrees it creates.
+    - `dm/ios/local.env` and the host header generated from the RomFS (`dm/host/dm_hud_exp.h`) are gitignored. Keep signing local to the checkout used for signing. Regenerate the header with `make -C dm/host dm_hud_exp.h ROMFS=$DM_ROOT/data/switch/3.3.94012/Update/RomFS`.
   - **Every checkout shares `$DM_ROOT`:**
     - `$DM_ROOT/out/macapp` is the developer build `dm/tools/mac_app.sh` writes by default. It is not what the player runs: that is the launcher's install (`docs/LAUNCHER.md`), which only a release changes. From a worktree, build into another folder: `dm/tools/mac_app.sh <dir>`.
     - Install on the phone (`run.sh install`) only from the main checkout on `main`.
     - Windowed game runs steal each other's frames, so take the Mac game lock around them: `source dm/ios/tools/mlock.sh; mlock_acquire "<who> <what> ~N min"; trap mlock_release EXIT`. `smoke_mac.sh`, the touch cases, `scenario.py` (windowed `cli`, `mac-app`; the `ios-mac` / `device` backends take it or the device lock), `bench.py`, `explore.py`, `replay.py` and `fork_gate.sh` take it themselves unless `XT_LOCK_HELD=1` says a caller holds it; headless runs don't need it.
   - **Land worktree work on `main` from the main checkout:** run `dm/verify/premerge.sh` in the worktree first (builds the host, then the gate's `quick unit`; about 4 minutes) and the short checks `gate_pick.py explain` names, merge the branch, then delete it.
-    - Claude Code's worktrees branch from `origin/main` by default, so push `main` first if a new worktree needs local commits.
-    - Two sessions never edit the same files.
+    - Confirm the starting revision locally. Run `dm/verify/dev.sh bootstrap` in the new checkout. Keep parallel edits in separate files.
 
 ## Repository rules (CONTRIBUTING.md)
 
@@ -65,7 +63,7 @@ It is a hard fork: there is no upstream remote, and no merges or pull requests g
 
 The Python version and the venv:
 - Use the Python version the docs verified (3.14). If the default `python3` is newer, put a 3.14 first on `PATH` for `./setup.sh`, which creates the venv from it.
-- Most scripts need the venv: `source $DM_ROOT/build/cache/dm/venv/bin/activate`.
+- Most scripts need the venv: `source "${DM_ROOT:-$HOME/dm-work}/build/cache/dm/venv/bin/activate"`.
 
 ```bash
 ./setup.sh check                      # read-only health check (tools, game files, signing)
@@ -79,8 +77,8 @@ cd dm/ios && DM_DEVICE_FAMILY=1 ./run.sh build && ./run.sh install   # iPhone; s
 **Source-only checks** (no game files needed; run for every change):
 
 ```bash
-python3 dm/i18n/scan_literals.py      # → I18N OK
-python3 dm/ios/tools/dm_i18n.py --check
+dm/verify/dev.sh quick
+dm/verify/dev.sh ci                  # includes quick and the synthetic tool suites
 ```
 
 **Test suites** (need the prepared workspace + venv). Full suite / one test:
@@ -248,7 +246,7 @@ There is no recording of the original game on a console or emulator; to learn wh
   - `PARAMS`: host-filled values (a movz / movk pair, or since r48 a single movz such as the shadow map edge, `KSHSIZE`).
   - `SWITCHES`: conditional branches also taken when a host-filled slot is non-zero (environment shadows), and csel instructions whose destination takes the slot's value when it is non-zero (camera jitter, since r50); checked by `structck.py`.
   - `PIPESET` (since r54, the `touch` product): the game's pipeline-set function main+0x1746558 returns at once on a true repeat, decided by the engine's current pipeline, the host's `cmd_t.last_pipe` and the `KPIPESET` slot (`DM_PIPESET=0` off, `2` verify; `dm/verify/debugging.md` "Pipeline sets that repeat").
-- **Products** go to `$DM_ROOT/build/cache/dm/out/<dm/PRODUCT>-<kind>` (`dm/PRODUCT`, currently `3.3.94012-r54-touch`):
+- **Products** go to `$DM_ROOT/build/cache/dm/out/<dm/PRODUCT>-<kind>` (`dm/PRODUCT`, read the current revision from that file):
   - `touch` is what the apps run.
   - `keypage` and `rules` are used by the verifiers.
 
