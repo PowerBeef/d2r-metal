@@ -62,6 +62,29 @@ class Map(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(self.red(), [])
 
+    def test_renderer_fields(self):
+        video = os.path.join(self.root, 'dm/host/dm_video.c')
+        layout = os.path.join(self.root, 'dm/host/dm_renderer_layout.h')
+        with open(video, 'w', encoding='utf-8') as f:
+            f.write('''// rcfg_put(cfg, 0x111, 4, 3)
+                rcfg_put(cfg, /* selected */ RENDERER_X, 4, 2);
+                rcfg_put(cfg, 0x00AB, 4, 1);
+                rcfg_put(cfg, (unsigned)off, 4, 1);
+                puts("rcfg_put(cfg, 0xdead, 1, 2)");
+            ''')
+        with self.assertRaisesRegex(ValueError, 'Missing renderer layout'):
+            enginemap.source_items(self.root)
+        for header, message in (('RENDERER_X = 0x20 + 1,', 'Unresolved'), ('RENDERER_X=0x10, RENDERER_X=0x20', 'Duplicate')):
+            with open(layout, 'w', encoding='utf-8') as f:
+                f.write('enum { ' + header + ' };')
+            with self.assertRaisesRegex(ValueError, message):
+                enginemap.source_items(self.root)
+        with open(layout, 'w', encoding='utf-8') as f:
+            f.write('enum { /* RENDERER_X = 0x222, */ RENDERER_X = 0x664c };')
+        offsets = {x for x in enginemap.source_items(self.root) if x.startswith('renderer+')}
+        self.assertEqual(offsets, {'renderer+0x664c', 'renderer+0xab'})
+        self.assertTrue(any('renderer+0xab' in r and 'no row' in r for r in self.red()))
+
     def test_removed_row(self):
         self.assertTrue(any('main+0x1000' in r and 'no row' in r for r in self.red(ROW.format(sha=self.sha, status='confirmed', covers=ALL.replace('main+0x1000, ', '')))))
         self.assertTrue(any('no rows' in r for r in self.red('')))

@@ -956,6 +956,28 @@ static void spawn_near(module_t *main, uint64_t G, uint64_t room, const uint16_t
         uint64_t u = rr ? ((uint64_t (*)(uint64_t, uint64_t, int, int, int, int, int, int, uint64_t))(main->base + 0x7ce630))(G, rr, 1, cls, pos[0], pos[1], 1, 0, 0x10) : 0;
         LOG("%s：拍 %u 在 %d,%d（玩家 %d,%d）刷类号 %d → %s", why, tq, pos[0], pos[1], c[1], c[3], cls, u ? "成" : "败"); }
 }
+// Separate passive measurement from fixture writes. An invalid request must never damage equipment.
+enum { DUR_OFF, DUR_OBSERVE, DUR_APPLY };
+static int durability_mode(const char *spec, int *value, uint32_t *at) {
+    if (!spec) return DUR_OFF;
+    if (!strcmp(spec, "observe")) return DUR_OBSERVE;
+    char *end;
+    unsigned long v = strtoul(spec, &end, 10), tick = 60;
+    if (*spec < '0' || *spec > '9' || v > INT32_MAX) goto invalid;
+    if (*end == '@') {
+        const char *s = end + 1;
+        if (*s < '0' || *s > '9') goto invalid;
+        tick = strtoul(s, &end, 10);
+    }
+    if (*end || tick > UINT32_MAX) goto invalid;
+    *value = (int)v;
+    *at = (uint32_t)tick;
+    return DUR_APPLY;
+invalid:
+    LOG("【红】Invalid DM_TEST_DUR. Expected observe or a nonnegative value with an optional @tick");
+    return DUR_OFF;
+}
+
 static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本级经验‰ / 腰带四列件数 / 回城次数 + 当前人数档 → g_hud（前端 dm_hud_get） | Every tick: controlled player's level / current-level experience ‰ / item counts of the four belt columns / town portal count + current /players setting → g_hud (front end dm_hud_get)
     dm_hud_info h = {0};
     uint64_t player = 0, inv = 0, u = 0, next = 0;
@@ -1153,13 +1175,23 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // 设了这个变量就同时记耐久读数：穿着的装备耐久有变化时一行「物品 id 类号 耐久 当前/上限」。
     // Test switch DM_TEST_DUR=<value>[@tick] (for test setup, default tick 60): set the current durability of all items the player is wearing that have durability to this value (not above each item's maximum; the server writes stat 72, and the client copy is written in sync by dm_world_pump by item id, so the UI can see it).
     // Setting this variable also logs durability readouts: one line 「物品 id 类号 耐久 当前/上限」(item id class durability current/max) whenever a worn item's durability changes.
-    { static int set_done; static struct { uint32_t id; int dur; } last[16]; static int nl; static const char *e; static int e_got; if (!e_got) { e_got = 1; e = getenv("DM_TEST_DUR"); }   /* 只取一次：这段每拍都走 | Fetch only once: this section runs every tick */ uint32_t tq = 0; uint64_t iv = 0, u = 0, next = 0; uint32_t sg = 0;
-      if (e && main && player && tk_rd(G + 0x170, &tq, 4) && tk_rd(player + 0x90, &iv, 8) && tk_rd(iv, &sg, 4) && sg == 0x01020304 && tk_rd(iv + 0x10, &u, 8)) { int v = 1, at = 60; sscanf(e, "%d@%d", &v, &at);
-          int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290); int doset = !set_done && tq >= (uint32_t)at; extern _Atomic int g_dm_dur_sync_n; extern uint32_t g_dm_dur_sync[16][2]; int ns = 0; state_item it;
+    { static int set_done, mode, v, initialized;
+      static uint32_t at;
+      static struct { uint32_t id; int dur; } last[16];
+      static int nl;
+      if (!initialized) { initialized = 1; mode = durability_mode(getenv("DM_TEST_DUR"), &v, &at); }
+      uint32_t tq = 0; uint64_t iv = 0, u = 0, next = 0; uint32_t sg = 0;
+      if (mode && main && player && tk_rd(G + 0x170, &tq, 4) && tk_rd(player + 0x90, &iv, 8) && tk_rd(iv, &sg, 4) && sg == 0x01020304 && tk_rd(iv + 0x10, &u, 8)) {
+          int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290); int doset = mode == DUR_APPLY && !set_done && tq >= at; extern _Atomic int g_dm_dur_sync_n; extern uint32_t g_dm_dur_sync[16][2]; int ns = 0; state_item it;
           for (unsigned k = 0; u && k < 1024 && state_read_item(u, &it, 0, &next); k++, u = next) { if (it.mode != 1) continue; int mx = get(u, 73, 0), dur = get(u, 72, 0); if (mx <= 0) continue;
               if (doset) { int nv = v < mx ? v : mx; ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(u, 72, nv, 0); dur = get(u, 72, 0); if (ns < 16) { g_dm_dur_sync[ns][0] = it.id; g_dm_dur_sync[ns][1] = (uint32_t)nv; ns++; } }
               int li = -1; for (int i = 0; i < nl; i++) if (last[i].id == it.id) li = i; if (li < 0 && nl < 16) { li = nl++; last[li].id = it.id; last[li].dur = -1; }
-              if (li >= 0 && last[li].dur != dur) { LOG("DM_TEST_DUR：拍 %u 物品 id %u 类号 %u 耐久 %d/%d%s", tq, it.id, it.cls, dur, mx, doset ? "（本拍设的）" : ""); last[li].dur = dur; } }
+              if (li >= 0 && last[li].dur != dur) {
+                  LOG("DM_TEST_DUR：拍 %u 物品 id %u 类号 %u 耐久 %d/%d%s", tq, it.id, it.cls, dur, mx, doset ? "（本拍设的）" : "");
+                  // Let tests distinguish fixture damage from changes made by the game.
+                  DM_EV("test_durability", "item:u before:d current:d maximum:d fixture:b", (unsigned long long)it.id, last[li].dur, dur, mx, doset);
+                  last[li].dur = dur;
+              } }
           if (doset) { set_done = 1; atomic_store(&g_dm_dur_sync_n, ns); } } }
     // 测试开关 DM_TEST_POS_LOG=1：玩家所在格有变化时记一行（每 25 拍最多一行；「这一步之后能不能走动」的判据用）
     // Test switch DM_TEST_POS_LOG=1: log a line when the cell the player is in changes (at most one line per 25 ticks; used as the criterion for "can the player still move after this step")

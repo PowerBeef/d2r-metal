@@ -76,6 +76,7 @@ RULES = [
     ('dm/tools/product.sh', 'full', 'the rewritten game program'),
     ('dm/tools/mac_app.sh', 'full', 'the Mac App package'),
     ('dm/tools/scenario.py', 'full', 'the scenario runner (its Mac App and iOS backends run in full)'),
+    ('dm/tools/framecheck.py', 'full', 'scene visibility checks in the picture scenarios'),
     ('dm/tools/pso_seed.py', 'full', 'pipeline warm-up (gated on the apps in full)'),
     ('dm/tools/skill_routes.py', 'unit', "the classes' skill routes for the warm-up seed (run on demand: its short check)"),
     ('dm/third_party/*', 'full', 'third-party code (graphics decoders, FLIP)'),
@@ -154,9 +155,58 @@ def pick(files, root=ROOT):
 
 PER_CHANGE = ('quick', 'unit')
 
-# The checks a change touches: (pattern, command, what it is). Every rule that matches adds its command once; {file} is the changed file.
-# They are short (seconds to about a minute each), run on the headless command-line host and take nobody's screen.
+# Each matching rule adds its command once. Expand {scenario} according to the file's input requirements.
+# Most checks are headless. Match split_scenarios in fork_gate.sh for window and front-end actions.
+WINDOW_STEPS = frozenset(('app', 'background', 'system_quit', 'swipe_away', 'fe', 'front'))
+
+
+def scenario_command(path, root=ROOT):
+    with open(os.path.join(root, path), encoding='utf-8') as f:
+        windowed = any(line.split(maxsplit=1)[0] in WINDOW_STEPS for line in f if line.strip())
+    return 'python3 dm/tools/scenario.py run ' + shlex.quote(path) + ('' if windowed else ' --headless')
+
+
 ENTER = 'python3 dm/tools/scenario.py run dm/verify/scenarios/enter_game.scn --headless'
+MAC_CHECKS = {
+    ENTER: 'mac-enter',
+    'python3 dm/tools/scenario.py run dm/verify/scenarios/pc_repair_mac.scn': 'mac-repair',
+    'python3 dm/tools/scenario.py run dm/verify/scenarios/picture/character_picture_mac.scn': 'mac-check',
+}
+
+
+def has_mac_profile(root=ROOT):
+    """Leave all version and path validation to dev.sh. Never evaluate a setting as a command."""
+    rc = subprocess.run(['git', '-C', root, 'config', '--local', '--get-all', 'd2r.macProfile'],
+                        capture_output=True).returncode
+    if rc not in (0, 1):
+        raise RuntimeError('Cannot determine the local Mac profile')
+    return rc == 0
+
+
+def reserved_workspace(work, home, root=ROOT):
+    """A pinned checkout keeps release output away from its reference and active Mac workspaces."""
+    reference = os.path.realpath(os.path.join(home, 'dm-work'))
+    dest = os.path.realpath(work or reference)
+    active = os.path.realpath(os.path.join(reference, 'versions', '1.0.35.0'))
+    return dest in (reference, active) and os.path.exists(os.path.join(root, '.git')) and has_mac_profile(root)
+
+
+def check_hint(command, active):
+    if active:
+        action = MAC_CHECKS.get(command)
+        if action:
+            return 'also run', f'dm/verify/dev.sh {action}'
+        return 'matching checkout only', command
+    return 'also run', command
+
+
+def touches_mac_menus(files):
+    return any(fnmatch.fnmatchcase(path, pattern) for path in files for pattern in (
+        'dm/host/dm_cursor.[ch]', 'dm/host/dm_kbm.[ch]', 'dm/host/touch_mac.c',
+        'dm/host/tests/t_ui_taps.c', 'dm/host/tests/t_kbm.c', 'dm/ios/tools/pc_panels.py',
+    ))
+
+
 CHECKS = [
     ('dm/tools/patch_nso.py', 'dm/tools/product.sh build && dm/verify/regress.sh --fresh', 'the rewrite regression on a fresh product'),
     ('dm/PRODUCT', 'dm/tools/product.sh build && dm/verify/regress.sh --fresh', 'the rewrite regression on a fresh product'),
@@ -178,7 +228,7 @@ CHECKS = [
     ('dm/verify/bench/warp_tour.scn', 'python3 dm/tools/pso_seed.py gate --backend cli --headless --survey --route dm/verify/bench/warp_tour.scn', 'the tour of every warp stop, with the pipelines the warm-up seed lacks listed (5½ min)'),
     ('dm/verify/bench/skill_tour.scn', 'python3 dm/tools/pso_seed.py gate --backend cli --headless --survey --route dm/verify/bench/skill_tour.scn', "the Warlock's skills cast in turn, with the pipelines the warm-up seed lacks listed (4 min; needs the generated save, scenarios/saves/warlock_hero.scn)"),
     ('dm/tools/skill_routes.py', 'python3 dm/tools/pso_seed.py gate --backend cli --headless --survey --route dm/verify/bench/skill_tour.scn', "the Warlock's skills cast in turn (4 min); for another class write its route with skill_routes.py route <class>"),
-    ('dm/verify/scenarios/*.scn', 'python3 dm/tools/scenario.py run {file} --headless', 'the changed scenario itself'),
+    ('dm/verify/scenarios/*.scn', '{scenario}', 'the changed scenario itself'),
     ('dm/host/*', ENTER, 'a game on the headless host'),
     ('dm/gfx/*', ENTER, 'a game on the headless host'),
     ('dm/tools/scenario.py', ENTER, 'a game on the headless host'),
@@ -194,7 +244,8 @@ def checks(files, root=ROOT):
             if not fnmatch.fnmatchcase(f, pattern) or classify(f, root)[0] == 'unit': continue
             if f.startswith('dm/verify/scenarios/manual/'): continue
             if pattern.endswith('.scn') and (scenario_tier(f, root) != 'core' or not os.path.exists(os.path.join(root, f))): continue
-            out.setdefault(cmd.replace('{file}', shlex.quote(f)), (what, []))[1].append(f)
+            command = scenario_command(f, root) if cmd == '{scenario}' else cmd
+            out.setdefault(command, (what, []))[1].append(f)
     return [(cmd, what, fs) for cmd, (what, fs) in out.items()]
 
 
@@ -253,12 +304,19 @@ def passed(sha, runs):
 
 def main():
     ap = argparse.ArgumentParser(description="Pick the gate's tiers from what a change touches (fork_gate.sh auto).")
-    ap.add_argument('what', choices=('tiers', 'explain', 'release', 'lint', 'passed'))
+    ap.add_argument('what', choices=('tiers', 'explain', 'release', 'lint', 'passed', 'workspace'))
     ap.add_argument('--sha', help='passed: the commit (default HEAD)')
     ap.add_argument('--runs', default=os.path.join(os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work'), 'run', 'gate'), help='passed: the gate runs folder')
     ap.add_argument('--gate', default=os.path.join(ROOT, 'dm', 'verify', 'fork_gate.sh'), help='lint: the gate script')
     ap.add_argument('--base', default=os.environ.get('DM_GATE_BASE') or 'origin/main')
+    ap.add_argument('--release-checkout', action='store_true', help='explain using the prepared release checkout')
     a = ap.parse_args()
+    if a.what == 'workspace':
+        if reserved_workspace(os.environ.get('DM_ROOT'), os.path.expanduser('~')):
+            print('【红】 Use dm/verify/dev.sh mac-verify for the active profile. '
+                  'For the release gate set DM_ROOT to a separate workspace matching the checkout.')
+            return 1
+        return 0
     if a.what == 'passed':
         sha = git(ROOT, 'rev-parse', a.sha or 'HEAD').strip()
         run = passed(sha, a.runs)
@@ -276,9 +334,15 @@ def main():
     print(' '.join(PER_CHANGE))
     if a.what == 'explain':
         print(f"GATE_PICK against {a.base} (merge base {mb[:9]}): {len(files)} changed file{'s' if len(files) != 1 else ''} → {' '.join(PER_CHANGE)} now; the whole gate ({' '.join(RELEASE_TIERS)}) at the next release or app rebuild")
+        active = not a.release_checkout and has_mac_profile()
+        if active:
+            print('  active Mac development: dm/verify/dev.sh mac-verify   # use the selected private source')
+            if touches_mac_menus(files):
+                print('  also run: dm/verify/dev.sh mac-menus   # PC menu shortcuts, pointer and controller handoff')
         todo = checks(files)
         for cmd, what, fs in todo:
-            print(f"  also run: {cmd}   # {what} ({', '.join(fs[:3])}{' …' if len(fs) > 3 else ''})")
+            label, hint = check_hint(cmd, active)
+            print(f"  {label}: {hint}   # {what} ({', '.join(fs[:3])}{' …' if len(fs) > 3 else ''})")
         if not todo: print('  no extra check for these files')
         rows = sorted(each.items(), key=lambda kv: (-ORDER.index(kv[1][0]), kv[0]))
         for f, (t, why) in rows[:40]:

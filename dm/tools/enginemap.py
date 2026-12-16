@@ -70,6 +70,34 @@ def literal(tree, name):
     return None
 
 
+def renderer_fields(root):
+    """Read literal and named offsets from static renderer writes, excluding the runtime override."""
+    def code(text):
+        return re.sub(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""",
+                      ' ', text, flags=re.S)
+
+    source = code(read(root, 'dm/host/dm_video.c'))
+    writes = re.findall(r'\brcfg_put\s*\(\s*cfg\s*,\s*([^,]+),', source)
+    names = {}
+    if any(arg.strip().startswith('RENDERER_') for arg in writes):
+        try:
+            header = code(read(root, 'dm/host/dm_renderer_layout.h'))
+        except FileNotFoundError as exc:
+            raise ValueError('Missing renderer layout header') from exc
+        for name, value in re.findall(r'\b(RENDERER_\w+)\s*=\s*(0[xX][\da-fA-F]+)\s*(?=[,}])', header):
+            if name in names:
+                raise ValueError(f'Duplicate renderer field {name}')
+            names[name] = int(value, 16)
+    for arg in writes:
+        field = arg.strip()
+        if re.fullmatch(r'0[xX][\da-fA-F]+', field):
+            yield int(field, 16)
+        elif field in names:
+            yield names[field]
+        elif not re.fullmatch(r'\(\s*unsigned\s*\)\s*off', field):
+            raise ValueError(f'Unresolved renderer field {field}')
+
+
 def source_items(root):
     """What the sources say the map has to account for: {item: where}."""
     items = {}
@@ -91,8 +119,8 @@ def source_items(root):
         if name == 'nvn_mtl.m' or name.endswith('.inc'):
             for key in SHADER_KEY.findall(read(gfx, name)):
                 items[key] = f'{name} shader key'
-    for off in re.findall(r'rcfg_put\(cfg, (0x[0-9a-f]+),', read(root, 'dm/host/dm_video.c')):
-        items[f'renderer+{off}'] = 'dm_video.c rcfg_put'
+    for off in renderer_fields(root):
+        items[f'renderer+{off:#x}'] = 'dm_video.c rcfg_put'
     return items
 
 
@@ -171,7 +199,8 @@ def ledger_rows(path):
 
 
 def check(root, doc_path, ledger_path):
-    doc = open(doc_path, encoding='utf-8').read()
+    with open(doc_path, encoding='utf-8') as f:
+        doc = f.read()
     rows, cited, red = parse(doc)
     if not rows: red.append('no rows found in the Register section')
     items = source_items(root); steps = gate_steps(root); known = switches(root); ledger = ledger_rows(ledger_path); names = file_names(root)
@@ -222,7 +251,11 @@ def main(argv):
         print(__doc__); return 2
     if not os.path.exists(doc):
         print(f'ENGINEMAP RED: {doc} is missing'); return 1
-    rows, items, covered, red = check(root, doc, ledger)
+    try:
+        rows, items, covered, red = check(root, doc, ledger)
+    except ValueError as exc:
+        print(f'【红】 ENGINEMAP RED {exc}')
+        return 1
     if op == 'list':
         for item, where in sorted(items.items(), key=lambda kv: (kv[1], kv[0])):
             print(f'{item}\t{where}\t{covered.get(item, "-")}')

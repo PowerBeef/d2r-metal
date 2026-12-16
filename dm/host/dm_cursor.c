@@ -4,6 +4,7 @@
 #include "dm.h"
 #include "dm_uiscreen.h"
 #include "dm_input.h"
+#include "dm_kbm.h"
 #include "dm_hud.h"
 #include "dm_actions.h"
 #include "dm_cursor_item.h"
@@ -1129,6 +1130,21 @@ static int ui_classify(module_t *m, uint64_t root, int x, int y, char *hit, size
     if (swaptab_hit(root, x, y)) { atomic_store(&g_swaptab_tap, 1); snprintf(hit, hn, "技能树 I / II 页签 → 换武器"); return 6; }   // 吃掉这一下，不发鼠标点击 | Swallow this tap, no mouse click sent
     return ui_classify0(m, root, x, y, hit, hn);
 }
+static int skill_tab_hit(int target, int current, char *hit, size_t hn) {
+#if TARGET_OS_OSX
+    // PC tabs take the normal pointer release. The controller's ZL/ZR page keys are inactive here.
+    if (dm_padmode_pc()) {
+        snprintf(hit, hn, "PC skill tab %d", target);
+        return 0;
+    }
+#endif
+    dm_wref_set(&g_tab_ref, 0);
+    atomic_store(&g_tab_have, 0);
+    atomic_store(&g_tab_delta, target - current);
+    atomic_store(&g_tab_top, 0);
+    snprintf(hit, hn, "技能树分页 %+d", target - current);
+    return 2;
+}
 static int ui_classify0(module_t *m, uint64_t root, int x, int y, char *hit, size_t hn) {
     uint64_t xy = (uint64_t)(uint32_t)x | ((uint64_t)(uint32_t)y << 32); atomic_store(&g_bd_hit, 0); g_inside_owner = "";
     uint64_t rch = *(uint64_t *)(root + 0x58), rn = *(uint64_t *)(root + 0x60); if (!rch || rn > 256) return 3;
@@ -1160,7 +1176,7 @@ static int ui_classify0(module_t *m, uint64_t root, int x, int y, char *hit, siz
           for (int k = 0; k < 4; k++) { snprintf(nm, sizeof nm, "TextTab%d", k); uint64_t tw = ui_find(sp, nm, 0);
               if (tw && *(uint8_t *)(tw + 0x50) && (((int (*)(uint64_t, uint64_t))*(uint64_t *)(*(uint64_t *)tw + 0x48))(tw, xy) & 1)) tgt = k;
               snprintf(nm, sizeof nm, "Tab%d", k); uint64_t tb = k < 3 ? ui_find(sp, nm, 0) : 0, bg = tb ? ui_find(tb, "Background", 0) : 0; if (bg && *(uint8_t *)(bg + 0x50)) cur = k; }
-          if (tgt >= 0) { dm_wref_set(&g_tab_ref, 0); atomic_store(&g_tab_have, 0); atomic_store(&g_tab_delta, tgt - cur); atomic_store(&g_tab_top, 0); snprintf(hit, hn, "技能树分页 %+d", tgt - cur); return 2; } } }
+          if (tgt >= 0) return skill_tab_hit(tgt, cur, hit, hn); } }
     { int sx = x, sy = y, sn = ui_snap(m, root, &sx, &sy); if (sn == 6) { snprintf(hit, hn, "盖:%s 不点", g_inside_name); return 6; }
       if (sn == 1) { if (snap_guarded(root, g_click_name)) snap_guard_near(dm_wref_get(&g_click), g_click_name, x, y, sx, sy, *(int32_t *)(m->base + 0x211da38), *(int32_t *)(m->base + 0x211da3c));   // 只为留一行本体点数读数 | only to leave one line of readout of the widget body's size in points
           snprintf(hit, hn, " 可点控件 %s", g_click_name); bd_note_skill(m, root, sx, sy); return 0; }

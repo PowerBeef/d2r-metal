@@ -26,21 +26,44 @@ MODS=${*:-main sdk subsdk0}
 mkdir -p "$RUN"
 TS=$(date +%m%d_%H%M%S)_$$
 LOG=$RUN/regress_$TS.log
-echo "# regress $TS out=$OUT mods=$MODS fresh=$FRESH struct_only=$STRUCT_ONLY seed=${SEED:-1} git=$(git -C "$HERE" rev-parse --short HEAD) $(git -C "$HERE" status --porcelain -- . ../tools | wc -l | tr -d ' ')处未提交" | tee "$LOG"
+if revision=$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null); then
+  revision="$revision $(git -C "$HERE" status --porcelain -- . ../tools | wc -l | tr -d ' ')处未提交"
+else
+  revision=source-archive
+fi
+echo "# regress $TS out=$OUT mods=$MODS fresh=$FRESH struct_only=$STRUCT_ONLY seed=${SEED:-1} git=$revision" | tee "$LOG"
 
+rc=0
 if [ $FRESH = 1 ]; then
-  F=$RUN/fresh; rm -rf "$F"; mkdir -p "$F"
+  # Never remove another worktree's in-progress comparison.
+  mkdir -p "$RUN/fresh" || exit 1
+  F=$(mktemp -d "$RUN/fresh/$TS.XXXXXX") || exit 1
   for m in $MODS; do
     "$PY" -I "$HERE/../tools/patch_nso.py" "$NSO_DIR/$m" "$F" "$m" >> "$LOG" 2>&1 || { echo "FAIL patch_nso $m" | tee -a "$LOG"; exit 1; }   # -I：环境里的 PYTHONOPTIMIZE 去不掉改写器的核对 | -I: a PYTHONOPTIMIZE in the environment cannot remove the rewriter's checks
     for e in patched.bin fixups.tsv gates.tsv sites.tsv; do
       if [ ! -e "$OUT/$m.$e" ]; then r=缺; elif cmp -s "$F/$m.$e" "$OUT/$m.$e"; then r=同; else r=不同; fi
       echo "FRESH $m.$e 与 $OUT $r" | tee -a "$LOG"
+      if [ "$r" != 同 ]; then
+        echo "FAIL 【红】 cached output missing or stale: $m.$e" | tee -a "$LOG"
+        rc=1
+      fi
     done
   done
   OUT=$F
 fi
 
-rc=0
+G=()
+for m in $MODS; do
+  for ext in patched.bin fixups.tsv gates.tsv sites.tsv; do
+    if [ ! -f "$OUT/$m.$ext" ]; then
+      echo "FAIL 【红】 missing rewrite output: $OUT/$m.$ext. Prepare the requested product before running regress.sh." | tee -a "$LOG"
+      echo "REGRESS FAIL $(basename "$OUT")"
+      exit 1
+    fi
+  done
+  # An empty gates table is valid. Keep its path so Bash 3.2 never expands an unset array.
+  G+=("$OUT/$m.gates.tsv")
+done
 for m in $MODS; do
   "$PY" "$HERE/structck.py" "$OUT" "$m" "$NSO_DIR/$m" >> "$LOG" 2>&1 || rc=1
   [ $STRUCT_ONLY = 1 ] || "$PY" "$HERE/equiv.py" "$OUT" "$m" "$NSO_DIR/$m" --seed "${SEED:-1}" ${JOBS:+--jobs $JOBS} --tsv "$RUN/eq_${m}_$TS.tsv" >> "$LOG" 2>&1 || rc=1
@@ -49,7 +72,6 @@ done
 # Gate function regression: build a test bench on the spot from the host's current entry.S and execute _dm_gate gate by gate to check the write-back contract (dm/verify/gatefn)
 GT=$RUN/gate_test_$TS
 if cc -O1 -o "$GT" "$HERE/gatefn/gate_test.c" "$HERE/gatefn/gate_tramp.S" "$HERE/../host/entry.S" >> "$LOG" 2>&1; then
-  G=(); for m in $MODS; do [ -s "$OUT/$m.gates.tsv" ] && G+=("$OUT/$m.gates.tsv"); done
   "$GT" "${G[@]}" >> "$LOG" 2>&1 || rc=1; rm -f "$GT"
 else echo "FAIL 门功能测试台编译失败" >> "$LOG"; rc=1; fi
 echo "---- 汇总（${LOG}）"

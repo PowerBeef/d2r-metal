@@ -55,6 +55,31 @@ class Pick(unittest.TestCase):
         self.assertEqual([cmd for cmd, _, _ in g.checks(files, self.root)],
                          ["python3 dm/tools/scenario.py run 'dm/verify/scenarios/with space.scn' --headless"])
 
+    def test_hints_for_selected_development_profile(self):
+        self.assertTrue(g.touches_mac_menus(['dm/host/dm_cursor.c', 'dm/host/dm_kbm.h']))
+        self.assertTrue(g.touches_mac_menus(['dm/ios/tools/pc_panels.py']))
+        self.assertFalse(g.touches_mac_menus(['dm/host/hle_audio.c', 'docs/MAC.md']))
+        subprocess.run(['git', 'init', '-q', self.root], check=True)
+        self.assertFalse(g.has_mac_profile(self.root))
+        subprocess.run(['git', '-C', self.root, 'config', '--local', 'd2r.macProfile', 'never insert this text'], check=True)
+        self.assertTrue(g.has_mac_profile(self.root))
+        for path, expected in (('pc_repair_mac', 'mac-repair'), ('picture/character_picture_mac', 'mac-check'),
+                               ('enter_game', 'mac-enter')):
+            command = g.scenario_command('dm/verify/scenarios/' + path + '.scn')
+            self.assertEqual(g.check_hint(command, True), ('also run', 'dm/verify/dev.sh ' + expected))
+            self.assertEqual(g.check_hint(command, False), ('also run', command))
+        self.assertEqual(g.check_hint('unmapped', True), ('matching checkout only', 'unmapped'))
+
+    def test_changed_scenario_keeps_its_required_window(self):
+        path = 'dm/verify/scenarios/window check.scn'
+        command = "python3 dm/tools/scenario.py run 'dm/verify/scenarios/window check.scn'"
+        for op in ('fe', 'front', 'background', 'app', 'system_quit', 'swipe_away'):
+            with self.subTest(op=op):
+                self.write(path, f'name test\nrequires cli\n\n  {op} example\n')
+                self.assertEqual([c for c, _, _ in g.checks([path], self.root)], [command])
+        self.write(path, 'name test\n# fe example\nlog front\nenter_game\n')
+        self.assertEqual([c for c, _, _ in g.checks([path], self.root)], [command + ' --headless'])
+
     def test_cli_prints_the_per_change_tiers(self):
         run = lambda *a: subprocess.run([sys.executable, os.path.join(g.ROOT, 'dm', 'tools', 'gate_pick.py'), *a], capture_output=True, text=True, cwd=g.ROOT).stdout
         self.assertEqual(run('tiers', '--base', 'HEAD').splitlines()[0], 'quick unit'); self.assertEqual(run('explain', '--base', 'HEAD').splitlines()[0], 'quick unit')
@@ -67,7 +92,7 @@ class Pick(unittest.TestCase):
     def test_full(self):
         for f in ('dm/gfx/nvn/nvn_mtl.m', 'dm/gfx/tests/nvn_replay.m', 'dm/ios/Sources/x.m', 'dm/host/front_mac.m', 'dm/host/dm_video.c',
                   'dm/host/dm_kbm.c', 'dm/host/dm_ctl.c', 'dm/host/Makefile',
-                  'dm/tools/patch_nso.py', 'dm/verify/golden.py', 'dm/verify/scenarios/picture/rec.scn', 'dm/i18n/ui_text.tsv'):
+                  'dm/tools/patch_nso.py', 'dm/tools/framecheck.py', 'dm/verify/golden.py', 'dm/verify/scenarios/picture/rec.scn', 'dm/i18n/ui_text.tsv'):
             self.assertEqual(self.tiers(f, 'docs/MAC.md'), ['quick', 'unit', 'core', 'full'], f)
         self.assertEqual(g.classify('dm/gfx/tests/t_nvn.c')[0], 'unit')   # the other graphics tests are unit tests
 
@@ -120,9 +145,9 @@ class Passed(unittest.TestCase):
             run('20261107_130000_other', sha='def5678')
             self.assertIsNone(g.passed(sha, runs))
             run('20261107_090000_good')
-            self.assertEqual(os.path.basename(g.passed(sha, runs)), '20261107_090000_good')
+            self.assertEqual(g.passed(sha, runs), os.path.join(runs, '20261107_090000_good'))
             run('20261107_140000_good')                                # the newest wins
-            self.assertEqual(os.path.basename(g.passed(sha, runs)), '20261107_140000_good')
+            self.assertEqual(g.passed(sha, runs), os.path.join(runs, '20261107_140000_good'))
 
 
 class LongOnly(unittest.TestCase):

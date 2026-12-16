@@ -95,7 +95,89 @@ static void *release_reader(void *p) {
     return NULL;
 }
 
+static int exact_file(const char *path, const void *expected, size_t length) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    void *copy = malloc(length);
+    int ok = copy && fread(copy, 1, length, f) == length && !memcmp(copy, expected, length)
+        && fgetc(f) == EOF && !ferror(f);
+    free(copy);
+    fclose(f);
+    return ok;
+}
+
+// Force both indices across the boundary without depending on disk speed or thread timing.
+static int check_pcm_ring(void) {
+    pcm_ring *r = calloc(1, sizeof *r);
+    if (!r) return 1;
+    r->file = tmpfile();
+    if (!r->file) { free(r); return 1; }
+    uint8_t source[39], copy[sizeof source];
+    for (size_t i = 0; i < sizeof source; i++) source[i] = (uint8_t)(i + 1);
+    atomic_store(&r->head, PCM_CAP - 7);
+    atomic_store(&r->tail, PCM_CAP - 7);
+    pcm_push(r, source, sizeof source);
+    pcm_drain(r);
+    rewind(r->file);
+    int bad = fread(copy, 1, sizeof copy, r->file) != sizeof copy || memcmp(copy, source, sizeof copy)
+        || fgetc(r->file) != EOF || atomic_load(&r->failed) || atomic_load(&r->head) != atomic_load(&r->tail);
+    uint64_t full = atomic_load(&r->head) + PCM_CAP;
+    atomic_store(&r->tail, full);
+    pcm_push(r, source, 1);
+    if (!atomic_load(&r->failed) || atomic_load(&r->tail) != full) bad = 1;
+    fclose(r->file);
+    free(r);
+    printf("PCM wrap and overflow errors=%d\n", bad);
+    return bad;
+}
+
+// Verify both diagnostic streams before process exit, with one rejected buffer and no hardware.
+static int check_capture(void) {
+    const char *tmp = getenv("TMPDIR");
+    char dir[1024], input[1088], output[1088];
+    int n = snprintf(dir, sizeof dir, "%s/dm-pcm.XXXXXX", tmp ? tmp : "/tmp");
+    if (n < 0 || (size_t)n >= sizeof dir || !mkdtemp(dir)) return 1;
+    snprintf(input, sizeof input, "%s/in.pcm", dir);
+    snprintf(output, sizeof output, "%s/out.pcm", dir);
+    if (setenv("DM_AUDIO_DUMP", input, 1) || setenv("DM_AUDIO_OUT_DUMP", output, 1)) return 1;
+    char out[64];
+    uint8_t prm[16];
+    h_au_InitParam(prm);
+    *(uint16_t *)(prm + 4) = 6;
+    if (h_au_Open(out, NULL, NULL, prm)) return 1;
+    enum { frames = 37 };
+    int16_t pcm[QMAX + 1][frames * 6], stereo[QMAX * frames * 2];
+    gbuf blocks[QMAX + 1];
+    int bad = 0;
+    for (int i = 0; i <= QMAX; i++) {
+        for (int j = 0; j < frames * 6; j++) pcm[i][j] = (int16_t)(i * 100 + j);
+        h_au_SetBuf(&blocks[i], pcm[i], sizeof pcm[i], sizeof pcm[i]);
+        if (h_au_Append(out, &blocks[i]) != (i < QMAX)) bad = 1;
+    }
+    aout *a = ao(out);
+    a->mix = 1;
+    a->mixbuf = malloc(MIXMAX * 12);
+    if (!a->mixbuf) return 1;
+    atomic_store(&a->state, STATE_STARTED);
+    render(a, stereo, sizeof stereo);
+    atomic_store(&a->state, STATE_STOPPED);
+    dm_audio_capture_finish();
+    dm_audio_capture_finish();
+    if (!a->capture || !a->capture->input || !a->capture->output) return 1;
+    pcm_push(a->capture->output, stereo, sizeof stereo);
+    if (atomic_load(&a->capture->output->tail) != sizeof stereo) bad = 1;
+    int accepted = exact_file(input, pcm, QMAX * sizeof pcm[0]);
+    int mixed = exact_file(output, stereo, sizeof stereo);
+    h_au_Close(out);
+    printf("PCM capture accepted=%d mixed=%d queue_errors=%d\n", accepted, mixed, bad);
+    unlink(input); unlink(output); rmdir(dir);
+    return bad || !accepted || !mixed;
+}
+
 int main(void) {
+    setenv("DM_AUDIO", "0", 1);
+    unsetenv("DM_AUDIO_DUMP");
+    unsetenv("DM_AUDIO_OUT_DUMP");
     char out[64], ev[64]; uint8_t prm[16];
     test_ctx t = {0};
     t.bufs = calloc(NBUF, sizeof *t.bufs); t.data = calloc(NBUF, sizeof *t.data); t.sizes = calloc(NBUF, sizeof *t.sizes); t.scratch = malloc(512);
@@ -120,5 +202,5 @@ int main(void) {
     int sig = atomic_load(&g_sig), after = atomic_load(&g_after_last), released = atomic_load(&t.released), failed = atomic_load(&t.failed);
     printf("SPSC：追加/释放 %d/%d，事件 %d，最后释放后触发=%d，失败=%d\n", NBUF, released, sig, after, failed);
     free(t.scratch); free(t.sizes); free(t.data); free(t.bufs);
-    return released != NBUF || failed || sig < 1 || !after;
+    return released != NBUF || failed || sig < 1 || !after || check_pcm_ring() || check_capture();
 }

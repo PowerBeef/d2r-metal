@@ -68,6 +68,30 @@ class AddrcheckTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(out.getvalue().startswith('⚪ READDR unavailable'))
 
+    def test_clean_archive_has_no_git_index(self):
+        (self.root / '.git').rename(self.root / 'saved-index')
+        rc, out = self.run_tool()
+        self.assertEqual(rc, 1)
+        self.assertIn('git grep failed', out)
+        rc, out = self.run_tool('--source-archive')
+        self.assertEqual(rc, 1)
+        self.assertIn('READDR RED 6 addresses', out)
+        (self.root / 'host/b.c').write_text('// main+0x1018\n')
+        rc, out = self.run_tool('--source-archive')
+        self.assertEqual(rc, 0)
+        self.assertIn('READDR OK 3 addresses', out)
+
+    def test_empty_inputs_cannot_pass(self):
+        for name in ('sym.tsv', 'names.tsv'):
+            path = self.root / name
+            original = path.read_bytes()
+            path.write_bytes(b'')
+            self.assertEqual(self.run_tool()[0], 1)
+            path.write_bytes(original)
+        for name in SOURCES:
+            (self.root / name).write_text('// clean file\n')
+        self.assertEqual(self.run_tool()[0], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

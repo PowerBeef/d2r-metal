@@ -26,6 +26,7 @@ void dm_host_shutdown(const char *why) {
     granny_prof_dump();
     hlecount_flush();                               // DM_HLECOUNT：_exit 不走 atexit，这里写一份 | DM_HLECOUNT: _exit does not run atexit, write a copy here
     dm_audio_suspend(1);
+    dm_audio_capture_finish();  // _exit skips buffered I/O cleanup.
     dm_gfx_suspend(1);
     LOG("优雅退出完成（%.3f 秒）", (now_ns() - t0) / 1e9);
     { void dm_probe_summary(const char *why); dm_probe_summary("shutdown"); }

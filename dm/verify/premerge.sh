@@ -7,7 +7,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 export DM_ROOT="${DM_ROOT:-$HOME/dm-work}"
-VENV="$DM_ROOT/build/cache/dm/venv/bin/activate"; [ -f "$VENV" ] && source "$VENV"   # the host Makefile's generated tables need the project's Python
+python3 "$ROOT/dm/tools/gate_pick.py" workspace || { echo "PREMERGE RED"; exit 1; }
+VENV="$DM_ROOT/build/cache/dm/venv/bin/activate"
+# The generated host tables need the prepared workspace's Python.
+# shellcheck source=/dev/null
+[ -f "$VENV" ] && source "$VENV"
 LOG="$(mktemp -t premerge)"
 echo "PREMERGE: building the host ($ROOT/dm/host)"
 if ! make -C "$ROOT/dm/host" -j8 > "$LOG" 2>&1; then

@@ -325,11 +325,11 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 ### EC-023 Input: PC, controller and touch
 - **Layer:** host take-over
 - **Engine:** On Switch takes a controller and touch. PC mouse code and key bindings are in the binary, unused.
-- **Ours:** `dm_cursor.c`, `dm_kbm.c`, `dm_world.c`, `dm_padmode.c` and `hle_hid.c` read and write the game's input state. The PC mode calls the game's own PC paths (bindings, hover target, click entry).
+- **Ours:** `dm_cursor.c`, `dm_kbm.c`, `dm_world.c`, `dm_padmode.c` and `hle_hid.c` read and write the game's input state. PC mode uses the game's bindings, hover target and click handler. On Mac, a click on a skill tree tab passes through to the native pointer handler in PC mode. Controller mode still pages by the signed tab distance.
 - **Why:** Mouse and keyboard behave as on PC, and touch works on phones. No rule changes.
 - **Setting:** Controls
 - **Switch:** DM_PC_MODE
-- **Test:** pc_mode, npc_talk, pc_combat_mac, pc_items_mac, t_kbm, t_touch
+- **Test:** pc_mode, npc_talk, pc_combat_mac, pc_items_mac, t_kbm, t_touch, t_ui_taps
 - **Commit:** 46578a2, bdc2e06
 - **Measured:** none: behaviour, judged by tick-identical replays and scenarios.
 - **Status:** confirmed
@@ -338,13 +338,13 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 ### EC-024 Interface overlay and our Options pages
 - **Layer:** host take-over
 - **Engine:** Reads layouts and strings from its data archives.
-- **Ours:** An overlay holds only differences (layout patches, string rows) and is checked before the game's files. `dm_custom.c` and `dm_video.c` run the added pages. We never write to the game's own widgets.
+- **Ours:** An overlay holds only differences (layout patches, string rows) and is checked before the game's files. `dm_custom.c` and `dm_video.c` run the added pages. The Mac PC vendor layout includes the two native repair buttons in the controller background's slots. The game handles selection, confirmation, pricing and durability. See [issue #2](https://github.com/PowerBeef/d2r-metal/issues/2#issuecomment-7619926845).
 - **Why:** Video and Extras tabs, PC layouts, touch layouts.
 - **Setting:** none
 - **Switch:** DM_ROMFS_OVERLAY
-- **Test:** quick_hudgen, t_custom, t_video, t_widget
+- **Test:** quick_hudgen, t_custom, t_video, t_widget, test_overlay_contract, pc_repair_mac
 - **Commit:** 46578a2
-- **Measured:** none: interface.
+- **Measured:** On an Apple silicon Mac, the vendor test restored the selected item and charged the quoted price. Repair All restored the rest. Repeating the click charged nothing. A new process loaded a copy of the committed save with 1,277 gold and all three items at full durability. The original test save stayed byte-for-byte intact. A separate zero-gold run left durability unchanged. Both item-note variants changed only the PC vendor panel among the layout inputs.
 - **Status:** confirmed
 - **Covers:** none
 
@@ -368,9 +368,9 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Why:** None of those services exist here.
 - **Setting:** none
 - **Switch:** DM_SVC
-- **Test:** unit_host, t_fs, t_audio, t_movie, t_swkbd, t_unimpl
+- **Test:** unit_host, t_fs, t_audio, t_audio_spsc, t_movie, t_swkbd, t_unimpl
 - **Commit:** 46578a2
-- **Measured:** none: structural.
+- **Measured:** A synthetic six-channel test reproduced truncated diagnostic taps on immediate exit. The recorder now drains both rings before exit and excludes a rejected buffer. The test checks all 28,416 accepted input bytes and 9,472 mixed bytes, ring wrap and overflow. See [audio QC](../dm/verify/AUDIO.md).
 - **Status:** confirmed
 - **Covers:** none
 

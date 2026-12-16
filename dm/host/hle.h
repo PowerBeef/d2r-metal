@@ -69,6 +69,7 @@ void dm_focus_set(int st);
 // 音频随生命周期暂停 / 恢复（前端在切后台 / 回前台时调）
 // Audio pause / resume following the lifecycle (called by the front end on going to background / returning to foreground)
 void dm_audio_suspend(int on);
+void dm_audio_capture_finish(void);
 uint64_t dm_audio_render_calls(void);   // 声卡回调累计次数（静音接收端不计） | Cumulative sound card callback count (the silent sink is not counted)
 
 // ---------- Host call number registry (a cut replaces a game-internal function entry with `svc #number; ret`, and the rewriter turns it into a host gate) ----------

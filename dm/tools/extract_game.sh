@@ -13,11 +13,25 @@
 #   prod.keys: the key file dumped from your own console, given last. Everything stays on this machine and nothing is uploaded; hactool reads a temporary copy
 #   of the keys without the lines of an impossible length, in a private temporary folder deleted when this script ends.
 # Output: $DM_ROOT/data/switch/3.3.94012/Update/{ExeFS,RomFS} (DM_ROOT defaults to ~/dm-work). An existing directory is not overwritten.
+# For isolated comparisons only, put --inspect first. Its output stays under $DM_ROOT/re/candidate/Update.
 # Requires: hactool (an open-source tool for unpacking Switch files, https://github.com/SciresM/hactool ; build it with make following its instructions).
 #   Put it on PATH, or point this script at it with HACTOOL=<path>. Keep about 20 GB of disk free (9 GB of intermediate files, deleted automatically when done).
 set -u
-[ $# -ge 2 ] || { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+# --inspect stages a candidate outside the install tree for a read-only
+# comparison. Never treat a different module hash as a supported version.
+inspect=0
+if [ "${1:-}" = --inspect ]; then inspect=1; shift; fi
+[ $# -ge 2 ] || { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 KEYS=${!#}; PKGS=("${@:1:$#-1}"); DM_ROOT=${DM_ROOT:-$HOME/dm-work}; OUT=$DM_ROOT/data/switch/3.3.94012/Update
+if [ "$inspect" = 1 ]; then
+  umask 077
+  OUT=$DM_ROOT/re/candidate/Update
+  if [ -e "$OUT.part" ] || [ -L "$OUT.part" ] || [ -e "$OUT" ] || [ -L "$OUT" ] ||
+     [ -L "$DM_ROOT/re" ] || [ -L "$DM_ROOT/re/candidate" ]; then
+    echo "【红】 Candidate path already in use" >&2
+    exit 1
+  fi
+fi
 die() { echo "✗ $*" >&2; exit 1; }
 HT=${HACTOOL:-$(command -v hactool || true)}; [ -n "$HT" ] && [ -x "$HT" ] || die "没找到 hactool：装好后放进 PATH，或设 HACTOOL=<路径>（见本文件开头） | hactool not found: install it and put it on PATH, or set HACTOOL=<path> (see the top of this file)"
 for PKG in "${PKGS[@]}"; do [ -f "$PKG" ] || die "没有这个游戏包 | no such game package: $PKG"; done; [ -f "$KEYS" ] || die "没有这个密钥文件 | no such key file: $KEYS"
@@ -111,7 +125,13 @@ done
 say "取程序文件与资源（约 9 GB） | extracting the program files and the assets (about 9 GB)"
 # $OUT.part（可到 9 GB）在改名成 $OUT 之前都归退出钩子删：原先只删中间目录与密钥目录，中途 Ctrl-C 会把它留在工作区；上次被强杀留下的也先清掉，不和这次的混在一起
 # $OUT.part (up to 9 GB) belongs to the exit hook until it is renamed to $OUT: the hook used to remove only the intermediate and key folders, so a Ctrl-C midway left it in the workspace; one left by an earlier killed run is cleared first so it does not mix with this one
-PART=$OUT.part; rm -rf "$PART"; mkdir -p "$PART" || die "建不了 | cannot create $OUT.part"
+if [ "$inspect" = 1 ]; then
+  # Claim the destination atomically. The exit trap must never own a concurrent import's staging area.
+  mkdir -p "$DM_ROOT/re/candidate" && mkdir "$OUT.part" || die "【红】 Cannot reserve candidate folder"
+  PART=$OUT.part
+else
+  PART=$OUT.part; rm -rf "$PART"; mkdir -p "$PART" || die "建不了 | cannot create $OUT.part"
+fi
 ht -t nca --basenca="$BASE" --exefsdir="$OUT.part/ExeFS" --romfsdir="$OUT.part/RomFS" "$UPD" > "$T/extract.log" 2>&1 || { rm -rf "$OUT.part"; die "更新内容取不出来 | cannot extract the update content: $(hterr "$T/extract.log")"; }
 
 # 版本核对：三个程序文件的校验值必须是 3.3.94012 的
@@ -125,6 +145,15 @@ done <<SUMS
 1c9f198a91c0bcfee5cf8f5b53fb941895e91334dfb766ce79fc68576797f017 sdk
 67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2 subsdk0
 SUMS
+if [ "$inspect" = 1 ]; then
+  for file in ExeFS/main ExeFS/sdk ExeFS/subsdk0 RomFS/data/build_manifest.psv; do
+    [ -s "$PART/$file" ] || die "Incomplete candidate, missing $file"
+  done
+  [ ! -e "$OUT" ] && [ ! -L "$OUT" ] && mv "$PART" "$OUT" || die "【红】 Cannot save candidate"
+  PART=
+  say "Inspection only. Run dm/tools/check_update.py on $OUT before any build."
+  exit 0
+fi
 [ -f "$OUT.part/RomFS/data/build_manifest.psv" ] || { echo "  ✗ 资源里没有 | the assets have no data/build_manifest.psv"; ok=0; }
 [ "$ok" = 1 ] || { rm -rf "$OUT.part"; die "版本不对：游戏包里的更新不是 3.3.94012 | wrong version: the update in the game packages is not 3.3.94012"; }
 mv "$OUT.part" "$OUT" || die "改名到 $OUT 没成 | renaming to $OUT failed"

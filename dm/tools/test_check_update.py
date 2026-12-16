@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,34 @@ import install
 
 
 class UpdateCheck(unittest.TestCase):
+    def test_inspection_refuses_occupied_or_linked_staging_paths(self):
+        # Exercise only the preflight. No importer, credentials or packages are needed.
+        script = Path(__file__).with_name("extract_game.sh")
+        for subpath in ("Update", "Update.part", "linked-update", "linked-parent"):
+            with self.subTest(subpath=subpath), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                candidate = root / "re/candidate"
+                candidate.parent.mkdir()
+                if subpath == "linked-parent":
+                    candidate.symlink_to(root / "missing", target_is_directory=True)
+                elif subpath == "linked-update":
+                    candidate.mkdir()
+                    (candidate / "Update").symlink_to(root / "missing", target_is_directory=True)
+                else:
+                    (candidate / subpath).mkdir(parents=True)
+                    (candidate / subpath / "sentinel").touch()
+                before = set(root.rglob("*"))
+                result = subprocess.run(
+                    ["bash", str(script), "--inspect", "unused", "unused"],
+                    env={"DM_ROOT": tmp, "PATH": "/usr/bin:/bin"},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Candidate path already in use", result.stderr)
+                self.assertEqual(set(root.rglob("*")), before)
+
     def test_installer_contract(self):
         repo = Path(__file__).resolve().parents[2]
         for script in ("setup.sh", "dm/tools/extract_game.sh"):

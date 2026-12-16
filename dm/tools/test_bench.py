@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +33,47 @@ def raise_if_called(*a, **k):
 
 
 class BenchTest(unittest.TestCase):
+    @staticmethod
+    def sample(cpu) -> dict[str, Any]:
+        s = dict(present=dict(frames=315), cpu_ms=dict(p50=cpu), proc_mj=dict(p50=20 - cpu))
+        return dict(ok=True, window=dict(had_front=True), segments=dict(ui=s))
+
+    def test_spread_order_and_ranges(self):
+        reps = {'A': [self.sample(x) for x in (4, 1, 3, 5)], 'B': [self.sample(x) for x in (5, 4, 4, 5)]}
+        ui = bench.run_spread(reps, 'ABBAABBA')['ui']
+        cpu = ui['cpu_ms.p50']
+        self.assertEqual(cpu['A'], dict(low=1, low_slot=4, high=5, high_slot=8))
+        self.assertEqual(ui['proc_mj.p50']['A']['high_slot'], 4)
+        self.assertEqual((cpu['mean_ab'], cpu['mean_ba']), (1, 1.5))
+        self.assertNotIn('draws.p50', ui)
+        self.assertFalse(bench.run_spread(reps, 'ABABABAB'))
+        self.assertFalse(bench.run_spread(reps, 'ABBA'))
+
+    def test_spread_skips_unusable_evidence(self):
+        a = self.sample(1)
+        reps = {'A': [a], 'B': [self.sample(4)]}
+        data = bench.run_spread(reps, 'AB')['ui']
+        self.assertNotIn('mean_ab', data['cpu_ms.p50'])
+        for value in (float('nan'), True, -1):
+            a['segments']['ui']['cpu_ms']['p50'] = value
+            self.assertNotIn('cpu_ms.p50', bench.run_spread(reps, 'AB')['ui'])
+        for invalid in (dict(ok=False), dict(disturbed=['hot']), dict(window=dict(had_front=False))):
+            self.assertFalse(bench.run_spread({'A': [self.sample(1) | invalid], 'B': reps['B']}, 'AB'))
+        a['segments']['ui']['present']['frames'] = 0
+        self.assertFalse(bench.run_spread(reps, 'AB'))
+
+    def test_show_regression_preserves_holm(self):
+        data = dict(sides={}, order='ABBA', reps={'A': [self.sample(1)] * 2, 'B': [self.sample(2)] * 2},
+                    rows=[dict(segment='ui', metric='cpu_ms.p50', verdict='B slower', holm=False)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'regress.json'
+            path.write_text(json.dumps(data))
+            with mock.patch.object(bench, 'compare', side_effect=raise_if_called), \
+                 mock.patch.object(bench.scenario, 'game_lock', return_value=None), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(bench.main(['show', str(path)]), 0)
+            self.assertIn('Holm False', out.getvalue())
+            self.assertIn('range ui cpu_ms.p50', out.getvalue())
+
     def test_mann_whitney_exact(self):
         u, p = bench.mann_whitney([1, 2, 3, 4], [5, 6, 7, 8])   # 完全分开：双侧精确 p = 2/C(8,4) = 2/70 | fully separated: exact two-sided p = 2/C(8,4) = 2/70
         self.assertEqual(u, 0); self.assertAlmostEqual(p, 2 / 70)
@@ -80,7 +122,8 @@ class BenchTest(unittest.TestCase):
         self.assertEqual((seg['town']['present']['frames'], seg['wild']['present']['p50_ms']), (60, 33.3))
         self.assertEqual(bench.metric(seg['wild'], 'gpu_ms.p50'), 7.0); self.assertEqual(bench.metric(seg['town'], 'present.slow_share'), 0.0)
         self.assertIsNone(bench.metric(seg['town'], 'rec_ms.p95'))
-        self.assertEqual((bench.metric(seg['town'], 'proc_cpu_ms.p50'), bench.metric(seg['wild'], 'pso_new.p99') > 0), (9.5, True))   # 全进程 CPU 与同步建管线进了汇总 | whole-process CPU and synchronous pipeline builds are summarised
+        self.assertEqual(bench.metric(seg['town'], 'proc_cpu_ms.p50'), 9.5)
+        self.assertGreater(bench.metric(seg['wild'], 'pso_new.p99') or 0, 0)
         summ = bench.summarize([dict(ok=True, segments=seg), dict(ok=True, segments=seg), dict(ok=False, segments={})])
         self.assertEqual((summ['town']['runs'], summ['wild']['gpu_ms.p50']), (2, 7.0))
 
@@ -126,7 +169,7 @@ class BenchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             self.snapshotted(t); host = Path(t, 'dmhost'); host.write_bytes(b'x'); out = io.StringIO()
             with mock.patch.object(bench.scenario, 'Runner', FakeRunner), mock.patch.object(bench.scenario, 'game_lock', lambda *a: None), \
-                 mock.patch.object(bench, 'wait_cool', lambda s: (None, 0)), mock.patch.object(bench, 'thermal', lambda: None), \
+                 mock.patch.object(bench, 'wait_cool', lambda s: (dict(nominal=True), 0)), mock.patch.object(bench, 'thermal', lambda: dict(nominal=True)), \
                  mock.patch.object(bench, 'environment', lambda: {'git': {'rev': 'x'}}), mock.patch.object(bench, 'DM_ROOT', t), mock.patch.object(bench, 'BASE', t), \
                  mock.patch.object(bench, 'current_host', lambda: str(host)), mock.patch.object(bench, 'segments', fake_segments), contextlib.redirect_stdout(out):
                 rc = bench.main(['regress', ROUTE, '--reps', '6'] + argv)
@@ -217,7 +260,7 @@ class BenchTest(unittest.TestCase):
             host = Path(t, 'dmhost'); host.write_bytes(b'x')
             base = os.path.join(t, 'baseline'); os.makedirs(base); self.snapshotted(base)
             patches = [mock.patch.object(bench.scenario, 'Runner', FakeRunner), mock.patch.object(bench.scenario, 'game_lock', lambda *a: None),
-                       mock.patch.object(bench, 'wait_cool', lambda s: (None, 0)), mock.patch.object(bench, 'thermal', lambda: None),
+                       mock.patch.object(bench, 'wait_cool', lambda s: (dict(nominal=True), 0)), mock.patch.object(bench, 'thermal', lambda: dict(nominal=True)),
                        mock.patch.object(bench, 'environment', lambda: {'git': {'rev': 'x'}}), mock.patch.object(bench, 'DM_ROOT', t), mock.patch.object(bench, 'BASE', base),
                        mock.patch.object(bench, 'current_host', lambda: str(host))]
             with contextlib.ExitStack() as st, contextlib.redirect_stdout(io.StringIO()):
@@ -253,7 +296,7 @@ class BenchTest(unittest.TestCase):
             def go(self): return {}, 0
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.object(bench.scenario, 'Runner', FakeRunner), mock.patch.object(bench.scenario, 'game_lock', lambda *a: None), \
-             mock.patch.object(bench, 'wait_cool', lambda s: (None, 0)), mock.patch.object(bench, 'thermal', lambda: None), \
+             mock.patch.object(bench, 'wait_cool', lambda s: (dict(nominal=True), 0)), mock.patch.object(bench, 'thermal', lambda: dict(nominal=True)), \
              mock.patch.object(bench, 'environment', lambda: {'git': {'rev': 'x'}}), mock.patch.object(bench, 'DM_ROOT', t):
             self.assertEqual(bench.main(['ab', ROUTE, '--reps', '1', '--a-env', 'DM_NVN_PASSGPU={dir}/pg.tsv', '--b-env', 'DM_NVN_PASSGPU={dir}/pg.tsv']), 3)
         self.assertEqual(len(seen), 2)
@@ -276,6 +319,25 @@ class FakeRunner:
         Path(self.out, 'events.ndjson').write_text(json.dumps(dict(seq=1, t=0.2, ev='window', cw=1280, ch=720, full=True, emu=False, active=True)) + '\n', encoding='utf-8')
         res = dict(reason=what, disturbed=[dict(t=1.0, step=1, what='desk other_app by com.example')] if what == 'disturbed' else [])
         return res, 1 if what == 'red' else 0
+
+
+class ThermalTest(unittest.TestCase):
+    def test_explicit_notes_and_real_limits(self):
+        note = 'Note: No thermal warning level has been recorded\n'
+        apple = note + 'Note: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n'
+        self.assertTrue(bench.thermal_reading(apple)['nominal'])
+        self.assertIsNone(bench.thermal_reading(apple)['cpu_speed_limit'])
+        self.assertTrue(bench.thermal_reading(note + 'CPU_Speed_Limit = 100')['nominal'])
+        self.assertFalse(bench.thermal_reading(note + 'CPU_Speed_Limit = 75')['nominal'])
+        self.assertFalse(bench.thermal_reading(apple + 'Thermal warning level = 1')['nominal'])
+
+    def test_incomplete_or_failed_reads(self):
+        for t in ('', 'not a reading', 'Error: Failed to get thermal warning level', 'CPU_Speed_Limit = 100'):
+            result = bench.thermal_reading(t)
+            self.assertFalse(result['available'] or result['nominal'])
+        with mock.patch.object(bench.subprocess, 'run', side_effect=FileNotFoundError), mock.patch.object(bench.time, 'sleep') as delay:
+            self.assertFalse(bench.wait_cool(120)[0]['available'])
+            delay.assert_not_called()
 
 
 class BenchRedoTest(unittest.TestCase):
@@ -323,6 +385,27 @@ class BenchRedoTest(unittest.TestCase):
         self.assertEqual(self.records, [])
         self.assertEqual(bench.rep_verdict([r]), 'NOT_JUDGED')
 
+    def test_thermal_unavailable_before(self):
+        with mock.patch.object(bench, 'wait_cool', return_value=(bench.thermal_reading(''), 0)):
+            r, _ = self.once([])
+        self.assertEqual(bench.rep_verdict([r]), 'NOT_JUDGED')
+        self.assertEqual(r['attempts'], 0)
+        self.assertFalse(FakeRunner.seen or self.records)
+
+    def test_thermal_unavailable_after(self):
+        with mock.patch.object(bench, 'thermal', return_value=bench.thermal_reading('')):
+            r, _ = self.once(['ok'])
+        self.assertEqual(bench.rep_verdict([r]), 'NOT_JUDGED')
+        self.assertFalse(self.records)
+
+    def test_hot_attempt_gets_its_own_redo(self):
+        status = [dict(available=True, nominal=False), dict(available=True, nominal=True)]
+        with mock.patch.object(bench, 'thermal', side_effect=status):
+            r, _ = self.once(['ok', 'ok'])
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['attempts'], 2)
+        self.assertEqual(len(self.records), 1)
+
     def test_rep_verdict(self):
         ok, red, dist = dict(ok=True, disturbed=[]), dict(ok=False, disturbed=[]), dict(ok=False, disturbed=[dict(what='x')])
         self.assertEqual(bench.rep_verdict([ok, ok]), 'OK')
@@ -343,6 +426,41 @@ class BenchRedoTest(unittest.TestCase):
             with mock.patch.object(bench.scenario, 'game_lock', return_value=None), contextlib.redirect_stdout(io.StringIO()):
                 rc = bench.main(['headroom', ROUTE, '--steps', '0'])
             self.assertEqual(rc, code)
+
+    def test_unavailable_telemetry_stops_profile_and_sweep(self):
+        with mock.patch.object(bench, 'wait_cool', return_value=(bench.thermal_reading(''), 0)), \
+             mock.patch.object(bench.scenario, 'game_lock', return_value=None), contextlib.redirect_stdout(io.StringIO()):
+            for cmd in ('profile', 'headroom'):
+                self.assertEqual(bench.main([cmd, ROUTE]), 3)
+        self.assertFalse(FakeRunner.seen or self.records)
+        for file in ('why.json', 'headroom.json'):
+            data = json.loads(next(self.dir.rglob(file)).read_text())
+            self.assertIn(data['verdict'], ('UNAVAILABLE', 'NOT_JUDGED'))
+
+    def test_headroom_requires_each_load_for_each_segment(self):
+        for complete in (False, True):
+            rows = []
+            for n in range(3):
+                sample = dict(present=dict(frames=60, slow_share=0, dropped=0, p50_ms=16.67), gpu_ms=dict(p50=5 + n))
+                rows.append(dict(town=sample, wild=sample if complete or n else {'gpu_ms': {'p50': 5}}))
+            FakeRunner.OUTCOMES = ['ok'] * 3
+            output = io.StringIO()
+            with mock.patch.object(bench.scenario, 'game_lock', return_value=None), \
+                 mock.patch.object(bench, 'segments', side_effect=rows), contextlib.redirect_stdout(output):
+                self.assertEqual(bench.main(['headroom', ROUTE, '--steps', '0,1,2']), 0 if complete else 3)
+            path = json.loads(output.getvalue().split('RESULT ')[-1])['file']
+            data = json.loads(Path(path).read_text())
+            self.assertTrue(data['segments']['town']['complete'])
+            self.assertEqual(data['segments']['wild']['complete'], complete)
+            self.assertEqual(data['missing'], [] if complete else ['wild'])
+            self.assertEqual(len(data['thermal']), 3)
+
+    def test_invalid_load_sequence_never_launches(self):
+        for steps in ('', 'zero', '1,0', '0,1,1', '-1,1'):
+            with mock.patch.object(bench.scenario, 'game_lock', side_effect=raise_if_called), \
+                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                bench.main(['headroom', ROUTE, '--steps', steps])
+            self.assertEqual(error.exception.code, 2)
 
     def test_missing_data(self):
         for cmd, file in [('run', 'bench.json'), ('ab', 'ab.json')]:

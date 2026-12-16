@@ -194,7 +194,9 @@ with tempfile.TemporaryDirectory() as t:
     # the angel and demon statues, is the close button). The PC set gets the original bytes in a new folder, 3pc_ui/, and its twin points there
     PCDIR=[('controller/console/switch/','3pc_console_switch_layout/'),('controller/console/','4pc_console_layout/')]
     MAC_PC=bool(os.environ.get('DM_OVERLAY_MAC'))
-    if MAC_PC: import pc_strings, pc_panels
+    if MAC_PC:
+        import pc_strings, pc_panels
+        pc_vendor=touch_layout.build_pc_vendor(romfs,t)
     PC_TWINS=('hudpanelhd.json','panelborderspanelhd.json','characterselectpanelhd.json','characterdifficultymodalhd.json','deletecharactermodalhd.json','renamecharactermodalhd.json',
               'confirmationmodalhd.json','dismissablemodalhd.json','cinematicsmodalhd.json','creditsmodalhd.json')
     PC_ART={'hudpanelhd.json':(('PANEL/HUD_02/front_panel','3pc_ui/front_panel'),)}   # twin → (borrowed image name, its PC-set copy) in the layout's own spelling
@@ -231,7 +233,11 @@ with tempfile.TemporaryDirectory() as t:
         # page, whose name holds its folder, gets a copy there and the Options copies open that one
         def rd(p):
             k=LAY+p
-            if k in repl: return open(os.path.join(t,repl[k]),encoding='utf-8',errors='replace').read()
+            # Only the PC panel builder sees the repair buttons. Both item-note variants use this copy.
+            replacement=pc_vendor.get(k) or repl.get(k)
+            if replacement:
+                with open(os.path.join(t,replacement),encoding='utf-8',errors='replace') as source:
+                    return source.read()
             return romfs_art.read(romfs,k).decode('utf-8','replace') if k in MAN else None
         names=sorted({k[len(LAY):].rsplit('/',1)[-1] for k in MAN if k.startswith(LAY) and k.endswith('.json') and not re.search(r'_profile|/pc/|/handheld/',k)}-set(PC_TWINS))
         look=('controller/console/switch/','controller/console/','controller/','')

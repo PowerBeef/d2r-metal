@@ -27,11 +27,15 @@ EXAMPLE = re.compile(r'e\.g\.|[Ee]xample|例|如 ')   # usage examples cite made
 DIRS = ('host', 'gfx', 'ios/Sources', 'tools', 'verify')
 
 
-def citations(root):
-    """{offset: ['file:line', ...]} for every main+0x... in the tracked sources under the checked directories."""
-    out = subprocess.run(['git', '-C', root, 'grep', '-nIE', r'main\+0x[0-9a-fA-F]{3,}', '--', *DIRS], capture_output=True, text=True, check=False).stdout
+def citations(root, source_archive=False):
+    """Read tracked sources by default. A clean, unpacked source archive has no Git index."""
+    mode = ['--no-index', '--exclude-standard'] if source_archive else []
+    result = subprocess.run(['git', '-C', root, 'grep', *mode, '-nIE', r'main\+0x[0-9a-fA-F]{3,}', '--', *DIRS],
+                            capture_output=True, text=True, check=False)
+    if result.returncode not in (0, 1):
+        raise ValueError(f'git grep failed (exit {result.returncode}). For unpacked sources use --source-archive')
     cites = {}
-    for line in out.splitlines():
+    for line in result.stdout.splitlines():
         try: f, n, text = line.split(':', 2)
         except ValueError: continue
         if os.path.basename(f).startswith(('test_', 't_')) or EXAMPLE.search(text): continue   # fixtures and usage examples
@@ -92,6 +96,7 @@ def main(argv=None):
     ap.add_argument('--symbols', help='guestsyms.py table (default: the one for the current touch build output)')
     ap.add_argument('--export', default=os.path.join(DM_ROOT, 're', 'export', 'main.names.tsv'))
     ap.add_argument('--root', default=DM)
+    ap.add_argument('--source-archive', action='store_true', help='read a clean extracted source tree without a Git index')
     ap.add_argument('--list', action='store_true', help='print every citation, not only the red ones')
     a = ap.parse_args(argv)
     sym = a.symbols or default_symbols()
@@ -100,7 +105,16 @@ def main(argv=None):
         print(f'⚪ READDR unavailable: no {" / ".join(missing)} (guestsyms.py build; dm/tools/re/re.sh export)')
         print('RESULT ' + json.dumps(dict(ok=None, unavailable=missing)))
         return 0
-    rows = check(citations(a.root), load_functions(sym), load_export(a.export))
+    try:
+        cites = citations(a.root, a.source_archive)
+        functions, names = load_functions(sym), load_export(a.export)
+        if not cites or not functions or not names:
+            raise ValueError('Expected citations, main symbols and exported names')
+        rows = check(cites, functions, names)
+    except (OSError, ValueError) as error:
+        print(f'【红】 READDR could not verify sources: {error}')
+        print('RESULT ' + json.dumps(dict(ok=False, reason=str(error))))
+        return 1
     bad = [r for r in rows if not r['ok']]
     for r in rows if a.list else bad:
         print(f"{'  ' if r['ok'] else '  RED '}main+{r['offset']:#x}  {r['kind']:10s} {r['where'] or '-'}  ({', '.join(r['cites'][:3])}{' …' if len(r['cites']) > 3 else ''})")

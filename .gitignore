@@ -37,6 +37,7 @@
 /compile_commands.json
 /.cache/clangd/
 /.ruff_cache/
+/plugins/**/__pycache__/
 
 # Private engine databases and recovery copies
 *.gpr

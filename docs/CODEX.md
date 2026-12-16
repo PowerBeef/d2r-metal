@@ -18,7 +18,8 @@ Doctor reports tools and delegates to `setup.sh check`. Missing game files are e
 | `quick` | Source registries, strings, scenario parsing, gate lint, Git checks and whitespace |
 | `tools` | Python test files with a five-minute timeout per file |
 | `ci` | Quick, shell syntax, ShellCheck and tools, also used by [GitHub Actions](../.github/workflows/tests.yml) |
-| `native` | Mac host build, synthetic iOS tests, Swift launcher core, Metal formats, graphics and selected host tests |
+| `mac` | Mac host build, Swift launcher core, Metal formats, graphics, controls and video tests |
+| `native` | All `mac` checks plus the synthetic iOS tests |
 | `bench` | Analysis, attribution, boot history, picture tests and route parsing |
 | `audio` | Synthetic PCM, routing, queue, ThreadSanitizer, suspend and resume with real CoreAudio callbacks |
 
@@ -30,26 +31,76 @@ Use [the analysis guide](../dm/tools/re/README.md) for the separate Python 3.13 
 
 ### Editor and Codex setup
 
-- The [repository skill](../.agents/skills/d2r-verify/SKILL.md) can be invoked with `$d2r-verify`. The [local environment](../.codex/environments/environment.toml) exposes eight explicit actions. Setup is intentionally empty. Choose bootstrap once per worktree. All actions also work from the terminal.
+- The [repository skill](../.agents/skills/d2r-verify/SKILL.md) can be invoked with `$d2r-verify`. The [local environment](../.codex/environments/environment.toml) exposes checkout checks and live Mac actions. Setup is intentionally empty. Choose bootstrap once per worktree. All actions also work from the terminal.
 - Run `make -C dm/host compdb` on macOS to regenerate the ignored root `compile_commands.json` after moving the checkout or changing sources, SDK or flags. It uses the same flags and source list as dmhost. Pass the same build variables, including optional movie support. Use clangd for navigation and Clang or Make to confirm diagnostics.
 - [Pyright](../pyrightconfig.json) targets Python 3.14 and the isolated environment. Run Pyright and Ruff on the edited Python files. Address existing diagnostics incrementally before making whole-tree checks blocking. Optional analysis packages belong in their own environment.
 - The only [project MCP entry](../.codex/config.toml) is the optional disabled LLDB bridge. Follow [debugging](../dm/verify/debugging.md) for a local session. Keep live-game tooling opt-in and local. Keep signing files, keys, raw captures and generated content outside the checkout. Check new files as well as tracked diffs.
 - Codex references cover [project configuration](https://developers.openai.com/codex/config-basic/), [local environments](https://developers.openai.com/codex/app/local-environments/), [skill discovery](https://developers.openai.com/codex/skills/) and [MCP](https://developers.openai.com/codex/mcp/).
 
-## With a prepared game workspace
+## Active Mac development
+
+The active development target is **1.0.35.0 on macOS**. This checkout keeps its public installer pin separate. Older builds stay available for historical comparison and rollback. Keep the Mac build, analysis and game QA on the selected version.
+
+Run `dm/verify/dev.sh mac-status` before live work. The checkout-local Git key `d2r.macProfile` selects the installed private profile. Its value is the update number, an `@` and the exact product revision. The profile reads the versioned source in `~/dm-work/versions/<update>/build/port`. Setting the key does not install a game, import keys, generate a port or migrate saves. Conflicting roots and missing or stale profiles stop the command.
+
+| Command after `dm/verify/dev.sh` | Purpose |
+| --- | --- |
+| `mac-status` | Check the local game, product, executable and both desktop layouts |
+| `mac-build` | Build the selected source and refresh stale layouts while keeping the previous ones |
+| `mac-verify` | Run host, graphics, tool and rewrite checks against the active source and record separate logs |
+| `mac-enter` | Load a disposable character on the headless host |
+| `mac-check` | Check a lit fullscreen scene with an empty save |
+| `mac-menus` | Check keyboard pages, mouse tabs, controller handoff and the return to town on a disposable save |
+| `mac-repair` | Test both PC repair actions, save, then check gold and durability in a new process |
+| `mac-qa --fixture town` | Start an isolated interactive test copy for [Skydive](#interactive-mac-checks) |
+| `mac-bench` | Measure the stationary merchant screen in the foreground |
+| `game-audio` and `capture` | Check real callbacks and record a separate private mix comparison |
+| `mac-play` | Play in the development profile with its own persistent saves |
+
+Run `python3 dm/tools/gate_pick.py explain` to choose the short checks. When a Mac profile is set, start with `dm/verify/dev.sh mac-verify` and run the listed Mac actions from the checkout. Commands marked `matching checkout only` require a separate prepared checkout and workspace. The private check records its source manifest and separate step logs.
+
+Use `--item-notes` with `mac-check`, `mac-menus`, `mac-repair` or `mac-play` to select the alternate layout. The active profile never uses the installed player's save folder. For QA, keep using disposable fixtures.
+
+Run `mac-bench --mode calibrate` to measure variation with the same layout on both sides. Run `mac-bench --mode compare` to compare the verified earlier and current layouts on the same game update and host. Each mode uses six runs per side in ABBA order. The primary measure is median CPU frame time during the stationary merchant panel. Keep the Mac in the foreground and avoid other work during the run. See the [benchmark guide](../dm/verify/bench/README.md) for interpretation.
+
+Edit version-specific code in the active source. Integrate generic checkout changes explicitly and compare the affected files before building. A successful checkout test alone cannot verify the active binary. Keep all private changes, mappings, profiles and saved evidence outside the checkout. Use the versioned recovery guide for rebuilding the private tree.
+
+## Public installer and release checks
+
+Use this section for a matching release checkout. In a checkout with a selected Mac profile the fork and premerge gates stop before writing to the reference or active Mac workspace. Point `DM_ROOT` at a separate prepared release workspace.
 
 Follow [dependencies](DEPENDENCIES.md) and [game files](GAME_FILES.md). Use the correct workspace and its Python for all live work. The shell below assumes setup has succeeded.
 
 ```bash
-export DM_ROOT="${DM_ROOT:-$HOME/dm-work}"
+: "${DM_ROOT:?Select a prepared workspace matching the release checkout}"
 source "$DM_ROOT/build/cache/dm/venv/bin/activate"
-python3 dm/tools/gate_pick.py explain
+python3 dm/tools/gate_pick.py explain --release-checkout
 dm/verify/fork_gate.sh auto
 ```
 
 Run the short checks printed for the change too. The [fork gate](../dm/verify/FORK_GATE.md) explains the tiers. Run `dm/verify/premerge.sh` before landing. An app rebuild or release needs `quick unit core full` on the clean committed revision and `python3 dm/tools/gate_pick.py passed`. Preserve the separate long and device tiers. Confirm the target, signing and install scope before changing a device or the player's install. Follow [Mac](MAC.md), [launcher](LAUNCHER.md) and [iOS](../dm/ios/README.md) procedures. Verify signatures, launch, resources and save continuity on the intended target. Keep publication separate.
 
 Use the existing Mac and device locks. The scenario runner and benchmark harness take them for windowed runs. Announce foreground activity. Use separate output directories per worktree. Regenerate checkout-specific indexes and follow [worktree setup](DEVELOPMENT.md#project-workflow) for locally generated files. Avoid copying signing state or running setup automatically in fresh worktrees.
+
+For a prepared workspace, announce the following short fullscreen check first. It uses an empty test save. The check measures a fresh screenshot of the lit character screen. It can catch a black scene even when the host reports healthy events. A scene with intentional darkness needs a different check.
+
+```bash
+python3 dm/tools/scenario.py run --backend cli --redo 0 dm/verify/scenarios/picture/character_picture_mac.scn
+```
+
+In a clean tree extracted from a source archive, run `dm/tools/re/re.sh addrcheck --source-archive` with matching private symbols. The default uses the Git index. Either mode fails on an empty list of addresses, symbols or names. The check confirms code alignment and containment, and reports data addresses separately. It cannot establish the meaning of a field or instruction.
+
+If the graphics gate lacks a reflection sample, check the generated shader chain header against the cache in this workspace. Use the matching checkout and translation chain. Never relabel another chain's cache. If the default regression lacks its product, use `bash dm/tools/product.sh build keypage` in the matching checkout after confirming its output directory. The fresh comparison uses a per-run directory, and reports a failure for missing or stale output.
+
+### Interactive Mac checks
+
+Use Skydive computer use when a change affects what a player sees or clicks. Announce the foreground session, acquire the shared Mac lock and use the test host with an empty or disposable save. Identify the running test app by its full path. If the test app is absent or the target is ambiguous, stop input and check the launch log. Leave the player's install and saves alone.
+
+1. Check the visible scene, then use normal mouse and keyboard input. Read the current accessibility tree after each action. For a Metal surface with no accessible controls, use a fresh window screenshot to locate the control. Recheck after changes to focus, window size or layout.
+2. Verify the effect on screen and cross-check the test host's events and state. For example, verify a repair quote, the resulting gold and durability, then a second click with no further charge. For a skill tab, verify the selected tab and the changed tree. A click or hover alone proves neither outcome.
+3. End the test host cleanly, check the exit and release the lock. Keep screenshots, traces, save copies and logs in the private workspace. Record the input method, fixture, observations and any interruptions. When Skydive is unavailable, run the applicable scenario and report interactive coverage as unavailable.
+
+Use disposable QA sessions only. Keep timed benchmarks and audio callback checks separate from these interactions. Use the test harness for repeatable regression, CI, timing and sample comparisons.
 
 ### Benchmark and audio evidence
 
@@ -59,9 +110,9 @@ Use the existing Mac and device locks. The scenario runner and benchmark harness
 
 ## Assessing a new game build
 
-The supported Switch update remains **1.0.34.0** (`v2228224`, engine 3.3.94012). The launcher recognizes a 1.0.35.0 filename (`v2293760`) and warns early. A package title or filename cannot establish the program build.
+The public installer pins **1.0.34.0** (`v2228224`, engine 3.3.94012). Its warning for 1.0.35.0 filenames (`v2293760`) still applies to that installer. The isolated Mac development profile checks the actual game and engine build before use.
 
-Keep an unmodified candidate in a separate private directory. Supply its extracted Update directory or direct parent to the read-only comparison.
+Keep an unmodified candidate in a separate private directory. For a local import, the optional first argument `--inspect` to `dm/tools/extract_game.sh` reserves `$DM_ROOT/re/candidate/Update` without changing the active install. An occupied candidate or staging directory stops the import. Supply the extracted Update directory or direct parent to the read-only comparison.
 
 ```bash
 artifacts/ci-venv/bin/python dm/tools/check_update.py "/path/to/candidate/Update"

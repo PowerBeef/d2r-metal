@@ -22,7 +22,6 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; DM="$ROOT/dm"
 export DM_ROOT="${DM_ROOT:-$HOME/dm-work}"
-VENV="$DM_ROOT/build/cache/dm/venv/bin/activate"; [ -f "$VENV" ] && source "$VENV"
 # The verdict: summary.json and the last line FORKGATE OK|RED {json}, from steps.tsv; with an argument, the run stopped early for that reason (RED).
 # Every exit goes through here, so the last line is always the verdict
 gate_summary() {   # gate_summary [abort reason]; exit status 0 = OK, 1 = RED
@@ -42,8 +41,14 @@ PYEOF
 }
 gate_abort() { gate_summary "$1"; exit 2; }   # gate_abort <reason>: stop before the tiers ran to the end, still with the verdict line
 TIERS=("$@"); [ ${#TIERS[@]} -gt 0 ] || TIERS=(quick unit)
+unset STEPS OUT T0 DIRTY
+python3 "$DM/tools/gate_pick.py" workspace || gate_abort "release workspace check failed"
+VENV="$DM_ROOT/build/cache/dm/venv/bin/activate"
+# The prepared workspace owns the activation script.
+# shellcheck source=/dev/null
+[ -f "$VENV" ] && source "$VENV"
 if [ "${TIERS[*]}" = auto ]; then   # what a change runs (quick unit), after the checks it touches and what each file leaves for the release run
-  PICK=$(python3 "$DM/tools/gate_pick.py" explain) || { echo "🔴 gate_pick.py 失败 | failed"; gate_abort "gate_pick.py failed"; }
+  PICK=$(python3 "$DM/tools/gate_pick.py" explain --release-checkout) || { echo "🔴 gate_pick.py 失败 | failed"; gate_abort "gate_pick.py failed"; }
   read -ra TIERS <<< "$(head -1 <<< "$PICK")"; tail -n +2 <<< "$PICK"
 fi
 for t in "${TIERS[@]}"; do case "$t" in quick|unit|core|full|long|device) ;; *) echo "🔴 未知层 | unknown tier: $t"; gate_abort "unknown tier: $t";; esac; done

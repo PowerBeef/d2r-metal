@@ -10,6 +10,8 @@ uint64_t dm_guest_frame(void) { return 100; }
 static uint64_t g_fake_ns;   // 非 0 = 用这个钟（职业页的存档扫描缓存） | non-zero = use this clock (the class-page save scan cache)
 uint64_t now_ns(void) { if (g_fake_ns) return g_fake_ns; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 int dm_padmode_busy(void) { return 0; }
+static int pc;
+int dm_padmode_pc(void) { return pc; }
 int dm_uiscreen_ingame(void) { return 1; }
 void dm_ui_rect(int *x, int *y, int *w, int *h) { *x = 0; *y = 0; *w = 2360; *h = 1326; }
 void dm_uiscreen_set_ingame(int on) { (void)on; }
@@ -148,6 +150,16 @@ static void wheel_coalesce(void) {
 }
 
 int main(void) {
+    char hit[64];
+    CHECK(skill_tab_hit(1, 3, hit, sizeof hit) == 2 && atomic_load(&g_tab_delta) == -2,
+          "controller skill tab requests the signed page delta");
+#if TARGET_OS_OSX
+    atomic_store(&g_tab_delta, 0);
+    pc = 1;
+    CHECK(skill_tab_hit(3, 1, hit, sizeof hit) == 0 && !atomic_load(&g_tab_delta),
+          "PC skill tab lets the mouse release through without paging");
+    pc = 0;
+#endif
     speech_box(); taps(); drop_query(); class_page_scan(); wheel_coalesce();
     printf("== t_ui_taps %d 项，失败 %d | %d checks, %d failed ==\n", checks, fails, checks, fails);
     return fails != 0;

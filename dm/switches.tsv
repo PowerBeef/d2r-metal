@@ -21,10 +21,10 @@ DM_ASSET_STALL_MIN	ios	ios/Sources/asset_dl.m	-
 DM_ASSET_STALL_WIN	ios	ios/Sources/asset_dl.m	-
 DM_ASTC_PACK	ios-tools	ios/tools/gen_romfs_overlay.py	y
 DM_ASTC_PACK_BASE	ios,ios-tools	ios/Sources/asset_dl.m ios/Sources/main.m ios/run.sh	-
-DM_AUDIO	host,ios-tools	host/app_mac.m host/hle_audio.c host/tests/t_audio.c ios/TouchSmokeTests/Lifecycle.swift	y
-DM_AUDIO_DUMP	host	host/hle_audio.c	y
+DM_AUDIO	host,ios-tools	host/app_mac.m host/hle_audio.c host/tests/t_audio.c host/tests/t_audio_spsc.c …	y
+DM_AUDIO_DUMP	host	host/hle_audio.c host/tests/t_audio_spsc.c	y
 DM_AUDIO_NQOS	host	host/hle_audio.c	-
-DM_AUDIO_OUT_DUMP	host	host/hle_audio.c	y
+DM_AUDIO_OUT_DUMP	host	host/hle_audio.c host/tests/t_audio_spsc.c	y
 DM_BINDING_DIAG	ios	ios/Sources/dm_touch_game_bridge.c	-
 DM_BOOTPROF	gfx,host,ios	gfx/nvn/nvn_mtl.m host/main.c ios/Sources/bootprof_ios.m	y
 DM_BOOT_LEARN	host	host/dm_bootlist.c host/tests/t_bootlist.c	-
@@ -402,7 +402,7 @@ DM_TEST_CURSOR	host	host/hle_hid.c	-
 DM_TEST_DAYTIME	host	host/dm_daytime.c	y
 DM_TEST_DRAWABLE_PX	host	host/front_mac.m	-
 DM_TEST_DROP_SOUND	host	host/dm_dropfilter.c	-
-DM_TEST_DUR	host	host/diag.c	-
+DM_TEST_DUR	host	host/diag.c	y
 DM_TEST_EDGE_B	ios	ios/Sources/front_ios.m	-
 DM_TEST_FINDCHK	host	host/dm_prof.c	-
 DM_TEST_FOLD	ios	ios/Sources/front_ios.m	-

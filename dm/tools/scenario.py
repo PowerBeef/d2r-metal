@@ -23,12 +23,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DM = os.path.normpath(os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import dmctl  # noqa: E402
+import framecheck  # noqa: E402
 
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')
 # 控制口命令的位置参数（其余用 名=值） | positional arguments of the control-port commands (the rest as name=value)
@@ -57,7 +59,7 @@ OPEN_KEYS = {'pause': 'esc', 'inventory': 'i'}   # the PC bindings that open the
 PC_KEYS = {'esc': (53, 27), 'return': (36, 13), 'space': (49, 32), 'i': (34, 73), 'c': (8, 67), 't': (17, 84), '1': (18, 49)}
 LOCAL = ('expect', 'expect_no', 'expect_state', 'expect_live', 'sleep', 'log', 'remember', 'export_save', 'gpu_capture', 'expect_mem')
 HEADER = ('name', 'save', 'env', 'timeout', 'window', 'requires', 'front', 'schemes')
-CHECKS = ('no_red', 'no_red_log', 'saved', 'exit', 'event', 'no_event', 'actions', 'saves_valid', 'save_pairs', 'log_has')
+CHECKS = ('no_red', 'no_red_log', 'saved', 'exit', 'event', 'no_event', 'actions', 'saves_valid', 'save_pairs', 'log_has', 'visible_frame')
 LOG_HAS_KW = ('re', 'file', 'min', 'last')
 BAD = ('red', 'fatal', 'crash', 'watchdog')
 
@@ -120,6 +122,8 @@ def parse(path):
         if op == 'check':
             if not args or args[0] not in CHECKS and not args[0].startswith('exit'): raise ScenarioError(f'{path}:{n}: unknown check {args[:1]} (known: {", ".join(CHECKS)})')
             if args[0] == 'log_has': log_has_parse(path, n, args[1:], kw)
+            if args[0] == 'visible_frame' and (len(args) != 2 or kw or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,250}\.png', args[1])):
+                raise ScenarioError(f'{path}:{n}: check visible_frame needs a PNG file name in the run directory')
             checks.append(dict(op=args[0], args=args[1:], kw=kw, line=raw.strip(), n=n)); continue
         if op not in POS and op not in MACROS and op not in LOCAL: raise ScenarioError(f'{path}:{n}: unknown step {op!r}')
         if op in POS or op == 'expect_mem':
@@ -432,6 +436,8 @@ class Runner:
         stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         self.run = out or os.path.join(DM_ROOT, 'run', 'scenario', f"{self.meta['name']}_{backend_name}_{stamp}_{os.getpid()}")
         os.makedirs(self.run, exist_ok=True)
+        self.initial_frames = {c['args'][0]: framecheck.stamp(Path(self.run) / c['args'][0])
+                               for c in self.checks if c['op'] == 'visible_frame'}
         self.backend = CliBackend(self.meta, self.run, headless) if backend_name == 'cli' else MacAppBackend(self.meta, self.run, headless) if backend_name == 'mac-app' else LaunchBackend(backend_name, self.meta, self.run)
         # Windowed runs are background runs unless they run in front: the `front` header, then the scenario's own env, then DM_TEST_BGRUN from the caller
         # (--front, bench.py), else 1. ios-mac always runs in front: the iOS package on the Mac takes the front even when launched with open -g (measured:
@@ -507,7 +513,8 @@ class Runner:
         """One live hook's counters by its name or number (live do=list, page by page): hits, matched, recorded, dropped, acted, armed."""
         frm = 0
         while True:
-            r = self.cc.cmd('live', do='list', **{'from': frm}); lst = r.get('list') or []
+            page: dict[str, Any] = {'from': frm}
+            r = self.cc.cmd('live', do='list', **page); lst = r.get('list') or []
             for h in lst:
                 if str(h.get('hook')) == str(who) or h.get('name') == who: return {'acted': 0, **h}
             frm += len(lst)
@@ -728,6 +735,9 @@ class Runner:
                 ok = bool(req) and not short; why = f'{len(req)} requests' + (f"; {'; '.join(short[:3])}" if short else ', each with 2+ commits')
             elif op == 'log_has':
                 ok, why = self.log_has(ck)
+            elif op == 'visible_frame':
+                name = ck['args'][0]
+                ok, why = framecheck.check(Path(self.run) / name, self.initial_frames[name])
             elif op in ('event', 'no_event'):
                 ev = ck['args'][0] if ck['args'] else ''
                 hit = [e for e in evs if e['ev'] == ev and all(e.get(k) == value(v) or str(e.get(k)) == v for k, v in ck['kw'].items())]

@@ -17,7 +17,13 @@ python3 dm/tools/bench.py show bench.json
 
 Run `dm/verify/dev.sh bench` to test the analysis and parse every route without game files. For timings, use a route with distinct named marks followed by `mark end`. The two survey tours have no timed segments. Choose the primary metric in advance, match the picture, resolution, save, build options and backend, and leave the machine idle. Start with an A/A control and then six repetitions per side. Keep captures, validation, audio dumps and profiling separate from timed runs.
 
-Read the last RESULT and the JSON file together. A real failure exits 1, invalid arguments exit 2 and unjudged results exit 3. A run needs measurements in every requested segment of each accepted repetition. A/B and regression tests require at least two runs per side and a finite value for each selected metric in every accepted run of each segment. Missing comparisons still count toward the planned Holm family. Profiling needs samples attributed to each segment and headroom needs a fit. Disturbed or incomplete comparisons stay out of the ledger. Check per-run thermal and focus records, including those in regress.json. The cooldown is bounded, so inspect warnings even after a successful run. An inconclusive difference cannot establish equivalence.
+Read the last RESULT and the JSON file together. A real failure exits 1, invalid arguments exit 2 and unjudged results exit 3. A run needs measurements in every requested segment of each accepted repetition. A/B and regression tests require at least two runs per side and a finite value for each selected metric in every accepted run of each segment. Missing comparisons still count toward the planned Holm family. Profiling needs samples attributed to each segment. Headroom requires all requested segments at each load and a valid fit. Disturbed or incomplete comparisons stay out of the ledger. Check per-run thermal and focus records, including those in regress.json. The cooldown is bounded, so inspect warnings even after a successful run. An inconclusive difference cannot establish equivalence.
+
+### Interpreting variation
+
+For A/B and regression measurements, inspect `run_spread` in the JSON or use `bench.py show <file>`. The report lists each side's lowest and highest per-run median for CPU time, process CPU time, process energy (`proc_mj` in mJ per frame), GPU time and draw count. It also reports presented frame counts. The JSON identifies the corresponding one-based slots. A segment requires active foreground evidence and presented frames for every accepted slot. Missing counters stay absent.
+
+For complete ABBA groups, `mean_ab` and `mean_ba` both express B minus A. One averages adjacent pairs with A first and the other uses pairs with B first. Large swings between orders warrant checking for workload or clock changes. Process energy is a system estimate. These descriptive figures retain every sample and leave the primary test and Holm correction unchanged. A same-source comparison can reveal noise before evaluating a patch.
 
 ## Picture
 
@@ -42,7 +48,7 @@ The picture is recorded in `bench.json`, `ab.json`, `regress.json` and the ledge
 
 Each series has `mean`, `p50`, `p95` and `p99`. `bench.json` keeps every run, plus the median over runs per segment and metric (`summary`).
 
-The environment is recorded with each result: git revision (and whether the tree is dirty), machine model, OS, CPU and Game Mode status (`gamepolicyctl`). Before each run, `pmset -g therm` is checked. While the machine reports a thermal warning or CPU speed limit, the run waits (up to `--cool` seconds). The thermal state before and after each run is stored. `DM_STATEREP=1` is set, so the system's Metal performance recording can be split by game state (`metalperftrace overview --aggregate --domain GameState`).
+Each result records the Git revision and tree state when available, the machine model, OS, CPU and Game Mode status. Every run checks `pmset -g therm` before and after execution. Apple's explicit no-warning messages count as a valid reading. An unreported CPU speed limit remains null. A failed or unreadable query makes the run unavailable. The runner waits up to `--cool` seconds for known thermal warnings or throttling to clear before launch. A hot reading after the run triggers an in-place retry subject to `--redo`. Only undisturbed runs with nominal readings contribute to a comparison or boot history. `DM_STATEREP=1` is set, so the system's Metal performance recording can be split by game state (`metalperftrace overview --aggregate --domain GameState`).
 
 ## In front, disturbed reps redone
 
@@ -75,7 +81,7 @@ Checked on this tree (Apple M6, macOS 27):
 
 ## Real headroom
 
-The GPU lowers its clock until its work fills the frame, so `gpu_ms` says nothing about what's free. `python3 dm/tools/bench.py headroom <route> [--picture rec] [--steps n,n,…] [--env K=V]` adds known GPU work instead (`DM_TEST_LOAD=gpu:<n>`, `dm/gfx/nvn/nvn_testload.inc`), one run per load. Once the clock is at full, `gpu_ms` rises in step with the load, so a line through the two heaviest steps gives what a step costs, and where it meets no load is the frame's own work at full clock. The rest of the period is free. A step counts as clean with at most 1% of its frames a refresh late or not shown; a frame rate that has fallen to the next even rate counts as missed. Very heavy loads can trip the test watchdog while the world loads, which ends the sweep there.
+The GPU lowers its clock until its work fills the frame, so `gpu_ms` says nothing about what's free. `python3 dm/tools/bench.py headroom <route> [--picture rec] [--steps n,n,…] [--env K=V]` adds known GPU work instead (`DM_TEST_LOAD=gpu:<n>`, `dm/gfx/nvn/nvn_testload.inc`), one run per load. Once the clock is at full, `gpu_ms` rises in step with the load, so a line through the two heaviest steps gives what a step costs, and where it meets no load is the frame's own work at full clock. The rest of the period is free. A step counts as clean with at most 1% of its frames a refresh late or not shown; a frame rate that has fallen to the next even rate counts as missed. Use strictly increasing, nonnegative integer loads. Each segment needs valid GPU, presentation, slow-frame and drop measurements at every step. The report preserves partial rows and withholds the fit for an incomplete sweep. A watchdog failure at a heavy load ends the sweep.
 
 Measured on an M6 (12-core GPU), 2560 x 1440, `town_loop`, town segment, one run per load, in ms:
 

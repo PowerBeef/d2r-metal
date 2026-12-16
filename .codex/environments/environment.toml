@@ -25,6 +25,11 @@ icon = "test"
 command = "dm/verify/dev.sh ci"
 
 [[actions]]
+name = "Mac host and Metal tests"
+icon = "test"
+command = "dm/verify/dev.sh mac"
+
+[[actions]]
 name = "Native tests"
 icon = "test"
 command = "dm/verify/dev.sh native"
@@ -43,3 +48,48 @@ command = "dm/verify/dev.sh audio"
 name = "Ghidra self-test"
 icon = "test"
 command = "dm/verify/dev.sh analysis"
+
+[[actions]]
+name = "Active Mac version"
+icon = "tool"
+command = "dm/verify/dev.sh mac-status"
+
+[[actions]]
+name = "Build active Mac port"
+icon = "tool"
+command = "dm/verify/dev.sh mac-build"
+
+[[actions]]
+name = "Verify active Mac port"
+icon = "test"
+command = "dm/verify/dev.sh mac-verify"
+
+[[actions]]
+name = "Mac fullscreen picture check"
+icon = "test"
+command = "dm/verify/dev.sh mac-check"
+
+[[actions]]
+name = "Mac desktop menu regression"
+icon = "test"
+command = "dm/verify/dev.sh mac-menus"
+
+[[actions]]
+name = "Mac PC repair regression"
+icon = "test"
+command = "dm/verify/dev.sh mac-repair"
+
+[[actions]]
+name = "Mac foreground benchmark"
+icon = "test"
+command = "dm/verify/dev.sh mac-bench"
+
+[[actions]]
+name = "Mac live audio callbacks"
+icon = "test"
+command = "dm/verify/dev.sh game-audio"
+
+[[actions]]
+name = "Mac audio capture and mix check"
+icon = "test"
+command = "dm/verify/dev.sh capture"

@@ -26,11 +26,145 @@ static void sem_free(dm_sem s) { dispatch_release(s); }
 
 enum { FMT_PCM16 = 2, STATE_STARTED = 0, STATE_STOPPED = 1, RATE = 48000 };
 
+// Diagnostic taps only. One producer per stream copies full blocks into a bounded ring.
+// A worker owns file I/O so the device callback never waits for the disk.
+enum { PCM_CAP = 1 << 20, PCM_WRITING = 1, PCM_SEALED = 2 };
+typedef struct {
+    FILE *file;
+    _Atomic uint64_t head, tail;
+    _Atomic unsigned state;
+    _Atomic int failed;
+    uint8_t data[PCM_CAP];
+} pcm_ring;
+typedef struct {
+    pcm_ring *input, *output;
+    pthread_t thread;
+    _Atomic int done;
+} pcm_capture;
+
+static void pcm_push(pcm_ring *r, const void *src, size_t n) {
+    if (!r || !n || atomic_load_explicit(&r->failed, memory_order_relaxed)) return;
+    unsigned expected = 0;
+    if (!atomic_compare_exchange_strong_explicit(&r->state, &expected, PCM_WRITING,
+                                                  memory_order_acq_rel, memory_order_relaxed)) {
+        if (!(expected & PCM_SEALED)) atomic_store(&r->failed, 1);
+        return;
+    }
+    uint64_t tail = atomic_load_explicit(&r->tail, memory_order_relaxed);
+    uint64_t head = atomic_load_explicit(&r->head, memory_order_acquire);
+    if (n > PCM_CAP - (tail - head)) {
+        atomic_store(&r->failed, 1);
+    } else {
+        size_t pos = tail % PCM_CAP, first = PCM_CAP - pos;
+        if (first > n) first = n;
+        memcpy(r->data + pos, src, first);
+        if (first < n) memcpy(r->data, (const uint8_t *)src + first, n - first);
+        atomic_store_explicit(&r->tail, tail + n, memory_order_release);
+    }
+    atomic_fetch_and_explicit(&r->state, ~(unsigned)PCM_WRITING, memory_order_release);
+}
+
+static void pcm_drain(pcm_ring *r) {
+    if (!r || atomic_load(&r->failed)) return;
+    uint64_t head = atomic_load_explicit(&r->head, memory_order_relaxed);
+    uint64_t tail = atomic_load_explicit(&r->tail, memory_order_acquire);
+    while (head != tail) {
+        size_t pos = head % PCM_CAP, n = PCM_CAP - pos;
+        if (n > tail - head) n = tail - head;
+        if (fwrite(r->data + pos, 1, n, r->file) != n) {
+            atomic_store(&r->failed, 1);
+            return;
+        }
+        head += n;
+        atomic_store_explicit(&r->head, head, memory_order_release);
+    }
+}
+
+static void *pcm_writer(void *ctx) {
+    pcm_capture *c = ctx;
+    for (;;) {
+        int last = atomic_load_explicit(&c->done, memory_order_acquire);
+        pcm_drain(c->input);
+        pcm_drain(c->output);
+        if (last) break;
+        usleep(5000);
+    }
+    return NULL;
+}
+
+static pcm_ring *pcm_open(const char *path, const char *mode) {
+    if (!path) return NULL;
+    pcm_ring *r = calloc(1, sizeof *r);
+    if (!r) return NULL;
+    r->file = fopen(path, mode);
+    if (!r->file) { free(r); return NULL; }
+    return r;
+}
+
+static void pcm_close_files(pcm_capture *c) {
+    if (c->input && fclose(c->input->file)) atomic_store(&c->input->failed, 1);
+    if (c->output && fclose(c->output->file)) atomic_store(&c->output->failed, 1);
+}
+
+static void pcm_free(pcm_capture *c) {
+    if (!c) return;
+    free(c->input);
+    free(c->output);
+    free(c);
+}
+
+// The output registry lock serializes open, finish and destruction.
+static pcm_capture *g_capture;
+static pcm_capture *pcm_start(void) {
+    const char *in = getenv("DM_AUDIO_DUMP"), *out = getenv("DM_AUDIO_OUT_DUMP");
+    if (!in && !out) return NULL;
+    if (g_capture || (in && out && !strcmp(in, out))) {
+        LOG("【红】Audio capture needs one output device and distinct file paths");
+        return NULL;
+    }
+    static int opened;
+    const char *mode = opened ? "ab" : "wb";
+    pcm_capture *c = calloc(1, sizeof *c);
+    if (!c || (in && !(c->input = pcm_open(in, mode))) || (out && !(c->output = pcm_open(out, mode))) ||
+        pthread_create(&c->thread, NULL, pcm_writer, c)) {
+        LOG("【红】Audio capture could not start");
+        if (c) pcm_close_files(c);
+        pcm_free(c);
+        return NULL;
+    }
+    opened = 1;
+    g_capture = c;
+    return c;
+}
+
+static void pcm_seal(pcm_ring *r) {
+    if (!r) return;
+    // A concurrent copy clears only its own bit, so it cannot reopen a sealed ring.
+    atomic_fetch_or(&r->state, PCM_SEALED);
+    while (atomic_load(&r->state) & PCM_WRITING) usleep(100);
+}
+
+static void pcm_finish(pcm_capture *c) {
+    if (!c || atomic_load(&c->done)) return;
+    pcm_seal(c->input);
+    pcm_seal(c->output);
+    atomic_store_explicit(&c->done, 1, memory_order_release);
+    pthread_join(c->thread, NULL);
+    pcm_close_files(c);
+    if ((c->input && atomic_load(&c->input->failed)) || (c->output && atomic_load(&c->output->failed)))
+        LOG("【红】Audio capture incomplete (overflow or file error)");
+    LOG("audio_capture input_bytes=%llu output_bytes=%llu",
+        c->input ? (unsigned long long)atomic_load(&c->input->head) : 0ULL,
+        c->output ? (unsigned long long)atomic_load(&c->output->head) : 0ULL);
+    g_capture = NULL;
+}
+
 typedef struct { void *ptr; uint64_t cap, size; } gbuf;     // 写进客体 AudioOutBuffer 的前 24 字节 | The first 24 bytes written into the guest AudioOutBuffer
 #define QMAX 64
 #define RELMAX QMAX                    // 已释放最多 = 在途缓冲数（游戏收回缓冲才能再追加），与待播同上限 | Released max = number of in-flight buffers (the game must take a buffer back before it can append again), same limit as pending
 typedef struct {
     pthread_mutex_t m;
+    pcm_capture *capture;
     void *event;                       // 客体 SystemEvent：有缓冲被释放就触发 | Guest SystemEvent: signaled whenever a buffer is released
     int ch;
     _Atomic int state;
@@ -159,8 +293,7 @@ static void render(aout *a, void *data, uint32_t bytes) {
         while (left) { unsigned k = left < MIXMAX ? left : MIXMAX; pull(a, (uint8_t *)a->mixbuf, (uint64_t)k * 12); downmix51(a->mixbuf, o, k); o += 2 * k; left -= k; } }
     // 诊断开关 DM_AUDIO_OUT_DUMP=<文件>：交给 CoreAudio 的那份数据原样续写（下混后是双声道）。本机没有回环设备录不到系统输出，判「对白有没有交出去」看这份
     // Diagnostic switch DM_AUDIO_OUT_DUMP=<file>: append the data handed to CoreAudio as is (stereo after the downmix). This machine has no loopback device and cannot record the system output; to tell whether the dialogue was handed over, look at this file
-    { static FILE *df; static int on = -1; if (on < 0) { const char *e = getenv("DM_AUDIO_OUT_DUMP"); on = e != NULL; if (on && !(df = fopen(e, "wb"))) LOG("【红】DM_AUDIO_OUT_DUMP 打不开 %s", e); }
-      if (df) fwrite(data, 1, bytes, df); }
+    if (a->capture) pcm_push(a->capture->output, data, bytes);
     { int q = nq_phase(); atomic_fetch_add_explicit(&g_nq_calls[q], 1, memory_order_relaxed); if (a->dry) atomic_fetch_add_explicit(&g_nq_dry[q], 1, memory_order_relaxed); }   // 通知线程 QoS 对照：按当前相记 | Notification thread QoS comparison: recorded per current phase
     if (a->dry) atomic_fetch_add_explicit(&g_dry_total, 1, memory_order_relaxed);
 }
@@ -252,6 +385,7 @@ HLE_FORCE("_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPNS_2os11SystemEventEPKcRKN
     pthread_mutex_lock(&g_aos_lock);
     int slot = -1; for (int i = 0; i < AOMAX; i++) if (!g_aos[i]) { slot = i; break; }
     if (slot < 0) die("AudioOut 同时打开超过 %d 个", AOMAX);
+    a->capture = pcm_start();
     g_aos[slot] = a;
     pthread_mutex_unlock(&g_aos_lock);
     LOG("audio::OpenAudioOut %s 声道 %d %s", name ? name : "(默认)", ch, real_audio() ? "真出声" : "静音接收端");
@@ -282,8 +416,10 @@ HLE_FORCE("_ZN2nn5audio13CloseAudioOutEPNS0_8AudioOutE", "关闭音频输出", v
     pthread_join(a->notify_th, NULL);
     pthread_mutex_lock(&g_aos_lock);
     for (int i = 0; i < AOMAX; i++) if (g_aos[i] == a) g_aos[i] = NULL;
+    pcm_finish(a->capture);
     pthread_mutex_unlock(&g_aos_lock);
     if (a->au) dev_close(a);
+    pcm_free(a->capture);
     sem_free(a->notify_sem);
     free(a->mixbuf); pthread_mutex_destroy(&a->m); free(a);
 }
@@ -303,13 +439,16 @@ HLE_FORCE("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuff
     // 拿原版音频对它做互相关（一档掉落音就这么验的）。只在设了变量时打开文件，没设时这里只多一次已缓存的判断
     // Diagnostic switch DM_AUDIO_DUMP=<file>: every PCM block the game appends is written out as is (16-bit, 48 kHz, channel count per the OpenAudioOut log, usually 6). Used to judge "did a given sound play or not":
     // cross-correlate the original game's audio against it (this is how the tier-one drop sound was verified). The file is opened only when the variable is set; when unset this costs only one extra cached check
-    { static FILE *df; static int on = -1; if (on < 0) { const char *e = getenv("DM_AUDIO_DUMP"); on = e != NULL; if (on && !(df = fopen(e, "wb"))) LOG("【红】DM_AUDIO_DUMP 打不开 %s", e); }
-      if (df && b && b->ptr && b->size) fwrite(b->ptr, 1, (size_t)b->size, df); }
     pthread_mutex_lock(&a->m);
     uint32_t qt = atomic_load_explicit(&a->q_tail, memory_order_relaxed);
     uint32_t qh = atomic_load_explicit(&a->q_head, memory_order_acquire);
     int ok = qt - qh < QMAX;
-    if (ok) { a->q[qt & (QMAX - 1)] = b; atomic_store_explicit(&a->q_tail, qt + 1, memory_order_release); }
+    if (ok) {
+        // Copy only accepted data, before the consumer can release the game's buffer.
+        if (a->capture && b && b->ptr) pcm_push(a->capture->input, b->ptr, (size_t)b->size);
+        a->q[qt & (QMAX - 1)] = b;
+        atomic_store_explicit(&a->q_tail, qt + 1, memory_order_release);
+    }
     pthread_mutex_unlock(&a->m);
     return ok;      // bool：队列满时 false（真机同样有上限） | bool: false when the queue is full (the real device has a limit too)
 }
@@ -327,6 +466,12 @@ HLE_FORCE("_ZN2nn5audio25GetReleasedAudioOutBufferEPNS0_8AudioOutE", "取已播�
 // 前端在 切后台 / 打断开始 时调 1，回前台 / 打断结束（shouldResume）时调 0。
 // Front-end lifecycle / audio session interruption: suspend real audio output, with the silent sink taking over real-time consumption meanwhile (pacing unbroken); switch back to the AudioUnit on resume.
 // The front end calls with 1 on going to background / interruption began, and with 0 on returning to foreground / interruption ended (shouldResume).
+void dm_audio_capture_finish(void) {
+    pthread_mutex_lock(&g_aos_lock);
+    pcm_finish(g_capture);
+    pthread_mutex_unlock(&g_aos_lock);
+}
+
 void dm_audio_suspend(int on) {
     pthread_mutex_lock(&g_aos_lock);
     if (g_suspended != on) {

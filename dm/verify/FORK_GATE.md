@@ -1,5 +1,7 @@
 # The fork gate: `fork_gate.sh`
 
+For [active Mac development](../../docs/CODEX.md#active-mac-development), use `dm/verify/dev.sh mac-verify` and the Mac checks from `python3 dm/tools/gate_pick.py explain`. With a selected Mac profile the Git release gates require a separate `DM_ROOT` matching the checkout. The reference and active Mac workspaces stay separate from release output.
+
 d2r-metal's verification run. It runs only what this Mac can check by itself: source checks, the test suites, scenarios on our own builds, the touch cases, faults, sanitizers and benchmarks. The reference behaviour comes from the original image (rewrite equivalence), our own baselines (`golden.py`) and the private analysis of the game's code; see [README.md](README.md#where-the-reference-behaviour-comes-from).
 
 ```bash
@@ -32,7 +34,7 @@ Several tiers can be given at once; they run in the order given.
 | the name reader (`dm_names.c`) | `scenarios/names.scn` |
 | the warp tour (`bench/warp_tour.scn`) | `pso_seed.py gate --backend cli --headless --survey --route dm/verify/bench/warp_tour.scn` (5½ min; red if the tour breaks, missing pipelines listed) |
 | the skills route (`bench/skill_tour.scn`) | `pso_seed.py gate --backend cli --headless --survey --route dm/verify/bench/skill_tour.scn` (4 min; the generated Warlock casts every skill of the class, missing pipelines listed; it needs `scenarios/saves/warlock_hero.scn` run once). For another class: `dm/tools/skill_routes.py hero <class>` and `route <class>` write the hero's scenario and the route (`skill_routes.py`, 3 min a class) |
-| a curated scenario that runs on the command-line host | that scenario, `--headless` |
+| a curated scenario that runs on the command-line host | that scenario with the same window requirements as the core gate. Announce any foreground run. |
 
 A feature with a verify mode or a test of its own runs that too. `explain` also lists, file by file, the tier that exercises each file when the whole gate runs (`RULES`, first match wins), so it is plain what a change leaves for the release run. `gate_pick.py release` prints the tiers a release needs. Ask for `core`, `full`, `long` or `device` by name: `auto` never picks them. Run the game tiers for a change only when the player asks, or for a rewriter or save-code change you would not want to find broken at release time; say so first.
 

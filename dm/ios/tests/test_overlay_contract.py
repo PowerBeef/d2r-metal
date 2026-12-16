@@ -1,13 +1,66 @@
 #!/usr/bin/env python3
 """Synthetic contract regressions: no proprietary assets or device required."""
 import hashlib
+import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import overlay_contract as contract
+import touch_layout
+
+
+class MacVendorLayoutTests(unittest.TestCase):
+    panel = "controller/vendorpanellayouthd.json"
+    key = "data/global/ui/layouts/" + panel
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.controller = [{"type": "LabelWidget", "name": "balance"}]
+        self.buttons = ["button_repair", "button_repair_all", "button_refresh", "close"]
+
+        def read_layout(romfs, rel):
+            if rel == self.panel:
+                return self.key, json.dumps({"children": self.controller})
+            self.assertEqual(rel, "vendorpanellayouthd.json")
+            children = [dict(type="ButtonWidget", name=name,
+                             fields=dict(rect={"x": 1, "y": 2}, onClickMessage="native." + name))
+                        for name in self.buttons]
+            return "data/global/ui/layouts/" + rel, json.dumps({"children": children}, indent=2)
+
+        self.enterContext(mock.patch.object(touch_layout, "read_layout", read_layout))
+
+    def test_pc_panel_keeps_native_actions_without_touch_only_buttons(self):
+        original = self.root / ("ingame_" + self.panel.replace("/", "_"))
+        original.write_bytes(b"original touch output")
+        with mock.patch.dict(touch_layout.PRESENT, {self.panel: self.fail}):
+            output = touch_layout.build_pc_vendor(None, self.root)
+        self.assertEqual(list(output), [self.key])
+        self.assertEqual(original.read_bytes(), b"original touch output")
+        text = Path(output[self.key]).read_text()
+        children = json.loads(re.sub(r",\s*([}\]])", r"\1", text))["children"]
+        self.assertEqual(children[:1], self.controller)
+        self.assertEqual([child["name"] for child in children[1:]], self.buttons[:2])
+        for child, x in zip(children[1:], (224, 960)):
+            self.assertEqual(child["type"], "ButtonWidget")
+            self.assertEqual(child["fields"], {"rect": {"x": x, "y": 1216},
+                                               "onClickMessage": "native." + child["name"]})
+
+    def test_missing_native_button_is_fatal(self):
+        self.buttons.remove("button_repair_all")
+        with self.assertRaisesRegex(SystemExit, "button_repair_all"):
+            touch_layout.build_pc_vendor(None, self.root)
+
+    def test_already_present_button_is_fatal(self):
+        self.controller.append({"type": "ButtonWidget", "name": "button_repair"})
+        with self.assertRaisesRegex(SystemExit, "button_repair"):
+            touch_layout.build_pc_vendor(None, self.root)
 
 
 class OverlayContractTests(unittest.TestCase):
@@ -55,9 +108,13 @@ class OverlayContractTests(unittest.TestCase):
         unix, windows = self.source("unix", "\n"), self.source("windows", "\r\n")
         expected = contract.source_fingerprint(unix)
         self.assertEqual(expected, contract.source_fingerprint(windows))
-        dependency = windows / "dm/ios/tools/touchrectv1_patch.json"
-        dependency.write_bytes(dependency.read_bytes() + b"changed\r\n")
-        self.assertNotEqual(expected, contract.source_fingerprint(windows))
+        for name in ("touchrectv1_patch.json", "pc_panels.py", "pc_strings.py", "touch_layout.py"):
+            with self.subTest(name=name):
+                dependency = windows / "dm/ios/tools" / name
+                original = dependency.read_bytes()
+                dependency.write_bytes(original + b"changed\r\n")
+                self.assertNotEqual(expected, contract.source_fingerprint(windows))
+                dependency.write_bytes(original)
 
     def test_private_and_generated_files_not_fingerprinted(self):
         root = self.source("repo", "\n")

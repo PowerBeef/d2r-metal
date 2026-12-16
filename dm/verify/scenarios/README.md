@@ -23,6 +23,16 @@ Each scenario prints `STEP` lines, `CHECK` lines, a `SCENARIO <name> OK|RED <rea
 
 `SCN_DMHOST=<executable>` runs another host build on the `cli` backend, for example a sanitizer build (`make -C dm/host dmhost_asan`). Every run scans its logs for sanitizer reports; any report makes it red (`sanitizer.txt`). `--metal-validation api|shader|all|lint` turns on Metal's validation layers (`metal_validation.txt`). Both are described in [debugging.md](../debugging.md).
 
+## Mac vendor regression
+
+Run `dm/verify/dev.sh mac-repair` for the active Mac profile. The windowed CLI check starts with an empty, disposable save. It uses the Mac front end for character creation, the virtual keyboard and NPC selection. The default background window keeps the desktop available.
+
+The fixed seed gives the hero three damaged items. The test checks keyboard focus, pointer hits, the confirmation dialog, two exact gold deductions, three durability changes from the game, a free repeat click and a committed save. Check the screenshots against the quotes before changing any expected price. Use a separate zero-gold save to check the refusal dialog manually.
+
+The active profile starts a second host on a copy of the result. It expects 1,277 gold and all three items at full durability after tick 90. It also checks that the first save stayed byte-for-byte intact. The standalone `pc_repair_mac.scn` covers the first run only. Run it directly with a matching prepared checkout.
+
+`DM_TEST_DUR=observe` reports the initial durability and later changes without damaging items. A numeric value such as `1@110` sets durability once at the requested tick on a disposable fixture. A true `fixture` field on a `test_durability` event marks a setup write. Malformed values emit a red diagnostic and disable the test switch.
+
 ## Backends
 
 | Backend | What runs | Control | Needs |
@@ -79,11 +89,14 @@ Steps (any step can be prefixed with `try`: its failure is noted as `try` in the
 
 Final checks (`check …`, evaluated after the run):
 
+Use `check visible_frame` only after a steady, lit scene appears. It needs at least 10% of pixels in luma 8 through 199, a 5th-to-95th percentile range of at least 16, and at least 1.1 bits of entropy across 32 luma bins. These bounds catch a black scene with a few visible HUD elements. Fades and intentionally dark scenes need their own criteria. Use the existing picture comparisons for visual fidelity.
+
 | Check | Passes when |
 |---|---|
 | `check no_red [allow=code,…]` | No `red`, `fatal`, `crash` or `watchdog` event (except listed red codes). |
 | `check no_red_log [allow=regex]` | No red-marker line (`【红】`, `🔴`, `FATAL`, `CRASH`, watchdog) in the game log (`host.log` / `port.log`), including lines that bypass the event stream such as the iOS shell's `plog`. `allow` lets a known line through. |
 | `check saved` | At least one save was committed. |
+| `check visible_frame <name.png>` | The current run produced a readable PNG in its result folder with enough midtones and contrast for a lit scene. See [the Mac character screen check](picture/character_picture_mac.scn). |
 | `check exit <code>` | The process exit code (CLI). |
 | `check event <event> [field=value …]` / `check no_event …` | Such an event appeared / did not appear. |
 | `check actions seq=a,b,…` | These controller actions (`action` events, `begin`) happened in this order, others allowed between; names or numbers. |

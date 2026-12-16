@@ -1,0 +1,12 @@
+{
+  "name": "d2r-metal",
+  "interface": {"displayName": "D2R Metal"},
+  "plugins": [
+    {
+      "name": "neon-delegate",
+      "source": {"source": "local", "path": "./plugins/neon-delegate"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Developer Tools"
+    }
+  ]
+}

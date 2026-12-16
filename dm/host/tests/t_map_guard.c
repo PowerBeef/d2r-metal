@@ -9,6 +9,7 @@ static int ingame = 1, padmode; static uint64_t frame = 1000;
 uint64_t dm_guest_frame(void) { return frame; }
 int dm_uiscreen_ingame(void) { return ingame; }
 int dm_padmode_current(void) { return padmode; }
+int dm_padmode_pc(void) { return 0; }
 int dm_padmode_busy(void) { return 0; }
 void dm_hud_get(dm_hud_info *h) { memset(h, 0, sizeof *h); h->valid = 1; h->area = 1; }
 void dm_ui_rect(int *x, int *y, int *w, int *h) { *x = 0; *y = 0; *w = 2420; *h = 1360; }

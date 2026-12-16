@@ -51,6 +51,41 @@ def measure(path, channels):
     }
 
 
+def compare_downmix(source: Path, stereo: Path, frames: int) -> dict:
+    """Verify the complete stereo tap against the aligned start of the 5.1 tap."""
+    input_bytes = source.stat().st_size
+    if not input_bytes or input_bytes % 12:
+        raise ValueError("empty or partial 5.1 input frame")
+    queued = input_bytes // 12 - frames
+    if queued < 0:
+        raise ValueError("5.1 input shorter than stereo output")
+    mismatches = compared = 0
+    first = None
+    with source.open("rb") as src, stereo.open("rb") as dst:
+        while compared < frames:
+            count = min(RATE, frames - compared)
+            raw, out = src.read(count * 12), dst.read(count * 4)
+            if len(raw) != count * 12 or len(out) != count * 4:
+                raise ValueError("capture shortened during comparison")
+            # Q15 coefficients and arithmetic shift from hle_audio.c. LFE is omitted.
+            x = np.frombuffer(raw, dtype="<i2").reshape(-1, 6).astype(np.int64)
+            expected = (23170 * x[:, :2] + 16384 * (x[:, 2:3] + x[:, 4:6])) >> 15
+            actual = np.frombuffer(out, dtype="<i2").reshape(-1, 2)
+            diff = np.flatnonzero((actual != expected.clip(-32768, 32767)).any(axis=1))
+            if len(diff) and first is None:
+                first = compared + int(diff[0])
+            mismatches += len(diff)
+            compared += count
+        if dst.read(1) or source.stat().st_size != input_bytes:
+            raise ValueError("capture changed during comparison")
+    return {
+        "compared_frames": compared,
+        "unplayed_input_frames": queued,
+        "mismatched_frames": mismatches,
+        "first_mismatch": first,
+    }
+
+
 def limit(value):
     n = float(value)
     if not math.isfinite(n) or n < 0:
@@ -65,15 +100,28 @@ def main(argv):
     ap.add_argument("--min-seconds", type=limit, default=0)
     ap.add_argument("--max-zero-ms", type=limit)
     ap.add_argument("--max-rail-samples", type=limit, help="total hits on either PCM rail")
+    ap.add_argument("--mix-input-51", type=Path, help="check stereo against the same run's 6-channel PCM16 input")
+    ap.add_argument("--max-queued-frames", type=int, default=0, help="allowed unplayed 5.1 tail in frames (default 0)")
     args = ap.parse_args(argv)
+    if args.mix_input_51 and args.channels != 2:
+        ap.error("--mix-input-51 requires stereo output")
+    if args.max_queued_frames < 0 or (args.max_queued_frames and not args.mix_input_51):
+        ap.error("--max-queued-frames requires --mix-input-51 and a nonnegative frame count")
     report: dict[str, object] = {"name": "audio-qc", "schema": "audio-qc/1"}
+    issues = []
     try:
         m = measure(args.pcm, args.channels)
+        if args.mix_input_51:
+            mix = compare_downmix(args.mix_input_51, args.pcm, m["frames"])
+            report["downmix"] = mix
+            if mix["mismatched_frames"]:
+                issues.append("stereo differs from the 5.1 downmix")
+            if mix["unplayed_input_frames"] > args.max_queued_frames:
+                issues.append("unplayed 5.1 tail exceeds limit")
     except (OSError, ValueError) as exc:
         report.update(verdict="ERROR", reason=str(exc))
         print("RESULT " + json.dumps(report))
         return 2
-    issues = []
     if not any(m["peak"]):
         issues.append("silent capture")
     elif args.channels == 2 and not all(m["peak"]):

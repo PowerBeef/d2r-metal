@@ -1142,8 +1142,24 @@ def build_ingame(romfs, outdir, spec=None, present=True, pre=None):   # present=
         import json as _json
         try: _json.loads(re.sub(r',(\s*[}\]])', r'\1', re.sub(r'(?m)^\s*//[^\n]*|(?<=[,{\[\s])//[^\n]*', '', re.sub(r'/\*[\s\S]*?\*/', '', new))))   # 原版布局里也有 /* */ 块注释（手柄版佣兵页），校验前一并去掉 | The original game's layouts also contain /* */ block comments (controller-layout mercenary page); strip them too before validating
         except ValueError as e: raise SystemExit('touch_layout：%s 插回后不是合法布局（%s）——游戏会整个面板不显示且不报错' % (rel, e))
-        o = os.path.join(outdir, 'ingame_' + rel.replace('/', '_')); open(o, 'w', encoding='utf-8').write(new); repl[path.lower()] = o
+        o = os.path.join(outdir, 'ingame_' + rel.replace('/', '_'))
+        with open(o, 'w', encoding='utf-8') as output:
+            output.write(new)
+        repl[path.lower()] = o
     return repl, total
+
+def build_pc_vendor(romfs, outdir):
+    """Add native repair actions to a private copy of the controller panel for Mac mouse input."""
+    vendor = 'controller/vendorpanellayouthd.json'
+    source, items = INGAME[vendor]
+    names = ('button_repair', 'button_repair_all')
+    repairs = [item for item in items if item[0] in names]
+    if sorted(item[0] for item in repairs) != list(names):
+        raise SystemExit('Expected exactly one Repair and one Repair All widget')
+    # build_ingame names files by panel. Keep the touch and controller outputs intact.
+    directory = os.path.join(outdir, 'pc_vendor')
+    os.makedirs(directory, exist_ok=True)
+    return build_ingame(romfs, directory, {vendor: (source, repairs)}, present=False)[0]
 
 if __name__ == '__main__':
     import sys, tempfile

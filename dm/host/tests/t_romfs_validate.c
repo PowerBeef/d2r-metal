@@ -1,9 +1,59 @@
+// Validate the selected archive set and model partial copies using disposable sparse files.
 #include "../romfs_validate.h"
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 static int check(int ok, const char *s) { if (!ok) fprintf(stderr, "失败：%s\n", s); return ok; }
+static int write_extents(const char *path, long long total, long long kept, long long gap) {
+    FILE *f = fopen(path, "wx");
+    if (!f) return 0;
+    int wrote = fprintf(f, "size %lld\n%lld %lld\n", total, kept, gap);
+    return fclose(f) == 0 && wrote > 0;
+}
+
+static int archive_fixture(const char *source, const char *fixture) {
+    char absolute[4096], file[4200], extent[4240], why[512], rep[2048], expected[256];
+    const long long kept = 1000000;
+    if (!realpath(source, absolute)) return 0;
+    DIR *d = opendir(absolute);
+    if (!d) return 0;
+    struct dirent *e;
+    int copied = 1;
+    while ((e = readdir(d))) {
+        const char *ext = strrchr(e->d_name, '.');
+        if (!ext || strcmp(ext, ".data")) continue;
+        char from[4500], to[4500];
+        snprintf(from, sizeof from, "%s/%s", absolute, e->d_name);
+        snprintf(to, sizeof to, "%s/%s", fixture, e->d_name);
+        if (symlink(from, to)) { copied = 0; break; }
+    }
+    closedir(d);
+    if (!copied || !check(dm_romfs_validate(fixture, why, sizeof why), "Archive-only directory")) return 0;
+
+    snprintf(file, sizeof file, "%s/04-00000002.data", fixture);
+    snprintf(extent, sizeof extent, "%s.holes", file);
+    struct stat st;
+    if (stat(file, &st) || st.st_size <= kept + 100 || unlink(file)) return 0;
+    const long long full = st.st_size;
+    int fd = open(file, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return 0;
+    int truncated = ftruncate(fd, kept);
+    if (close(fd) || truncated) return 0;
+    if (!check(!dm_romfs_validate(fixture, why, sizeof why) && strstr(why, "还没拷完"), "Reject a partial archive")) return 0;
+    snprintf(expected, sizeof expected, "没拷完：04-00000002.data（1 MB / %.0f MB）", full / 1048576.0);
+    int bad = dm_romfs_report(fixture, rep, sizeof rep);
+    if (!check(bad == 1 && strstr(rep, "已有 17 / 18") && strstr(rep, expected), "Report the missing extent")) return 0;
+    if (!write_extents(extent, full, kept, full - kept) ||
+        !check(dm_romfs_validate(fixture, why, sizeof why), "Accept a matching extent table")) return 0;
+    if (unlink(extent) || !write_extents(extent, full + 1, kept, full + 1 - kept) ||
+        !check(!dm_romfs_validate(fixture, why, sizeof why), "Reject a different archive size")) return 0;
+    if (unlink(extent) || !write_extents(extent, full, kept, 100)) return 0;
+    return check(!dm_romfs_validate(fixture, why, sizeof why) && strstr(why, "还没拷完"), "Reject incorrect sparse length");
+}
 int main(void) {
     const char *src = getenv("DM_ROMFS"); if (!src) src = getenv("HOME");
     if (!src) return 1;
@@ -23,19 +73,18 @@ int main(void) {
         if (!check(bad == 18 && !strstr(rep, "build") && !strstr(rep, "psv"), "完整清单：不提小文件")) { fprintf(stderr, "%s\n", rep); return 1; }
         snprintf(cmd, sizeof cmd, "rm -rf '%s'", r1); system(cmd);
     }
-    {   // 只有档案文件（没有配置、密钥、任何清单）就合格；再核字节数与剔零档案：用符号链接搭一份，把一个小档案截短 / 换成「剔零 + 区段表」 | Archive files alone (no config, key or any manifest) are enough to pass; then check byte counts and zero-stripped archives: build a copy with symlinks, then truncate one small archive / replace it with "zero-stripped + extent table"
-        char r2[] = "/tmp/dm-romfs-size.XXXXXX"; if (!mkdtemp(r2)) return 1;
-        snprintf(cmd, sizeof cmd, "for f in '%s'/data/*.data; do ln -s \"$f\" '%s/' || exit 1; done", src, r2); if (system(cmd)) return 1;
-        if (!check(dm_romfs_validate(r2, why, sizeof why), "只有档案文件的目录合格")) { fprintf(stderr, "%s\n", why); return 1; }
-        snprintf(cmd, sizeof cmd, "rm '%s/04-00000002.data' && head -c 1000000 '%s/data/04-00000002.data' > '%s/04-00000002.data'", r2, src, r2); if (system(cmd)) return 1;
-        if (!check(!dm_romfs_validate(r2, why, sizeof why) && strstr(why, "还没拷完"), "拷到一半的档案被拒")) { fprintf(stderr, "%s\n", why); return 1; }
-        int bad = dm_romfs_report(r2, rep, sizeof rep);
-        if (!check(bad == 1 && strstr(rep, "已有 17 / 18") && strstr(rep, "没拷完：04-00000002.data（1 MB / 9 MB）"), "完整清单：没拷完的单列，带现有 / 应有（1000000 字节 = 1 MB、8915855 字节 = 9 MB，按 1048576 折算取整）")) { fprintf(stderr, "%s\n", rep); return 1; }
-        snprintf(cmd, sizeof cmd, "printf 'size 8915855\\n1000000 7915855\\n' > '%s/04-00000002.data.holes'", r2); if (system(cmd)) return 1;
-        if (!check(dm_romfs_validate(r2, why, sizeof why), "剔零档案（前 1000000 字节 + 区段表）合格")) { fprintf(stderr, "%s\n", why); return 1; }
-        snprintf(cmd, sizeof cmd, "printf 'size 8915855\\n1000000 100\\n' > '%s/04-00000002.data.holes'", r2); if (system(cmd)) return 1;
-        if (!check(!dm_romfs_validate(r2, why, sizeof why) && strstr(why, "还没拷完"), "区段表与实际长度对不上被拒")) { fprintf(stderr, "%s\n", why); return 1; }
-        snprintf(cmd, sizeof cmd, "rm -rf '%s'", r2); system(cmd);
+    // The validator above has already checked the source against its version-specific inventory.
+    // No copy of the player's data is needed to test truncation or the extent table.
+    char folder[] = "/tmp/dm-romfs-size.XXXXXX";
+    if (!mkdtemp(folder)) return 1;
+    int ok = archive_fixture(sd, folder);
+    DIR *temp = opendir(folder);
+    if (!temp) return 1;
+    struct dirent *entry;
+    while ((entry = readdir(temp))) {
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        if (unlinkat(dirfd(temp), entry->d_name, 0)) ok = 0;
     }
-    return 0;
+    closedir(temp);
+    return rmdir(folder) || !ok;
 }

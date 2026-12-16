@@ -52,6 +52,7 @@ SOURCE_INPUTS = tuple(sorted((
     "dm/ios/tools/hud_v4_design.py", "dm/ios/tools/layout_patch.py",
     "dm/ios/tools/touchrectv1_patch.json", "dm/ios/tools/touch_layout.py",
     "dm/ios/tools/touch_strings.py", "dm/ios/tools/romfs_art.py",
+    "dm/ios/tools/pc_panels.py", "dm/ios/tools/pc_strings.py",
     "dm/ios/tools/dm_i18n.py",
     "dm/ios/tools/dxt5.py",
     "dm/ios/tools/drop_light.py", "dm/ios/tools/kbd_glyphs.py",

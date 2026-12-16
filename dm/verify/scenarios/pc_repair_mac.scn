@@ -1,0 +1,111 @@
+# Exercise Charsi's native repair buttons with real Mac pointer events on a disposable character.
+name pc_repair_mac
+requires cli
+save empty
+timeout 300
+env DM_ROMFS_OVERLAY=auto-mac DM_PC_MODE=1 DM_TOUCH_LIVE=1 DM_VKBD=1 DM_GAME_SEED=305419896 DM_TEST_GOLD=1300 DM_TEST_GIVE=cap:2:1,qui:2:1@65 DM_TEST_GIVE_INV=1 DM_TEST_DUR=1@110 DM_TEST_WORLD_GO=near2:1:c154@200
+
+# Start without an existing save so no imported character or equipment affects the test.
+expect_state panels~=CharacterCreatePanel focus=Barbarian timeout=80
+sleep 2
+press RIGHT
+sleep 0.5
+press RIGHT
+sleep 0.5
+press RIGHT
+expect_state focus=Warlock timeout=5
+# In the desktop layout, first view the class and then select it.
+sleep 0.6
+press A
+sleep 1.5
+press A
+expect_state panels~=CharacterOptionsPanel timeout=10
+sleep 1
+press A
+expect_state focus_panel=CharacterCreateNamePanel focus=InputText timeout=10
+sleep 1
+press A
+sleep 1.5
+fe "0 pads X,A,RIGHT,A,RIGHT,A"
+sleep 2.5
+fe "0 pad PLUS"
+# The first Plus accepts the virtual keyboard. Confirm the name on the Mac form too.
+sleep 1
+expect_state focus_panel=CharacterCreateNamePanel timeout=5
+press PLUS
+expect game_enter timeout=60
+expect loading_done timeout=120
+expect_state in_game=true area=1 tick>=340 gold=1300 timeout=90
+fe "0 hover 640,330"
+sleep 0.6
+fe "0 unit 1,154"
+expect_state panels~=ScrollSpeechPanel timeout=15
+sleep 1
+fe "0 key 53"
+expect_state focus_panel=NpcDialogPanel timeout=8
+ui_click ListItem1@NpcDialogPanel
+expect_state panels~=VendorPanelLayout timeout=10
+sleep 1
+ui_dump VendorPanelLayout
+remember gold as=start
+
+# Highlight both buttons. Select the cap and accept the game's per-item quote.
+kbm move=1 x=0.414 y=0.65
+expect_state focus=button_repair_all timeout=5
+sleep 1
+shot quote.png
+kbm move=1 x=0.232 y=0.65
+expect_state focus=button_repair timeout=5
+kbm btn=left x=0.232 y=0.65
+sleep 0.2
+kbm btn=left x=0.232 y=0.65 up=1
+sleep 0.6
+kbm move=1 x=0.671 y=0.146
+expect_state focus=slot_head timeout=5
+sleep 1
+shot single.png
+kbm btn=left x=0.671 y=0.146
+sleep 0.2
+kbm btn=left x=0.671 y=0.146 up=1
+expect_state focus_panel=NpcDialogPanel focus=ListItem0 gold=$start holding=0 timeout=5
+sleep 0.5
+kbm move=1 x=0.671 y=0.176
+sleep 0.3
+kbm btn=left x=0.671 y=0.176
+sleep 0.2
+kbm btn=left x=0.671 y=0.176 up=1
+# The fixed fixture quotes seven gold for the cap and sixteen for the other two items.
+expect_state gold=$start-7 holding=0 timeout=5
+remember gold as=single
+
+# Repair the rest and verify that a repeat click costs nothing.
+kbm move=1 x=0.414 y=0.65
+expect_state focus=button_repair_all timeout=5
+sleep 1
+shot remaining.png
+kbm btn=left x=0.414 y=0.65
+sleep 0.2
+kbm btn=left x=0.414 y=0.65 up=1
+expect_state gold=$single-16 holding=0 timeout=5
+remember gold as=paid
+sleep 1
+kbm btn=left x=0.414 y=0.65
+sleep 0.2
+kbm btn=left x=0.414 y=0.65 up=1
+sleep 1
+expect_state panels~=VendorPanelLayout gold=$paid holding=0 ev_dropped=0
+shot repeat.png
+save_now timeout=8
+quit
+check save_pairs
+check saves_valid
+check no_event save_stuck
+check event test_durability current=1 maximum=12 fixture=true
+check event test_durability current=1 maximum=20 fixture=true
+check event test_durability current=1 maximum=16 fixture=true
+check event test_durability before=1 current=12 maximum=12 fixture=false
+check event test_durability before=1 current=20 maximum=20 fixture=false
+check event test_durability before=1 current=16 maximum=16 fixture=false
+check no_red
+check no_red_log
+check exit 0

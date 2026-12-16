@@ -1,0 +1,16 @@
+# Confirm that a fresh Mac character screen contains a visible scene even when UI events look normal.
+name character_picture_mac
+requires cli
+save empty
+front fullscreen
+env DM_TEST_FULLSCREEN_AT=1.5 DM_AUDIO=0
+timeout 120
+
+expect_state panels~=CharacterCreatePanel timeout=80
+sleep 3
+shot creation.png
+quit
+check visible_frame creation.png
+check no_red
+check no_red_log
+check exit 0

@@ -1,9 +1,54 @@
 #!/bin/bash
-# Development checks from a clean checkout. The analysis self-test uses its own venv. Only game-audio and capture use the game.
+# Keep checkout tests independent. Route live Mac work to the explicitly selected private workspace.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 venv="$PWD/artifacts/ci-venv"
 mode=${1:-help}
+
+route_mac() {
+  local pin rc root product driver interpreter
+  # Preserve trailing empty values so duplicate settings cannot collapse into one.
+  if pin=$(git config --local --get-all d2r.macProfile && printf .); then
+    pin=${pin%$'\n.'}
+    if [[ ! $pin =~ ^1\.0\.35\.0@([0-9]+\.[0-9]+\.[0-9]+-r[0-9]+)$ ]]; then
+      echo "【红】 Invalid or duplicate active Mac profile" >&2
+      exit 2
+    fi
+    product=${BASH_REMATCH[1]}
+    root="$HOME/dm-work/versions/${pin%@*}"
+    driver="$root/re/port-tools/mac_dev.py"
+    interpreter="$root/build/cache/dm/venv/bin/python"
+    if [ -n "${DM_ROOT:-}" ] && [ "$DM_ROOT" != "$root" ]; then
+      echo "【红】 DM_ROOT conflicts with active Mac profile $pin" >&2
+      exit 2
+    fi
+    if [ ! -x "$interpreter" ] || [ ! -f "$driver" ] || [ ! -f "$root/build/port/dm/PRODUCT" ]; then
+      echo "⚪ Active Mac profile $pin is incomplete" >&2
+      exit 3
+    fi
+    if [ "$(cd -P "$root" && pwd)" != "$root" ] || [ -L "$driver" ] ||
+       [ "$(cd -P "$root/re/port-tools" && pwd)" != "$root/re/port-tools" ] ||
+       [ "$(cd -P "$root/build/port/dm" && pwd)" != "$root/build/port/dm" ] ||
+       [ -L "$root/build/port/dm/PRODUCT" ] ||
+       [ "$(cat "$root/build/port/dm/PRODUCT")" != "$product" ]; then
+      echo "【红】 Active Mac workspace or revision mismatch" >&2
+      exit 1
+    fi
+    echo "Active Mac profile $pin"
+    export DM_ROOT="$root"
+    exec "$interpreter" -I -B "$driver" "$@"
+  else
+    rc=$?
+    if [ "$rc" != 1 ]; then echo "【红】 Cannot read local Mac profile" >&2; exit 2; fi
+    if [[ $mode == mac-* ]]; then echo "⚪ No local Mac profile selected" >&2; exit 3; fi
+  fi
+}
+
+# Source-only checks and the public installer never inherit an active game build.
+case "$mode" in
+  mac-*) route_mac "$@" ;;
+  game-audio|capture|analysis) if [ -e .git ]; then route_mac "$@"; fi ;;
+esac
 
 case "$mode" in
   bootstrap)
@@ -25,6 +70,7 @@ case "$mode" in
     dotnet --list-sdks | grep '^10\.' || echo "Check translator SDK (net10.0)"
     dotnet --list-runtimes | grep '^Microsoft.NETCore.App 10\.' || echo "Missing .NET 10 runtime for default translator roll-forward"
     [ -x "$venv/bin/python" ] || echo "Run dm/verify/dev.sh bootstrap for independent tests"
+    if [ -e .git ]; then route_mac "$@"; fi
     exec ./setup.sh check ;;
   analysis)
     exec timeout 180 dm/tools/re/re.sh smoke ;;
@@ -46,8 +92,8 @@ case "$mode" in
       --env 'DM_AUDIO=1 DM_AUDIO_DUMP={run}/input.pcm DM_AUDIO_OUT_DUMP={run}/output.pcm'
     "$py" dm/tools/audio_qc.py "$out/output.pcm" --min-seconds 1 | tee "$out/qc.txt"
     exit ;;
-  ci|quick|tools|native|audio|bench) ;;
-  *) echo "Usage: $0 bootstrap|doctor|quick|ci|tools|native|audio|bench|analysis|game-audio|capture"; exit 2 ;;
+  ci|quick|tools|mac|native|audio|bench) ;;
+  *) echo "Usage: $0 bootstrap|doctor|quick|ci|tools|mac|native|audio|bench|analysis|game-audio|capture|mac-{status,build,verify,check,enter,menus,repair,qa,bench,play}"; exit 2 ;;
 esac
 
 if [ -x "$venv/bin/python" ]; then export PATH="$venv/bin:$PATH"; fi
@@ -93,22 +139,22 @@ if [ "$mode" = ci ] || [ "$mode" = quick ]; then
   fi
   git diff --check
   if [ "$mode" = quick ]; then exit; fi
-  scripts=(dm/verify/dev.sh dm/tools/re/re.sh dm/tools/{release_mac,launcher_app,extract_game,product}.sh)
+  scripts=(dm/verify/{dev,fork_gate,premerge}.sh dm/tools/re/re.sh dm/tools/{release_mac,launcher_app,extract_game,product}.sh)
   for f in "${scripts[@]}"; do bash -n "$f"; done
   shellcheck -S warning "${scripts[@]}"
 fi
 case "$mode" in
   tools|ci)
     failed=0
-    for t in dm/tools/test_*.py dm/tools/re/test_*.py dm/verify/test_*.py dm/verify/touchcases/test_*.py; do
+    for t in dm/tools/test_*.py dm/tools/re/test_*.py dm/verify/test_*.py dm/verify/touchcases/test_*.py dm/ios/tests/test_overlay_contract.py; do
       run_check "${t//\//-}" timeout 300 python3 "$t" || failed=1
     done
     exit "$failed" ;;
   bench)
     for t in dm/tools/test_{bench,bench_why,boothist,picture}.py; do run_check "$(basename "$t")" python3 "$t"; done
     python3 dm/tools/scenario.py check dm/verify/bench/*.scn ;;
-  native)
-    run_check ios timeout 180 make -C dm/ios/tests -j4 synthetic
+  mac|native)
+    if [ "$mode" = native ]; then run_check ios timeout 180 make -C dm/ios/tests -j4 synthetic; fi
     run_check launcher timeout 300 swift test --package-path dm/launcher --filter CoreTests
     grep 'skipped\.' "$logs/launcher.log" || true
     run_check formats-build make -C dm/gfx/tex/tests t_fmt_mtl
@@ -118,7 +164,7 @@ case "$mode" in
     run_check gfx-build timeout 300 make -C dm/gfx/tests -j4 "${gfx[@]}"
     for test in "${gfx[@]}"; do run_check "$test" timeout 90 "dm/gfx/tests/$test"; done
     for t in dm/gfx/tests/test_*.py; do run_check "$(basename "$t")" timeout 90 python3 "$t"; done
-    for test in t_loader_weak t_events t_padmap t_map_guard t_aim_cone t_ctl; do
+    for test in t_loader_weak t_events t_padmap t_map_guard t_aim_cone t_ctl t_oe t_video; do
       run_check "$test-build" make -C dm/host/tests "build/$test"
       run_check "$test" timeout 60 "dm/host/tests/build/$test"
     done

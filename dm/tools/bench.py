@@ -149,13 +149,33 @@ def sh(*cmd):
     except (OSError, subprocess.SubprocessError): return ''
 
 
-def thermal():
-    """Mac：pmset -g therm 的告警级别与 CPU 限速；nominal = 没有告警且不限速。 | Mac: the warning level and CPU speed limit from pmset -g therm; nominal = no warning and no throttling."""
-    t = sh('pmset', '-g', 'therm')
+def thermal_reading(t):
+    """Distinguish Apple's explicit no-warning messages from missing or failed telemetry."""
     lim = re.search(r'CPU_Speed_Limit\s*=\s*(\d+)', t)
-    warn = 'No thermal warning level has been recorded' not in t and re.search(r'thermal warning level', t, re.I) is not None
-    limit = int(lim.group(1)) if lim else 100
-    return dict(nominal=not warn and limit >= 100, cpu_speed_limit=limit, warning=warn)
+    limit = int(lim.group(1)) if lim else None
+    thermal_note = 'No thermal warning level has been recorded'
+    performance_note = 'No performance warning level has been recorded'
+    warnings = t.replace(thermal_note, '').replace(performance_note, '')
+    warn = bool(re.search(r'(?:thermal|performance) warning level', warnings, re.I))
+    available = (not re.search(r'\berror\b|\bfailed\b', t, re.I)
+                 and (limit is None or 0 <= limit <= 100)
+                 and (thermal_note in t or bool(re.search(r'thermal warning level', t, re.I)))
+                 and (limit is not None or 'No CPU power status has been recorded' in t))
+    return dict(available=available, nominal=available and not warn and (limit is None or limit >= 100),
+                cpu_speed_limit=limit, warning=warn if available else None)
+
+
+def thermal():
+    try:
+        status = subprocess.run(['pmset', '-g', 'therm'], capture_output=True, text=True, timeout=20, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return thermal_reading('')
+    return thermal_reading(status.stdout)
+
+
+def thermal_issue(reading, when):
+    state = 'not nominal' if reading.get('available') else 'unavailable'
+    return dict(what=f'thermal telemetry {state} {when} run')
 
 
 def environment() -> dict[str, Any]:
@@ -166,7 +186,7 @@ def environment() -> dict[str, Any]:
 
 def wait_cool(limit_s):
     t0 = time.time(); th = thermal()
-    while not th['nominal'] and time.time() - t0 < limit_s:
+    while th['available'] and not th['nominal'] and time.time() - t0 < limit_s:
         print(f"  温控未回落，等 10 秒 | thermal not nominal ({th}), waiting 10 s", flush=True); time.sleep(10); th = thermal()
     return th, round(time.time() - t0, 1)
 
@@ -222,7 +242,7 @@ def metric(seg, path):
     """「序列.统计」取值（present.p95_ms、work_ms.p95 …），没有返回 None。 | Value of "series.stat" (present.p95_ms, work_ms.p95 ...), None when absent."""
     a, b = path.split('.', 1)
     v = seg.get(a, {}).get(b) if isinstance(seg.get(a), dict) else None
-    return v if isinstance(v, (int, float)) and math.isfinite(v) else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def window_info(run_dir):
@@ -234,7 +254,7 @@ def window_info(run_dir):
                 had_front=any(e.get('ev') == 'app' and e.get('state') == 'active' and not e.get('emu') for e in evs))
 
 
-def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None):
+def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None) -> dict[str, Any]:
     redo = REDO if redo is None else redo
     env = {k: v.replace('{dir}', out_dir) for k, v in env.items()}   # {dir} in a value = this run's own folder (DM_NVN_PASSGPU={dir}/passgpu.tsv); a redo reuses the folder name
     th0, waited = wait_cool(cool)
@@ -250,6 +270,10 @@ def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None):
                 th0, waited = wait_cool(cool)
                 os.rename(out_dir, f'{out_dir}.disturbed{attempt}')
             os.makedirs(out_dir, exist_ok=True)
+            if not th0['nominal']:
+                issue = thermal_issue(th0, 'before')
+                return dict(ok=False, reason=issue['what'], disturbed=[issue], attempts=attempt, window={},
+                            thermal_before=th0, cooled_s=waited, thermal_after=None, segments={}, metalperftrace=None, dir=out_dir)
             runner = scenario.Runner(route, backend, out_dir, False)
             if mpt:   # 系统的 Metal 读数（metalperftrace listen）陪跑整遍 | the system's Metal readings (metalperftrace listen) for the whole run
                 import gpucap   # noqa: PLC0415
@@ -260,7 +284,10 @@ def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None):
             res, code = runner.go()
             if 'l' in lst: lst['mpt'] = lst.pop('l').stop(os.path.join(out_dir, 'metalperftrace.json'))
             dist = res.get('disturbed') or []
-            if not dist or attempt >= redo: break
+            th1 = thermal()
+            if code == 0 and not th1['nominal']:
+                dist = [*dist, thermal_issue(th1, 'after')]
+            if not dist or attempt >= redo or not th1.get('available', True): break
             attempt += 1
             print(f"  disturbed ({'; '.join(x['what'] for x in dist)[:120]}), redo {attempt}/{redo}", flush=True)
         if code == 0 and not dist and os.path.exists(os.path.join(out_dir, 'events.ndjson')):   # boot stages go into the history ledger (boothist.py): accepted reps only
@@ -271,7 +298,7 @@ def run_once(route, backend, out_dir, env, host, cool, mpt=False, redo=None):
             if v is None: os.environ.pop(k, None)
             else: os.environ[k] = v
     return dict(ok=code == 0 and not dist, reason=res.get('reason'), disturbed=dist, attempts=attempt + 1, window=window_info(out_dir), thermal_before=th0, cooled_s=waited,
-                thermal_after=thermal(), segments=segments(out_dir), metalperftrace=lst.get('mpt'), dir=out_dir)
+                thermal_after=th1, segments=segments(out_dir), metalperftrace=lst.get('mpt'), dir=out_dir)
 
 
 def rep_verdict(reps):
@@ -352,6 +379,48 @@ def show(res):
               f"  CPU p50 {s.get('cpu_ms.p50', nan):5.2f} p95 {s.get('cpu_ms.p95', nan):5.2f}  NVN p50 {s.get('nvn_ms.p50', nan):5.2f} p95 {s.get('nvn_ms.p95', nan):5.2f}  GPU p50 {s.get('gpu_ms.p50', nan):5.2f} p95 {s.get('gpu_ms.p95', nan):5.2f} ms")
 
 
+def run_spread(reps, order):
+    """Describe dispersion and AB versus BA ordering. Never drop outliers or change the statistical decision."""
+    if (not order or len(order) % 2 or order != ('ABBA' * math.ceil(len(order) / 4))[:len(order)]
+            or any(len(reps.get(side, [])) != order.count(side) for side in 'AB')):
+        return {}
+    runs = {k: iter(reps[k]) for k in 'AB'}
+    slots = [next(runs[k]) for k in order]
+    segments_seen = sorted({name for r in slots for name in r['segments']})
+    result: dict[str, Any] = {}
+    for seg in segments_seen:
+        rows = [r['segments'].get(seg, {}) for r in slots]
+        if any(not r['ok'] or r.get('disturbed') or r.get('window', {}).get('had_front') is not True
+               or (metric(s, 'present.frames') or 0) <= 0 for r, s in zip(slots, rows, strict=True)):
+            continue
+        measures = {}
+        for name in ('cpu_ms.p50', 'proc_cpu_ms.p50', 'proc_mj.p50', 'gpu_ms.p50', 'draws.p50', 'present.frames'):
+            values = [v for row in rows if (v := metric(row, name)) is not None and v >= 0]
+            if len(values) != len(slots):
+                continue
+            stats: dict[str, Any] = {}
+            for side in 'AB':
+                subset = [(v, i) for i, v in enumerate(values, 1) if order[i - 1] == side]
+                lo, low_slot = min(subset)
+                hi, high_slot = max(subset)
+                stats[side] = dict(low=lo, high=hi, low_slot=low_slot, high_slot=high_slot)
+            if len(order) % 4 == 0:
+                # Both sets use B minus A, even when B was presented first.
+                stats['mean_ab'] = round(statistics.fmean(values[i + 1] - values[i] for i in range(0, len(order), 4)), 5)
+                stats['mean_ba'] = round(statistics.fmean(values[i + 2] - values[i + 3] for i in range(0, len(order), 4)), 5)
+            measures[name] = stats
+        result[seg] = measures
+    return result
+
+
+def print_spread(spread):
+    for seg, measures in spread.items():
+        for name, values in measures.items():
+            bounds = ' '.join(f"{side} {values[side]['low']:g}..{values[side]['high']:g}" for side in 'AB')
+            order = f"  mean B−A by order AB {values['mean_ab']:+g} BA {values['mean_ba']:+g}" if 'mean_ab' in values else ''
+            print(f"  range {seg} {name}  {bounds}{order}")
+
+
 def cmd_ab(a):
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S'); name = os.path.splitext(os.path.basename(a.route))[0]
     base = os.path.join(DM_ROOT, 'run', 'bench', f'{name}_ab_{stamp}')
@@ -370,6 +439,8 @@ def cmd_ab(a):
     res = dict(schema='bench-ab/1', route=name, backend=a.backend, picture=a.picture, started=stamp, order=order, a=dict(env=var['A'][0], host=a.a_host), b=dict(env=var['B'][0], host=a.b_host),
                environment=envinfo, rows=rows, reps=reps, verdict=verdict, metric=a.metric, not_judged=gaps)
     out = a.out or os.path.join(base, 'ab.json')
+    res['run_spread'] = run_spread(reps, order)
+    print_spread(res['run_spread'])
     with open(out, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
     keep(base, a)
     if verdict == 'OK':
@@ -424,7 +495,10 @@ def cmd_profile(a):
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S'); name = os.path.splitext(os.path.basename(a.route))[0]
     out = os.path.join(DM_ROOT, 'run', 'bench', f'{name}_profile_{stamp}')
     r = run_once(a.route, a.backend, out, picture_env(a.picture, a.backend, {'DM_SAMPLER': f'{a.ms}:{{dir}}/prof.tsv', **parse_env(a.env or [])}), a.host, a.cool)
-    res, smp, names = bench_why.analyse(out); res.update(route=name, picture=a.picture, ms=a.ms, ok=r['ok'], segments_timing=r['segments'])
+    res: dict[str, Any]
+    res, smp, names = bench_why.analyse(out)
+    res.update(route=name, picture=a.picture, ms=a.ms, ok=r['ok'], segments_timing=r['segments'],
+               thermal_before=r['thermal_before'], thermal_after=r['thermal_after'], disturbed=r['disturbed'])
     verdict = rep_verdict([r])
     missing = [s for s in a.segments if not res['segments'].get(s, {}).get('hot')]
     if verdict == 'OK' and missing:
@@ -445,7 +519,7 @@ def cmd_profile(a):
 HEADROOM_LATE = 0.01   # a step with more than this share of frames a refresh late or not shown has run out of room
 
 
-def headroom_fit(rows, period):
+def headroom_fit(rows, period) -> dict[str, Any]:
     """rows: dict(n, gpu_ms, late) by rising load n (DM_TEST_LOAD=gpu:<n>). The GPU lowers its clock to fill the frame, so gpu_ms says nothing until the clock is at full, where it rises in step with the
     load, late frames or not. A line through the two heaviest steps gives the cost of a step, and where it meets no load is the frame's own work at full clock; what's left of the period is free.
     last_clean_n: the heaviest load before the first step that ran out of room."""
@@ -465,21 +539,30 @@ def cmd_headroom(a):
     stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S'); name = os.path.splitext(os.path.basename(a.route))[0]; steps = [int(x) for x in a.steps.split(',')]
     root = os.path.join(DM_ROOT, 'run', 'bench', f'{name}_headroom_{stamp}'); rows = collections.defaultdict(list); periods = {}
     extra = parse_env(a.env or [])
+    readings = []
     for n in steps:
         load = f"gpu:{n}" if n else None; env = dict(extra, **({'DM_TEST_LOAD': load} if load else {}))
         r = run_once(a.route, a.backend, os.path.join(root, f'n{n}'), picture_env(a.picture, a.backend, env), a.host, a.cool)
+        readings.append(dict(n=n, before=r['thermal_before'], after=r['thermal_after'], disturbed=r['disturbed']))
         if not r['ok']: print(f'  load {n}: the run failed, so the sweep stops here'); break
         for seg, sg in (r.get('segments') or {}).items():
-            fr, gpu, slow, dropped, p50 = metric(sg, 'present.frames'), metric(sg, 'gpu_ms.p50'), metric(sg, 'present.slow_share'), metric(sg, 'present.dropped') or 0, metric(sg, 'present.p50_ms')
-            if not fr or gpu is None: continue
+            fr, gpu, slow, dropped, p50 = metric(sg, 'present.frames'), metric(sg, 'gpu_ms.p50'), metric(sg, 'present.slow_share'), metric(sg, 'present.dropped'), metric(sg, 'present.p50_ms')
+            if (fr is None or fr <= 0 or gpu is None or gpu < 0 or p50 is None or p50 <= 0
+                    or slow is None or not 0 <= slow <= 1 or dropped is None or dropped < 0):
+                continue
             periods[seg] = min(periods.get(seg, 1e9), p50)
             # a frame rate that has fallen to the next even rate reads as steady, but it's the target that was missed
-            late = 1.0 if p50 > periods[seg] * 1.25 else (slow or 0) + dropped / fr
+            late = 1.0 if p50 > periods[seg] * 1.25 else slow + dropped / fr
             rows[seg].append(dict(n=n, gpu_ms=round(gpu, 2), late=round(late, 4), fps=metric(sg, 'present.fps')))
             print(f"  load {n:>6} {seg:<8} GPU {gpu:6.2f} ms  a refresh late or not shown {100 * late:5.2f}%")
-    res = dict(route=name, picture=a.picture, steps=steps, env=extra, segments={})
+    res: dict[str, Any] = dict(route=name, picture=a.picture, steps=steps, env=extra, segments={}, thermal=readings)
     for seg, rr in rows.items():
-        fit = headroom_fit(rr, periods[seg]); res['segments'][seg] = dict(rows=rr, period_ms=periods[seg], **fit)
+        complete = [row['n'] for row in rr] == steps
+        fit = headroom_fit(rr if complete else [], periods[seg])
+        res['segments'][seg] = dict(rows=rr, period_ms=periods[seg], complete=complete, **fit)
+        if not complete:
+            print(f"{seg}: incomplete sweep ({len(rr)} of {len(steps)} loads measured)")
+            continue
         print(f"{seg}: period {periods[seg]:.2f} ms; " + (f"own work {fit['own_work_ms']:.1f} ms at full clock, about {fit['free_ms']:.1f} ms free, {fit['ms_per_n'] * 1000:.2f} ms per 1000 of load; heaviest clean load {fit['last_clean_n']}" if fit['free_ms'] is not None else f"no fit (heaviest clean load {fit['last_clean_n']}): raise the steps"))
     missing = [s for s in a.segments if res['segments'].get(s, {}).get('free_ms') is None]
     res['verdict'] = 'RED' if not r['ok'] and not r.get('disturbed') else 'UNAVAILABLE' if missing or not r['ok'] else 'OK'
@@ -605,8 +688,10 @@ def cmd_regress(a):
     verdict = 'RED' if slower or rv == 'RED' else 'UNAVAILABLE' if unjudged else 'OK'
     if rv == 'OK' and not unjudged:
         for m, rr in by.items(): ledger_write(stamp, envinfo, f'{name}@{a.picture}', m, f'baseline {bname}', 'current', rr)
+    spread = run_spread(reps, order)
+    print_spread(spread)
     with open(os.path.join(out, 'regress.json'), 'w', encoding='utf-8') as f:
-        json.dump(dict(route=name, picture=a.picture, hosts=hosts, sides=sides, order=order, verdict=verdict, not_judged=unjudged, rows=rows, environment=envinfo, reps=reps), f, ensure_ascii=False, indent=1)
+        json.dump(dict(route=name, picture=a.picture, hosts=hosts, sides=sides, order=order, verdict=verdict, not_judged=unjudged, rows=rows, environment=envinfo, reps=reps, run_spread=spread), f, ensure_ascii=False, indent=1)
     gap = '; '.join(f"{m} ({', '.join(s)})" for m, s in unjudged.items() if m != 'disturbed')
     dgap = f"{len(dist)} runs disturbed ({'; '.join(dist)[:160]})" if dist else ''
     if verdict == 'UNAVAILABLE': print(f'⚪ BENCH-REGRESS {name}: not judged, ' + '; '.join(x for x in (dgap, f'incomplete measurements: {gap}' if gap else '') if x))
@@ -656,6 +741,11 @@ def main(argv):
     for x in (r, b, pr, rg): x.add_argument('--redo', type=int, default=REDO, help=f'how many times a disturbed rep is redone in its slot before the benchmark is not judged (default {REDO})')
     a = ap.parse_args(argv)
     if a.cmd in ('run', 'ab', 'regress', 'headroom', 'profile'):
+        if a.cmd == 'headroom':
+            try: loads = [int(x) for x in a.steps.split(',')]
+            except ValueError: ap.error('--steps needs comma-separated integers')
+            if loads[0] < 0 or loads != sorted(set(loads)):
+                ap.error('--steps needs strictly increasing nonnegative loads')
         if getattr(a, 'redo', 0) < 0: ap.error('--redo must be nonnegative')
         if getattr(a, 'reps', 1) < 1: ap.error('--reps must be positive')
         try: a.segments = route_segments(a.route)
@@ -671,7 +761,14 @@ def main(argv):
     if a.cmd == 'regress': return cmd_regress(a)
     with open(a.file, encoding='utf-8') as f: res = json.load(f)
     if res.get('verdict') and res['verdict'] != 'OK': print(f"Stored verdict {res['verdict']}. Partial data follows.")
-    if res.get('schema') == 'bench-ab/1':   # 一次 A / B 的各遍都存着全部指标：换指标重比不必重跑 | an A / B keeps every metric of every run: comparing on another metric needs no rerun
+    if 'sides' in res and 'reps' in res and 'order' in res:
+        print_spread(run_spread(res['reps'], res['order']))
+        # Retain the original comparison family and its correction.
+        for row in res['rows']:
+            print(f"  {row['segment']} {row['metric']}  {row['verdict']}  Holm {row.get('holm')}")
+        return 0
+    if res.get('schema') == 'bench-ab/1':
+        print_spread(run_spread(res['reps'], res.get('order', '')))
         ms = [m for x in (a.metric or ['nvn_ms.p50,cpu_ms.p50,gpu_ms.p50,proc_cpu_ms.p50']) for m in x.split(',') if m]
         bad = [m for m in ms if m not in METRICS]
         if bad: print(f'🔴 不认识的指标 | unknown metrics: {bad}'); return 2
