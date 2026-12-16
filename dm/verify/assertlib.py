@@ -301,6 +301,14 @@ _MTL_HEAD = re.compile(r"^\d{4}-\d\d-\d\d [\d:.]+ \S+\[\d+:\d+\] (.+ Validation\
 _MTL_ONELINE = re.compile(r"failed assertion|Invalid (?:device|constant|texture|threadgroup|resource)|executing (?:kernel|vertex|fragment|tile|mesh|object) function|GPU Validation error|Shader Validation", re.I)
 
 
+# MetalFX may emit one-line NSLog messages without a Metal validation heading.
+_METALFX_LINE = re.compile(
+    r'^(?:\d{4}-\d\d-\d\d [\d:.]+ \S+\[\d+:\d+\] )?'
+    r'((?:Near|Far) plane needs a valid value!|'
+    r'Actual content scale: [^ ]+ is (?:smaller|larger) than allowed (?:min|max) scale: [^ ]+)$'
+)
+
+
 def metal_validation(log_path):
     """日志里的 Metal 校验层消息：[(标题, 消息, 次数)]，次数多的在前（地址抹成 0x…）。只数「… Validation Enabled」以外的行。 | Metal validation layer messages in the log: [(title, message, count)], most frequent first (addresses blanked to 0x...). Lines other than "... Validation Enabled" only."""
     counts, head = {}, None
@@ -313,6 +321,11 @@ def metal_validation(log_path):
             if head is not None:
                 if line.strip(): key = (head, re.sub(r"0x[0-9a-f]+", "0x…", line.strip())[:240]); counts[key] = counts.get(key, 0) + 1
                 head = None; continue
+            fx = _METALFX_LINE.match(line)
+            if fx:
+                key = ('MetalFX', fx.group(1))
+                counts[key] = counts.get(key, 0) + 1
+                continue
             if _MTL_ONELINE.search(line) and "Validation Enabled" not in line:
                 key = ("", re.sub(r"0x[0-9a-f]+", "0x…", line.strip())[:240]); counts[key] = counts.get(key, 0) + 1
     return sorted(((t, msg, n) for (t, msg), n in counts.items()), key=lambda x: -x[2])

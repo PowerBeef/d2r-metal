@@ -237,7 +237,28 @@ static int rtx_slot_moving(uint64_t key, uint64_t h, uint64_t frame) {
     return 1;   // the table is full around here: treat it as moving, which never adds a structure
 }
 // Replay thread, at a draw that reads the shadow map, before its pass opens: this frame's mask, once. Leaves the state so that the draw goes on as usual
-static void rtx_mask_off(void) { ((uint32_t *)((uint8_t *)support_buf().contents + 2048))[0] = 0; }
+// The CPU may already be preparing the next frame when a previous forward pass reads
+// the shared header. Publish and invalidate it on the same queue as its consumers.
+enum { RT_HEADER_OFFSET = 2048, RT_HEADER_WORDS = 26 };
+static int rtx_header_live, rtx_reset_pending;
+static void rtx_clear_header(CENC ce) {
+    [ce fillBuffer:support_buf() range:NSMakeRange(RT_HEADER_OFFSET, sizeof(uint32_t)) value:0];
+    rtx_header_live = rtx_reset_pending = 0;
+}
+static void rtx_mask_off(void) {
+    if (!rtx_header_live) return;
+    // Toggling RT is latched just before the submission has a command buffer.
+    if (!g_cb) { rtx_reset_pending = 1; return; }
+    rp_end();
+    CENC ce = enc_c_begin(NULL);
+    if (!ce) { rtx_reset_pending = 1; MLOG("【红】ray tracing: no encoder to clear the header"); return; }
+    rtx_clear_header(ce);
+    m4_end(ce);
+    args_dirty_all(); g_pso_dirty = g_dss_dirty = 1;
+}
+static void rtx_header_begin(void) {
+    if (rtx_reset_pending) rtx_mask_off();
+}
 // The five planes the rays leave in the support buffer, from the header the last traced frame wrote (rtx_frame): what dm/gfx/tests/nvn_replay --planes compares byte
 // for byte. Returns 0 when no rays ran or the header names planes past n bytes
 typedef struct { const char *name; size_t off, len; } rtx_plane;
@@ -267,20 +288,26 @@ static void rtx_frame(void) {
     float q[12]; for (int r = 0; r < 3; r++) for (int i = 0; i < 3; i++) if (!ubo_float(1, (uint16_t)(10 << 8 | (14 + r) << 2 | i), &q[r * 3 + i])) { static int once; if (!once++) MLOG("ray tracing: can't read the shadow view, shader %s", g_rtx_who); rtx_mask_off(); return; }
     double r0[3] = {q[0], q[3], q[6]}, r1[3] = {q[1], q[4], q[7]}, ax[3] = {r0[1] * r1[2] - r0[2] * r1[1], r0[2] * r1[0] - r0[0] * r1[2], r0[0] * r1[1] - r0[1] * r1[0]};
     const float *vm = g_mv.view_m[c]; double wd[3]; for (int i = 0; i < 3; i++) wd[i] = vm[i * 4] * ax[0] + vm[i * 4 + 1] * ax[1] + vm[i * 4 + 2] * ax[2];
-    double len = sqrt(wd[0] * wd[0] + wd[1] * wd[1] + wd[2] * wd[2]); if (len < 1e-12) return; if (wd[1] < 0) len = -len;
+    double len = sqrt(wd[0] * wd[0] + wd[1] * wd[1] + wd[2] * wd[2]); if (!isfinite(len) || len < 1e-12) { rtx_mask_off(); return; } if (wd[1] < 0) len = -len;
     for (int i = 0; i < 3; i++) g_rtx.dir[i] = (float)(wd[i] / len);
     if (!g_rtx.dir_logged++) MLOG("ray tracing: toward the key light %.3f %.3f %.3f", g_rtx.dir[0], g_rtx.dir[1], g_rtx.dir[2]);
     { float q1[9]; int ok1 = 1; for (int r = 0; r < 3; r++) for (int i = 0; i < 3; i++) if (!ubo_float(1, (uint16_t)(10 << 8 | (18 + r) << 2 | i), &q1[r * 3 + i])) ok1 = 0;   // the character shadow's view, the same way
       if (ok1) { double a0[3] = {q1[0], q1[3], q1[6]}, a1[3] = {q1[1], q1[4], q1[7]}, ac[3] = {a0[1] * a1[2] - a0[2] * a1[1], a0[2] * a1[0] - a0[0] * a1[2], a0[0] * a1[1] - a0[1] * a1[0]}, w1[3]; for (int i = 0; i < 3; i++) w1[i] = vm[i * 4] * ac[0] + vm[i * 4 + 1] * ac[1] + vm[i * 4 + 2] * ac[2];
           double l1 = sqrt(w1[0] * w1[0] + w1[1] * w1[1] + w1[2] * w1[2]); if (l1 > 1e-12) { if (w1[1] < 0) l1 = -l1; for (int i = 0; i < 3; i++) g_rtx.char_dir[i] = (float)(w1[i] / l1); } } }
-    double vd[16], inv[16]; for (int i = 0; i < 16; i++) vd[i] = g_mv.vp[c][i]; if (!mat4_inv(vd, inv)) return;
+    double vd[16], inv[16]; for (int i = 0; i < 16; i++) vd[i] = g_mv.vp[c][i]; if (!mat4_inv(vd, inv)) { rtx_mask_off(); return; }
     rtx_u u; for (int i = 0; i < 16; i++) u.ivp[i] = (float)inv[i];
     { double vv[16], iv[16]; for (int i = 0; i < 16; i++) vv[i] = g_mv.view_m[c][i]; if (!mat4_inv(vv, iv)) { rtx_mask_off(); return; } for (int i = 0; i < 16; i++) u.iview[i] = (float)iv[i]; }
     for (int i = 0; i < 4; i++) u.view[i] = (float)g_mv.view[i];
     for (int i = 0; i < 3; i++) u.dir[i] = g_rtx.dir[i]; u.dir[3] = 0; u.size[0] = (uint32_t)g_mv.depth.width; u.size[1] = (uint32_t)g_mv.depth.height; u.bias = g_rtx.bias; u.maxd = 120; u.ao_r = g_rtx.ao_r; u.ao_rays = (uint32_t)g_rtx.ao_rays; u.ao_pow = g_rtx.ao_p; for (int i = 0; i < 3; i++) u.dir2[i] = g_rtx.char_dir[i]; u.ao_shift = (uint32_t)g_rtx.ao_shift; u.l_src = g_rtx.l_src; u.l_stop = g_rtx.l_stop; u.sun = g_rtx.sun; u.refl_reach = g_rtx.refl_reach; u.dark = g_rtx.dark; { const float *pv = g_mv.has_vp[!c] ? g_mv.vp[!c] : g_mv.vp[c]; memcpy(u.pvp, pv, sizeof u.pvp); } u.char_sun = g_rtx.char_sun; u.l_fill = g_rtx.l_fill; u.key_shift = (uint32_t)g_rtx.key_shift;
     { float tc[2]; u.tiles[0] = u.tiles[1] = 0; if (ubo_float(1, (uint16_t)(10 << 8 | 13 << 2 | 2), &tc[0]) && ubo_float(1, (uint16_t)(10 << 8 | 13 << 2 | 3), &tc[1])) { memcpy(&u.tiles[0], &tc[0], 4); memcpy(&u.tiles[1], &tc[1], 4); } }   // the tile grid's size, integers in the scene block
     { double c2[3]; for (int i = 0; i < 3; i++) c2[i] = inv[8 + i]; double ln = sqrt(c2[0] * c2[0] + c2[1] * c2[1] + c2[2] * c2[2]); for (int i = 0; i < 3; i++) u.ao_cam[i] = (float)(ln > 0 ? c2[i] / ln : 0); }   // the orthographic camera's axis: depth grows toward the viewer
-    if (rtx_mask_bytes() < 4096 + 256 + (size_t)u.size[0] * u.size[1] * 4 + ((size_t)u.size[0] * u.size[1] >> (2 * g_rtx.key_shift))) { if (!g_rtx.bad++) MLOG("【红】ray tracing: the mask doesn't fit a %ux%u picture", u.size[0], u.size[1]); return; }
+    // Each raw plane fits at most one 4K image, independently of the larger shared buffer.
+    const size_t pixels = (size_t)u.size[0] * u.size[1];
+    if (u.size[0] < 2 || u.size[1] < 2 || pixels > g_rtx.kraw.length ||
+        rtx_mask_bytes() < 4096 + 256 + pixels * 4 + (pixels >> (2 * g_rtx.key_shift))) {
+        if (!g_rtx.bad++) MLOG("【红】ray tracing: the mask doesn't fit a %ux%u picture", u.size[0], u.size[1]);
+        rtx_mask_off(); return;
+    }
     NSUInteger ui = (NSUInteger)g_mv.ri * RT_U_STRIDE; memcpy((uint8_t *)g_rtx.unif.contents + ui, &u, sizeof u); uint64_t u_gpu = g_rtx.unif.gpuAddress + ui;
     // Last frame's picture, still in the forward pass's own colour target since that pass hasn't opened
     id<MTLTexture> last = R.has_rt && R.rt.n >= 1 && R.rt.color[0] ? tex_mtl(R.rt.color[0]) : nil; if (!last) { rtx_mask_off(); return; }
@@ -294,7 +321,7 @@ static void rtx_frame(void) {
         if (b && b->built && b->hash == h) { b->last = frame; ikey[ni++] = okey; g_rtx.reused++; continue; }
         int fresh = !b || !b->built;   // a level brings hundreds of new structures at once: they come in over a few frames (RT_NEW_PER_FRAME), as over a hundred in one frame stalled the GPU for good in about one level change in ten
         if (!d->cap_pso || nt >= MAXB || (fresh && nfresh >= RT_NEW_PER_FRAME)) { if (b && b->built) { b->last = frame; ikey[ni++] = okey; } continue; }   // its pipeline is still building: last frame's shape, or none yet
-        uint32_t vm = rtx_vmax(d); uint64_t len = (uint64_t)(vm + 1) * 16; if (cap_at + len > RT_CAP_BYTES) { if (b && b->built) { b->last = frame; ikey[ni++] = okey; } continue; }
+        uint32_t vm = rtx_vmax(d); uint64_t len = ((uint64_t)vm + 1u) * 16u; if (len > RT_CAP_BYTES - cap_at) { if (b && b->built) { b->last = frame; ikey[ni++] = okey; } continue; }
         if (!b) { b = [RtBlas new]; g_rtx.blas[k] = b; b->chr = d->rt_char; }
         { float w[6]; mv_where(d, g_mv.snap[g_mv.ri].contents, w); b->pos[0] = w[0]; b->pos[1] = w[1]; b->pos[2] = w[2]; }
         nfresh += fresh; tkey[nt] = okey; todo[nt] = d; toff[nt] = cap_at; tlen[nt] = len; thash[nt] = h; tb[nt] = b; nt++; cap_at += len; ikey[ni++] = okey; b->last = frame;
@@ -327,8 +354,8 @@ static void rtx_frame(void) {
             pg_render_finish(en); enc_host_r_end(en); pg_end_render();
         } else { nt = 0; pg_end_render(); }
     }
-    CENC ce = enc_c_begin(NULL);
-    [ce barrierAfterQueueStages:MTLStageAll beforeStages:MTLStageAll visibilityOptions:MTL4VisibilityOptionDevice];
+    CENC ce = enc_c_begin(NULL);   // starts with the queue barrier for the capture writes
+    if (!ce) { rtx_mask_off(); return; }
     // 2. their structures
     for (int i = 0; i < nt; i++) {
         mv_draw *d = todo[i]; RtBlas *b = tb[i];
@@ -338,8 +365,17 @@ static void rtx_frame(void) {
         MTL4PrimitiveAccelerationStructureDescriptor *desc = [MTL4PrimitiveAccelerationStructureDescriptor new]; desc.geometryDescriptors = @[g]; desc.usage = tkey[i] == d->key ? MTLAccelerationStructureUsagePreferFastBuild : MTLAccelerationStructureUsageNone;   // what stands still is built once: a better structure is worth its build, as every ray goes through it
         if (!b->sized || b->sz_tris != g.triangleCount) { b->sz = [g_dev accelerationStructureSizesWithDescriptor:desc]; b->sized = 1; b->sz_tris = g.triangleCount; } MTLAccelerationStructureSizes sz = b->sz;   // the same mesh takes the same size, and asking costs more than the rest of this loop
         if (scr_at + sz.buildScratchBufferSize > RT_SCRATCH_BYTES) { if (!b->built) { for (int j = 0; j < ni; j++) if (ikey[j] == tkey[i]) { ikey[j] = ikey[--ni]; break; } } continue; }
-        if (!b->as || b->bytes < sz.accelerationStructureSize) { if (b->as) { g_rtx.as_bytes -= b->bytes; fg_bury(b->as); } b->as = [g_dev newAccelerationStructureWithSize:sz.accelerationStructureSize]; b->bytes = sz.accelerationStructureSize; g_rtx.as_bytes += b->bytes; res_add(b->as); }
-        if (!b->as) continue;
+        if (!b->as || b->bytes < sz.accelerationStructureSize) {
+            id<MTLAccelerationStructure> next = [g_dev newAccelerationStructureWithSize:sz.accelerationStructureSize];
+            if (!next) {
+                b->built = 0;
+                MLOG("【红】ray tracing: could not allocate a geometry structure");
+                continue;
+            }
+            if (b->as) { g_rtx.as_bytes -= b->bytes; fg_bury(b->as); }
+            b->as = next; b->bytes = sz.accelerationStructureSize;
+            g_rtx.as_bytes += b->bytes; res_add(next);
+        }
         [ce buildAccelerationStructure:b->as descriptor:desc scratchBuffer:MTL4BufferRangeMake(g_rtx.scratch.gpuAddress + scr_at, sz.buildScratchBufferSize)];
         scr_at += (sz.buildScratchBufferSize + 255) & ~(size_t)255; b->built = 1; b->hash = thash[i]; b->tris = g.triangleCount; g_rtx.built_blas++; g_rtx.built_tris += g.triangleCount;
     }
@@ -352,9 +388,24 @@ static void rtx_frame(void) {
         x->mask = b->chr ? RT_CHAR : RT_WORLD; x->options = MTLAccelerationStructureInstanceOptionOpaque; x->accelerationStructureID = b->as.gpuResourceID; }
     MTL4InstanceAccelerationStructureDescriptor *td = [MTL4InstanceAccelerationStructureDescriptor new];
     td.instanceDescriptorBuffer = MTL4BufferRangeMake(g_rtx.inst.gpuAddress + (uint64_t)g_mv.ri * RT_MAX_INST * sizeof *ins, (uint64_t)nu * sizeof *ins); td.instanceDescriptorStride = sizeof *ins; td.instanceCount = (NSUInteger)nu; td.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeIndirect; td.usage = MTLAccelerationStructureUsagePreferFastBuild;
-    MTLAccelerationStructureSizes ts = [g_dev accelerationStructureSizesWithDescriptor:td];
-    if (!g_rtx.tlas || g_rtx.tlas_bytes < ts.accelerationStructureSize) { if (g_rtx.tlas) fg_bury(g_rtx.tlas); g_rtx.tlas_bytes = ts.accelerationStructureSize * 2; g_rtx.tlas = [g_dev newAccelerationStructureWithSize:g_rtx.tlas_bytes]; res_add(g_rtx.tlas); res_commit(); }
-    if (scr_at + ts.buildScratchBufferSize <= RT_SCRATCH_BYTES && nu) {
+    MTLAccelerationStructureSizes ts = {0};
+    if (nu) ts = [g_dev accelerationStructureSizesWithDescriptor:td];
+    int fits = nu && ts.accelerationStructureSize && scr_at <= RT_SCRATCH_BYTES &&
+               ts.buildScratchBufferSize <= RT_SCRATCH_BYTES - scr_at;
+    if (fits && (!g_rtx.tlas || g_rtx.tlas_bytes < ts.accelerationStructureSize)) {
+        NSUInteger bytes = ts.accelerationStructureSize;
+        if (bytes <= NSUIntegerMax / 2) bytes *= 2;
+        id<MTLAccelerationStructure> next = [g_dev newAccelerationStructureWithSize:bytes];
+        if (!next) {
+            MLOG("【红】ray tracing: could not allocate a scene structure");
+            fits = 0;
+        } else {
+            if (g_rtx.tlas) fg_bury(g_rtx.tlas);
+            g_rtx.tlas_bytes = bytes; g_rtx.tlas = next;
+            res_add(next); res_commit();
+        }
+    }
+    if (fits) {
         [ce buildAccelerationStructure:g_rtx.tlas descriptor:td scratchBuffer:MTL4BufferRangeMake(g_rtx.scratch.gpuAddress + scr_at, ts.buildScratchBufferSize)];
         [ce barrierAfterEncoderStages:MTLStageAccelerationStructure beforeEncoderStages:MTLStageDispatch visibilityOptions:MTL4VisibilityOptionDevice];
         if (pg_on() && g_rtx.noppso) {   // the builds' cost: the build stage lands between no block's timestamps, so a one-thread dispatch right after them carries it as its own increment
@@ -428,11 +479,27 @@ static void rtx_frame(void) {
             } else for (int i = 0; i < nblur; i++) { [g_rtx.ct setAddress:blurs[i].raw atIndex:1]; [g_rtx.ct setAddress:blurs[i].plane atIndex:2]; [ce setComputePipelineState:blurs[i].pso]; [ce dispatchThreads:blurs[i].grid threadsPerThreadgroup:RTX_TG]; }
             pg_host_end(ce);
         }
-        uint32_t *hdr = (uint32_t *)((uint8_t *)support_buf().contents + 2048); hdr[1] = u.size[0]; hdr[2] = u.size[1]; hdr[3] = g_rtx.ao_rays > 0; hdr[4] = (uint32_t)g_rtx.ao_shift; hdr[5] = (uint32_t)lon; hdr[6] = (uint32_t)g_rtx.key_shift; hdr[7] = (uint32_t)con; hdr[8] = (uint32_t)ron; memcpy(&hdr[9], &g_rtx.refl_k, 4); hdr[10] = refl_off; memcpy(&hdr[11], &g_rtx.refl_seen, 4); hdr[12] = (uint32_t)g_rtx.show; { float wt_ = dm_env_wetness(); memcpy(&hdr[13], &wt_, 4); }
+        uint32_t hdr[RT_HEADER_WORDS] = {0};
+        hdr[1] = u.size[0]; hdr[2] = u.size[1]; hdr[3] = g_rtx.ao_rays > 0; hdr[4] = (uint32_t)g_rtx.ao_shift; hdr[5] = (uint32_t)lon; hdr[6] = (uint32_t)g_rtx.key_shift; hdr[7] = (uint32_t)con; hdr[8] = (uint32_t)ron; memcpy(&hdr[9], &g_rtx.refl_k, 4); hdr[10] = refl_off; memcpy(&hdr[11], &g_rtx.refl_seen, 4); hdr[12] = (uint32_t)g_rtx.show; { float wt_ = dm_env_wetness(); memcpy(&hdr[13], &wt_, 4); }
         { float ib = dm_env_ibl_intensity(), ex = 1, rot[9]; ubo_float(1, (uint16_t)(10 << 8), &ex);
           { static float seen_ib = -1; if (ib != seen_ib) { seen_ib = ib; MLOG("ray tracing: image lighting %.3f, exposure %.3f", ib, ex); } }
           for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) rot[i * 3 + k] = u.iview[i * 4 + k]; memcpy(&hdr[15], &ib, 4); memcpy(&hdr[16], &ex, 4); memcpy(&hdr[17], rot, sizeof rot); }
         hdr[0] = key_rays ? (uint32_t)g_rtx.mode : 3;
+        // This allocation is held until the submission fence completes. The header
+        // and the plane writes must both finish before the next fragment pass.
+        __unsafe_unretained id<MTLBuffer> staging = nil;
+        size_t off = arena_alloc(sizeof hdr, &staging);
+        if (staging && staging.contents) {
+            memcpy((uint8_t *)staging.contents + off, hdr, sizeof hdr);
+            enc_b_copy_buffer(ce, staging, off, support_buf(), RT_HEADER_OFFSET, sizeof hdr);
+            rtx_header_live = 1;
+        } else {
+            MLOG("【红】ray tracing: could not stage the frame header");
+            rtx_clear_header(ce);
+        }
+    } else {
+        // No instances, no scratch room or no scene structure. Never reuse the last mask.
+        rtx_clear_header(ce);
     }
     m4_end(ce);
     args_dirty_all(); g_pso_dirty = g_dss_dirty = 1;

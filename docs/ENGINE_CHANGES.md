@@ -468,13 +468,13 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 ### EC-034 Ray tracing: structures
 - **Layer:** replay layer
 - **Engine:** Has no ray tracing on Switch.
-- **Ours:** Before the first forward draw of a frame, `nvn_rt.inc` draws again what moved, with the shader's own vertex code and no rasterization, which yields world positions. It builds one structure per object and one instance structure. Opaque shadow draws are recognised by their pixel shader. At most 24 new structures a frame enter the scene. Mac only.
+- **Ours:** Before the first forward draw of a frame, `nvn_rt.inc` draws again what moved, with the shader's own vertex code and no rasterization, which yields world positions. It builds one structure per object and one instance structure. Opaque shadow draws are recognised by their pixel shader. At most 24 new structures a frame enter the scene. Mac only. The CPU sizes captured positions from the validated index range. The GPU publishes and clears the ray header in submission order.
 - **Why:** Skinning and transforms come from the game's own code. A hundred new structures in one frame could stall the GPU for good.
 - **Setting:** Ray Tracing
 - **Switch:** DM_RT
-- **Test:** video_rt_mac, full_metal_validation_rt, dm/verify/rays_replay.sh
-- **Commit:** 52d7e81, 6bb74db
-- **Measured:** Builds 0.7 ms per drawn frame (M6, 2026-11-07). Level-change freezes 12 of 120 before the limit, 0 of 60 after (M6, 2026-11-05).
+- **Test:** video_rt_mac, full_metal_validation_rt, dm/verify/rays_replay.sh, t_rt_geometry
+- **Commit:** 52d7e81, 6bb74db, Mac renderer checkpoint
+- **Measured:** Builds 0.7 ms per drawn frame (M6, 2026-11-07). Level-change freezes 12 of 120 before the limit, 0 of 60 after (M6, 2026-11-05). M6 checkpoint (2026-12-16). The synthetic geometry test went from 11 failures to zero in 14 checks. The reported GPU hang remains open.
 - **Status:** confirmed
 - **Covers:** capture_entry, 949495670492f2e4
 
@@ -546,39 +546,39 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 ### EC-040 MetalFX Temporal and motion vectors
 - **Layer:** shader rule
 - **Engine:** Has no velocity pass on Switch, and its camera is orthographic in the world.
-- **Ours:** The rule adds a second vertex entry that runs the shader's body on this frame's and last frame's constants. At the upscale we fill motion from depth and the two view-projections, then redraw what changed, depth-equal. A sharpen on write-back restores detail. Code: `dm/gfx/nvn/nvn_mv.inc`.
+- **Ours:** The rule adds a second vertex entry that runs the shader's body on this frame's and last frame's constants. At the upscale we fill motion from depth and the two view-projections, then redraw what changed, depth-equal. A sharpen on write-back restores detail. Code: `dm/gfx/nvn/nvn_mv.inc`. Stationary rigid copies reserve their previous placements. The renderer replaces the velocity and foreground textures together and accounts for rounding on both scale axes.
 - **Why:** Stable edges and the input frame generation needs.
 - **Setting:** none (on where the chip has it)
 - **Switch:** DM_MFXT, DM_MV
-- **Test:** rect, rec75t, core_motion
-- **Commit:** b27766f, 190d9d2, 16b1e92
-- **Measured:** M6, 2560 x 1440, town_loop, 2026-11-04. About 2.8 ms with motion at full clock. At a lowered clock (`DM_NVN_PASSGPU_SERIAL=1`): the MetalFX block 1.4 to 5 ms, the motion passes 0.3 ms, the frame 8 to 13 ms; translation thread +0.7 ms; energy per frame +15% in town, +7% in the wild. Slow frames at 100% against SMAA, 6 + 6 ABBA: town 1.06% to 0.00% (p 0.002), wild 1.58% to 0.00% (p 0.10); the longest frame of a town run (median) 33.3 to 16.7 ms. Why the slow frames go is not established (the GPU staying at a higher clock is the lead).
+- **Test:** rect, rec75t, core_motion, t_motion_history
+- **Commit:** b27766f, 190d9d2, 16b1e92, Mac renderer checkpoint
+- **Measured:** M6, 2560 x 1440, town_loop, 2026-11-04. About 2.8 ms with motion at full clock. At a lowered clock (`DM_NVN_PASSGPU_SERIAL=1`): the MetalFX block 1.4 to 5 ms, the motion passes 0.3 ms, the frame 8 to 13 ms; translation thread +0.7 ms; energy per frame +15% in town, +7% in the wild. Slow frames at 100% against SMAA, 6 + 6 ABBA: town 1.06% to 0.00% (p 0.002), wild 1.58% to 0.00% (p 0.10); the longest frame of a town run (median) 33.3 to 16.7 ms. Why the slow frames go is not established (the GPU staying at a higher clock is the lead). M6 checkpoint (2026-12-16). See the matched synthetic tests in EC-042.
 - **Status:** confirmed
 - **Covers:** velocity_entry
 
 ### EC-041 Frame generation
 - **Layer:** replay layer
 - **Engine:** Presents the frames it draws.
-- **Ours:** MetalFX's frame interpolator runs between two Final Results, and this frame's interface is blended over at the game's compose draw, so it's never warped. Code: `dm/gfx/nvn/nvn_fg.inc`.
+- **Ours:** MetalFX's frame interpolator runs between two Final Results, and this frame's interface is blended over at the game's compose draw, so it's never warped. Code: `dm/gfx/nvn/nvn_fg.inc`. Interpolation waits for valid clip distances and resets its history on invalid input.
 - **Why:** Render 30, show 60, which pays for rays.
 - **Setting:** none (on where the chip has it)
 - **Switch:** DM_FG
-- **Test:** video_fg_mac, core_motion, t_fgpace
-- **Commit:** ff8b6b8
-- **Measured:** About 4.6 ms. Input to picture 96 ms against 73.5 at real 60 (M6, 2026-11-04).
+- **Test:** video_fg_mac, core_motion, t_fgpace, dm/verify/test_assertlib.py
+- **Commit:** ff8b6b8, Mac renderer checkpoint
+- **Measured:** About 4.6 ms. Input to picture 96 ms against 73.5 at real 60 (M6, 2026-11-04). M6 checkpoint (2026-12-16). The verifier now catches one-line MetalFX clip and scale diagnostics. Its five tests passed.
 - **Status:** confirmed
 - **Covers:** 9a650561e5c40791
 
 ### EC-042 Moving things stay solid in generated frames
 - **Layer:** replay layer
 - **Engine:** Has no frame interpolation.
-- **Ours:** What really moves is painted out of the interpolator's input and put back half way along its own motion.
+- **Ours:** What really moves is painted out of the interpolator's input and put back half way along its own motion. Within one camera step plus half a pixel of a border, use current colour to avoid stretching old scenery into view.
 - **Why:** The interpolator alone loses thin things against sliding scenery and keeps a pale copy.
 - **Setting:** none
 - **Switch:** DM_FG_FORE
-- **Test:** core_motion
-- **Commit:** ed27fbe
-- **Measured:** +0.5 ms GPU at 2560 x 1440 (M6, 2026-11-05). On the open-ground walk the ground sits half way between the two real frames (off by 0.4%) and detail is 0.999 of a real frame's with sharpen 0.2.
+- **Test:** core_motion, t_motion_history
+- **Commit:** ed27fbe, Mac renderer checkpoint
+- **Measured:** +0.5 ms GPU at 2560 x 1440 (M6, 2026-11-05). On the open-ground walk the ground sits half way between the two real frames (off by 0.4%) and detail is 0.999 of a real frame's with sharpen 0.2. M6 checkpoint (2026-12-16). The combined matcher and border test for EC-040 and EC-042 went from nine failures to zero in 16 synthetic checks.
 - **Status:** confirmed
 - **Covers:** none
 

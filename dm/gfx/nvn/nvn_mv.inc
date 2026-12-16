@@ -189,8 +189,17 @@ static void mv_record_draw(__unsafe_unretained NvProg *pr, const p_draw_idx *di)
     d->cull = S.poly.cull == NVN_FACE_FRONT ? MTLCullModeFront : S.poly.cull == NVN_FACE_BACK ? MTLCullModeBack : MTLCullModeNone;
     d->wind = S.poly.front == NVN_FRONT_FACE_CCW ? MTLWindingCounterClockwise : MTLWindingClockwise;
     if (S.poly.offset_en & 4) { d->bias[0] = S.po.units; d->bias[1] = S.po.factor; d->bias[2] = S.po.clamp; }
-    void *mb; uint64_t mo; if (!mtl_gpu_addr(di->ibuf, 1, &mb, &mo, &d->ib_gpu)) return;
-    d->ib_len = ((__bridge id<MTLBuffer>)mb).length - mo;
+    // Keep both index views tied to the same full range. Vertex lookups below reuse mb and mo.
+    if (di->count <= 0 || (di->itype != NVN_INDEX_TYPE_UNSIGNED_SHORT && di->itype != NVN_INDEX_TYPE_UNSIGNED_INT)) return;
+    uint64_t index_bytes = (uint64_t)di->count * (di->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? 2u : 4u);
+    void *mb; uint64_t mo;
+    if (di->ibuf > UINT64_MAX - index_bytes || !mtl_gpu_addr(di->ibuf, index_bytes, &mb, &mo, &d->ib_gpu)) return;
+    id<MTLBuffer> index_buffer = (__bridge id<MTLBuffer>)mb;
+    if (mo > index_buffer.length || index_bytes > index_buffer.length - mo) return;
+    d->ib_len = index_buffer.length - mo;
+    const void *index_base = rtx_want() && vs->cap_fn && !pend_hits(di->ibuf, index_bytes) &&
+                             index_buffer.storageMode == MTLStorageModeShared ? index_buffer.contents : NULL;
+    d->ib_cpu = index_base ? (const uint8_t *)index_base + mo : NULL;
     for (int s = 0; s < 15; s++) { if (S.vbuf[s].address && mtl_gpu_addr(S.vbuf[s].address, 1, &mb, &mo, &d->vb[s])) {} }
     for (int i = 0; i < vs->rf.nb; i++) { const nvn_rbind *b = &vs->rf.b[i];
         if (b->kind != NVN_RB_CBUF || b->reg >= 16 || d->ncb >= MV_MAX_CB) return;   // a vertex shader that also reads textures keeps the camera's motion
@@ -201,9 +210,15 @@ static void mv_record_draw(__unsafe_unretained NvProg *pr, const p_draw_idx *di)
             // the frustum is centred, so these hold nothing but the offset: the world's camera is orthographic (w comes from the fourth row), the character screen's a perspective one (the third)
             int wr = pj[11] != 0 ? 8 : 12; g_mv.jit[c][0] = pj[wr + 3] != 0 ? pj[wr] / pj[wr + 3] : 0; g_mv.jit[c][1] = pj[wr + 3] != 0 ? pj[wr + 1] / pj[wr + 3] : 0;
             // for the frame interpolator (nvn_fg.inc): the view, the projection without the offset, and the depth range (block +0x50, +0xd0; +0x250 / +0x254 hold far / near for an orthographic camera)
-            { const uint8_t *blk = (const uint8_t *)g_mv.snap[g_mv.ri].contents + o - 1; memcpy(g_mv.view_m[c], blk + 0x50, 64); memcpy(g_mv.proj_m[c], pj, 64); g_mv.proj_m[c][wr] = 0; g_mv.proj_m[c][wr + 1] = 0; g_mv.farf[c] = ((const float *)(blk + 0x250))[0]; g_mv.nearf[c] = ((const float *)(blk + 0x250))[1]; } }
+            { const uint8_t *blk = (const uint8_t *)g_mv.snap[g_mv.ri].contents + o - 1; memcpy(g_mv.view_m[c], blk + 0x50, 64); memcpy(g_mv.proj_m[c], pj, 64); g_mv.proj_m[c][wr] = 0; g_mv.proj_m[c][wr + 1] = 0;
+              // The clip planes follow the matrix. A shorter block is sufficient for velocity only.
+              g_mv.nearf[c] = g_mv.farf[c] = 0;
+              if (S.ubo[0][b->reg].size >= 0x258) {
+                  g_mv.farf[c] = ((const float *)(blk + 0x250))[0];
+                  g_mv.nearf[c] = ((const float *)(blk + 0x250))[1];
+              } } }
     }
-    if (rtx_want() && vs->cap_fn && pr->sh[1] && !strncmp(pr->sh[1]->key, "949495670492f2e4", 16)) { d->rt_opaque = 1; d->rt_char = rtu_has(di, frame); d->ib_cpu = (const uint8_t *)((__bridge id<MTLBuffer>)mb).contents + mo; d->cap_pso = rtx_cap_pso(vs); }   // ps_alpha_threshold_shadows_p #0, the one with no discard
+    if (rtx_want() && vs->cap_fn && pr->sh[1] && !strncmp(pr->sh[1]->key, "949495670492f2e4", 16)) { d->rt_opaque = 1; d->rt_char = rtu_has(di, frame); d->cap_pso = rtx_cap_pso(vs); }   // ps_alpha_threshold_shadows_p #0, the one with no discard
     d->pso = mv_pso(vs);   // nil for now: nothing to draw again, but next frame's match still finds this one's constants
     uint64_t h = 1469598103934665603ull;
     #define MV_H(x) do { uint64_t v_ = (uint64_t)(x); for (int q_ = 0; q_ < 8; q_++) { h = (h ^ (v_ & 0xff)) * 1099511628211ull; v_ >>= 8; } } while (0)
@@ -240,6 +255,19 @@ static mv_draw *mv_prev_of(const mv_draw *d, const float *vp, int prev_ri) {
     }
     if (!best) return NULL;
     mv_where(best, g_mv.snap[prev_ri].contents, w2);
+    // A new instance can be processed before a stationary copy of the same mesh. Do not
+    // consume the stationary copy's history. The new instance keeps camera motion until
+    // it has its own history. Only check changed rigid draws, leaving skinned motion alone.
+    if (bs > 0 && !mv_cb_of(d, 2) && !mv_cb_of(best, 2)) {
+        int c = g_mv.cur;
+        for (int j = 0; j < g_mv.n[c]; j++) {
+            const mv_draw *other = &g_mv.d[c][j];
+            if (other == d || other->base != best->base || mv_cb_of(other, 2)) continue;
+            float at[6];
+            mv_where(other, g_mv.snap[g_mv.ri].contents, at);
+            if (at[0] == w2[0] && at[1] == w2[1] && at[2] == w2[2]) return NULL;
+        }
+    }
     for (int k = 0; k < 2; k++) { float dx = w[k * 3] - w2[k * 3], dy = w[k * 3 + 1] - w2[k * 3 + 1], dz = w[k * 3 + 2] - w2[k * 3 + 2];
         float nx = vp[0] * dx + vp[4] * dy + vp[8] * dz, ny = vp[1] * dx + vp[5] * dy + vp[9] * dz;
         if (fabsf(nx) > 0.5f || fabsf(ny) > 0.5f) { g_mv.stat_far++; return NULL; } }   // a quarter of the screen in one frame
@@ -311,12 +339,20 @@ static int mv_resolve(id<MTLTexture> src) {
     if (!g_mv_want || g_mv.inited <= 0 || atomic_load(&g_mv_lib_ok) != 1) return 0;
     int c = g_mv.cur, p = !c; uint64_t frame = atomic_load(&g_cur_frame);
     if (g_mv.frame[c] != frame || !g_mv.n[c] || !g_mv.has_vp[c] || !g_mv.depth) return 0;
-    if (!g_mv.vel || g_mv.vel.width != g_mv.depth.width || g_mv.vel.height != g_mv.depth.height) {
+    if (!g_mv.vel || !g_mv.fgm || g_mv.vel.width != g_mv.depth.width || g_mv.vel.height != g_mv.depth.height) {
         MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG16Float width:g_mv.depth.width height:g_mv.depth.height mipmapped:NO];
-        td.storageMode = MTLStorageModePrivate; td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; g_mv.vel = [g_dev newTextureWithDescriptor:td]; if (!g_mv.vel) return 0;
+        td.storageMode = MTLStorageModePrivate; td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        id<MTLTexture> velocity = [g_dev newTextureWithDescriptor:td];
+        if (!velocity) return 0;
         // which pixels belong to things that move on their own (their draw changed lately). Their speed can't tell: with the game's logic at 25 ticks a second and 30 frames drawn, a running hero stands still on some frames
         td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:g_mv.depth.width height:g_mv.depth.height mipmapped:NO]; td.storageMode = MTLStorageModePrivate; td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-        if (g_mv.fgm) defer_obj_release(g_mv.fgm); g_mv.fgm = [g_dev newTextureWithDescriptor:td]; if (!g_mv.fgm) return 0;
+        id<MTLTexture> foreground = [g_dev newTextureWithDescriptor:td];
+        if (!foreground) return 0;
+        // Install the pair together. Retire both old allocations after their last submission.
+        defer_obj_release(g_mv.vel);
+        defer_obj_release(g_mv.fgm);
+        g_mv.vel = velocity;
+        g_mv.fgm = foreground;
         res_add(g_mv.vel); res_add(g_mv.fgm); res_commit(); }
     int have_prev = g_mv.has_vp[p] && g_mv.frame[p] + 2 >= frame && g_mv.frame[p] != frame;   // last frame's draws, unless the game drew no prepass for a while (a loading screen)
     g_mv.last_use = g_sub_serial;
@@ -433,7 +469,9 @@ static void mt_drop(void) {   // replay thread: released after the submissions t
 static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUInteger oh, NSUInteger cw) {
     if (!g_mt_want || g_mt.bad || !mv_init() || atomic_load(&g_mv_lib_ok) != 1) return 0;
     if (g_mv.frame[g_mv.cur] != atomic_load(&g_cur_frame) || !g_mv.n[g_mv.cur] || !g_mv.has_vp[g_mv.cur]) return 0;   // no prepass (a screen without the world): nothing to reproject
-    float want_scale = (float)ow / src.width;
+    // Rounded content can have a smaller scale on the Y axis. Include both axes in the descriptor.
+    float want_scale = fminf((float)ow / src.width, (float)oh / src.height);
+    float peak_scale = fmaxf((float)ow / src.width, (float)oh / src.height);
     #define MT_SAME(a, b, o, h, c, d) ((a) == src.width && (b) == src.height && (o) == ow && (h) == oh && (c) == src.pixelFormat && (d) == dfmt)
     if (g_mt.s && MT_SAME(g_mt.aw, g_mt.ah, g_mt.ow, g_mt.oh, g_mt.cf, g_mt.df)) return 1;
     if (atomic_load(&g_mt.next_ok) == 1) {
@@ -456,7 +494,7 @@ static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUI
         d.inputWidth = aw; d.inputHeight = ah; d.outputWidth = ow; d.outputHeight = oh; d.autoExposureEnabled = NO;
         // Frame Drops lowers the content inside this allocation (at most three steps of x 0.93, dm_s3lv.h)
         float smin = [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:g_dev], smax = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:g_dev];
-        float lo = MAX(smin, want_scale), hi = MIN(smax, want_scale / 0.8f); if (hi < lo) hi = lo;
+        float lo = MAX(smin, want_scale), hi = MIN(smax, peak_scale / 0.8f); if (hi < lo) hi = lo;
         d.inputContentPropertiesEnabled = YES; d.inputContentMinScale = lo; d.inputContentMaxScale = hi;
         id<MTL4FXTemporalScaler> s = (id<MTL4FXTemporalScaler>)[d newTemporalScalerWithDevice:g_dev compiler:comp];
         id<MTLTexture> out = nil; id<MTLRenderPipelineState> wb = nil;

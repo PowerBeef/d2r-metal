@@ -52,7 +52,10 @@ static const char *g_fg_msl =
     "fragment float2 fg_cam(constant FU& f [[buffer(0)]]) { return f.cam; }\n"
     "fragment float4 fg_plate(V in [[stage_in]], texture2d<float> c [[texture(0)]], texture2d<float> last [[texture(1)]], texture2d<float> m [[texture(2)]], constant FU& f [[buffer(0)]], sampler s [[sampler(0)]]) {\n"
     "  float2 t = 1.0 / float2(m.get_width(), m.get_height());\n"
-    "  if (f.hist > 0.5) { const float2 o[9] = {float2(0, 0), float2(-2, 0), float2(2, 0), float2(0, -2), float2(0, 2), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};\n"
+    // Keep the real scene in the strip where a camera step enters or leaves the viewport.
+    // The previous background has no reliable replacement there. Clamped history can smear a whole edge.
+    "  float2 margin = abs(f.cam) + 0.5 * t;\n"
+    "  if (f.hist > 0.5 && all(min(in.uv, 1.0 - in.uv) >= margin)) { const float2 o[9] = {float2(0, 0), float2(-2, 0), float2(2, 0), float2(0, -2), float2(0, 2), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};\n"
     "    for (int i = 0; i < 9; i++) if (m.sample(s, in.uv + o[i] * t).r > 0.0) return last.sample(s, in.uv + f.cam); }\n"
     "  return c.sample(s, in.uv); }\n"
     // Each moving pixel covers what it and its right and lower neighbours cover half way back, as a warped mesh does, so that it leaves no holes where it stretches; a neighbour too far away is another
@@ -160,6 +163,16 @@ static void fg_compose(NvShader *f) {
     if (!fg_on()) { fg_drop(); return; }
     // Screens with no world (the menus, a loading screen) stay at the real rate: the game is held to half of it only from here on, while there is a generated frame to show
     if (g_defer_replaying || g_fg.bad || !R.has_rt || R.rt.n < 1 || !R.rt.color[0] || g_fg.world_frame != frame || !g_mv.vel || !g_mt.s) { atomic_store(&g_fg_fifo, 0); g_fg.reset = 1; g_fg.skipped++; return; }   // the temporal scaler didn't draw this frame's world (a loading screen)
+    // Never send missing or invalid clip distances to MetalFX. Resume with fresh history.
+    float near_z = g_mv.nearf[g_mv.cur], far_z = g_mv.farf[g_mv.cur];
+    if (!(isfinite(near_z) && isfinite(far_z) && near_z > 0 && far_z > near_z)) {
+        atomic_store(&g_fg_fifo, 0);
+        g_fg.reset = 1;
+        g_fg.ready = 0;
+        g_fg.last_t = 0;
+        g_fg.skipped++;
+        return;
+    }
     // the plain blend only: colour-blind correction and HDR are the compose shader's other paths
     int cb = -1; uint64_t h10 = 0, h11 = 0;
     for (int i = 0; i < f->rf.nb; i++) { nvn_rbind *b = &f->rf.b[i];

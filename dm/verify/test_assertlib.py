@@ -63,6 +63,20 @@ class AssertlibTest(unittest.TestCase):
             p.write_text('[dm] 正常一行\n', encoding='utf-8')
             self.assertEqual(assertlib.sanitizers(p), [])
 
+    def test_metalfx_diagnostics(self):
+        prefix = '2026-12-15 20:21:05.003 dmhost[12:345] '
+        scale = 'Actual content scale: 1.009818 is smaller than allowed min scale: 1.010260'
+        near = 'Near plane needs a valid value!'
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'host.log'
+            lines = [prefix + scale, prefix + scale, near, '[dm] ' + near, prefix + 'Metal API Validation Enabled']
+            log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+            self.assertEqual(assertlib.metal_validation(log), [('MetalFX', scale, 2), ('MetalFX', near, 1)])
+            for flags, expected in [([], 1), (['--lint'], 0)]:
+                result = subprocess.run([sys.executable, str(HERE / 'assertlib.py'), 'metal', str(log), *flags],
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, expected)
+
     def test_metal_validation(self):
         head = '2026-10-23 07:54:08.699 dmhost[69902:2124497] '
         log = (head + 'Metal API Validation Enabled\n'

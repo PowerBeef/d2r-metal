@@ -641,6 +641,7 @@ static void tbdr_latch(void);
 static void pso_pend_age(void);
 static void mfx3d_sub_begin(void);
 static void mv_sub_begin(void);
+static void rtx_header_begin(void);
 static void aniso_latch(void);
 static void bar_stats(void);
 static void gerr_flush(void);
@@ -696,6 +697,7 @@ void mtl_sub_begin(void) {
     }
     void pg_sub_begin_ext(uint64_t fence); pg_sub_begin_ext(g_fence + 1);
     void arena_begin(void); arena_begin();
+    rtx_header_begin();
 }
 
 static void rp_end(void);

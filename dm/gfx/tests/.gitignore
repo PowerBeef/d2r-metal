@@ -8,6 +8,10 @@ t_pace
 t_timestamp
 t_presproj
 t_fgpace
+t_rt_geometry
+t_rt_geometry.dSYM/
+t_motion_history
+t_motion_history.dSYM/
 t_adaptive_pace
 t_completion_wait
 .precommit.err
