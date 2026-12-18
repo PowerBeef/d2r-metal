@@ -125,6 +125,44 @@ def parse_scn(path):
 
 
 class RunToolsTest(unittest.TestCase):
+    def test_entry_minute(self):
+        events = [
+            {'ev': 'main_menu', 't': 0.2},
+            {'ev': 'game_enter', 't': 1},
+            {'ev': 'pipeline_wait', 't': 3, 'budget_ms': 2000, 'waited_ms': 2002},
+            {'ev': 'loading_done', 't': 4},
+            {'ev': 'mark', 'name': 'town', 't': 4.1, 'frame': 10},
+            {'ev': 'mark', 'name': 'end', 't': 64.2, 'frame': 13},
+            {'ev': 'exit', 'code': 0, 't': 65},
+        ]
+        rows = {9: {'frame_ms': 900}, 10: {'frame_ms': 51, 'pso_new': 1},
+                11: {'frame_ms': 11}, 12: {'frame_ms': 490}, 13: {'frame_ms': 999}}
+
+        def report(stream, frames=rows):
+            return pso_seed.entry_report([dict(e, seq=i) for i, e in enumerate(stream)], frames)
+
+        summary = report(events)
+        self.assertEqual((summary['waited_ms'], summary['worst_ms'], summary['over_50_ms']), (2002, 490, 2))
+        self.assertEqual(summary['with_creations'], [51])
+        boundary = [*events[:5], {'ev': 'unrelated', 't': 5}, dict(events[5], t=64.1), events[6]]
+        self.assertEqual(report(boundary)['frames'], 3)
+        self.assertIsNone(report(events[:2] + events[3:])['waited_ms'])  # older reference host
+        for extra in ({'ev': 'panel', 'name': 'FatalErrorPanel'}, {'ev': 'game_leave'}, {'ev': 'fatal'},
+                      {'ev': 'main_menu'}, {'ev': 'game_enter'}, {'ev': 'gpu_lost'}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                report(events[:5] + [dict(extra, t=6)] + events[5:])
+        for invalid in (events[:-1], events[2:], events[:3] + events[4:],
+                        [*events[:-1], dict(events[-1], code=1)],
+                        [*events[:5], dict(events[5], t=64), events[6]],
+                        [*events[:3], dict(events[3], t=2), *events[4:]],
+                        [*events[:3], dict(events[3], t=float('nan')), *events[4:]]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                report(invalid)
+        with self.assertRaises(ValueError):
+            report(events, {10: rows[10], 12: rows[12]})
+        with self.assertRaises(ValueError):
+            pso_seed.entry_report([dict(e, seq=i) for i, e in enumerate(events) if i != 2], rows)
+
     def test_check_allow_and_run_dirs(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); other = row([80, 0, 0, 0, 0, 0, 0, 0], 0, 0xf, [bytes(8)] * 8, [0] * 8)
@@ -233,6 +271,15 @@ class RunToolsTest(unittest.TestCase):
         self.assertEqual(eng['load_wait_ms'], 812)
         ios = pso_seed.cold_summary(log)   # the iOS package on the Mac: no nvn.tsv, the [bootprof] line before game_enter is the front end
         self.assertEqual((ios['sync_pso_front'], ios['sync_lib_front'], ios['sync_pso_game']), (2, 1, 3))
+
+    def test_cold_requires_metal_cache_content(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'unrelated').write_bytes(b'data')
+            (root / 'com.apple.metal').mkdir()
+            self.assertEqual(pso_seed.metal_cache_bytes(root), 0)
+            (root / 'com.apple.metal' / 'cache').write_bytes(b'abc')
+            self.assertEqual(pso_seed.metal_cache_bytes(root), 3)
 
     def test_cleanup_planners(self):
         bid = 'org.d2rmobile.mac.cold20261103120000'

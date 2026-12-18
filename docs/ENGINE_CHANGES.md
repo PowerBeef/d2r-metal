@@ -467,6 +467,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 
 ### EC-034 Ray tracing: structures
 - **Layer:** replay layer
+- **Mac startup, 2026-12-17.** Request the ray shader library on the helper queue when rays are first enabled. Use the finished library only on its original device. If it is unavailable, compile on the submit thread as before. Pipeline creation and scene resources remain on that thread. The `rt_init` event measures elapsed setup time separately from game pipeline counts. On the M6 at 1440p one cold run spent 327 ms compiling the library within 480 ms of setup. In three fresh-cache runs with the change, setup took 137–153 ms and the longest frame in the first minute took 152–179 ms. A deliberately delayed helper exercised the synchronous fallback with zero Metal validation messages. See `t_pso_warm` for demand, reuse and counter checks.
 - **Engine:** Has no ray tracing on Switch.
 - **Ours:** Before the first forward draw of a frame, `nvn_rt.inc` draws again what moved, with the shader's own vertex code and no rasterization, which yields world positions. It builds one structure per object and one instance structure. Opaque shadow draws are recognised by their pixel shader. At most 24 new structures a frame enter the scene. Mac only. The CPU sizes captured positions from the validated index range. The GPU publishes and clears the ray header in submission order.
 - **Why:** Skinning and transforms come from the game's own code. A hundred new structures in one frame could stall the GPU for good.
@@ -681,6 +682,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Setting:** none
 - **Switch:** DM_PSO_MANIFEST, DM_PSO_USER, DM_PSO_PREDICT, DM_PSO_WARM_WORKERS
 - **Test:** core_pso_cli, full_pso_mac, full_pso_ios, t_pso_warm, t_pso_skey
+- **Mac entry, 2026-12-17.** The first loading screen waits up to two seconds for foreground pipelines. Remaining work continues on the existing workers. Other platforms retain fifteen seconds. On an M6 with the foreground queue forced to stay pending, the old 15,001 ms wait returned to the menu with a fatal panel and exit code zero. The 2,001 ms trial stayed in game. Three separate cold starts and three warm repeats at 2560 × 1440 passed [the first-minute route](../dm/verify/bench/entry_minute.scn) on the development host. The cold runs still had a 458–493 ms frame near first world rendering. No game pipeline or library creation was counted in those frames.
 - **Commit:** 46578a2, c3e2693
 - **Measured:** Warm compiles about 2 in 1000 frames (M6, 2026-10-27). The seed's routes since 2026-11-11 include one that casts every skill of the Warlock (`bench/skill_tour.scn`): a skill's effects use pipelines no walk through the areas builds, and that route alone added 117 rows (87 to 116 new ones per picture setting). The same route for the seven other classes added 273 more (17 to about 100 a class), and a second recording of every class 15 more (Paladin and Druid only: a few of their effects vary from run to run); the seed holds 1,145 rows.
 - **Status:** confirmed

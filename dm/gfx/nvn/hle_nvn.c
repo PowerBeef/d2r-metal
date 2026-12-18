@@ -28,6 +28,7 @@
 #include "nvn_timestamp.h"
 #include "nvn_adaptive_pace.h"
 #include "../../host/front.h"
+#include "../../host/dm_events.h"
 #include "nvn_dirty.h"
 #include <mach/mach_time.h>
 #include <mach/mach.h>
@@ -1811,12 +1812,16 @@ int (*g_nvn_loadscreen_up)(void);   // 宿主登记：读取画面此刻是否�
 NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     (void)q; win_t *o = (win_t *)w; o->presents++;
     static uint64_t prev_in, prev_out, prev_pass, prev_draw;
-    // Loading screen on first entering a run: if the pipeline warm-up's foreground rows (the seed's rows before its background marker, and the
-    // player's own manifest) are not built yet, wait for them here (at most 15 s; the loading screen stays a bit longer), so the run does not start
-    // by compiling those pipelines on the submit thread. The seed's background rows (later acts) keep building during play. When the foreground
-    // rows finished long ago this passes with a single check
-    { static int gate;
-      if (!gate && g_nvn_loadscreen_up && g_nvn_loadscreen_up()) { gate = 1; int ms = mtl_warm_wait(15000); if (ms) LOG("[nvn] 进局读取画面等管线预热 %d ms", ms); } }
+    // A long first-load pause on Mac can return the session to the menu.
+    // Give foreground pipelines a short head start. Workers continue after the deadline.
+    static int gate;
+    if (!gate && g_nvn_loadscreen_up && g_nvn_loadscreen_up()) {
+        gate = 1;
+        const int budget_ms = TARGET_OS_OSX ? 2000 : 15000;
+        int ms = mtl_warm_wait(budget_ms);
+        DM_EV("pipeline_wait", "budget_ms:d waited_ms:d", budget_ms, ms);
+        if (ms) LOG("[nvn] loading screen waited for the pipeline warm-up %d ms", ms);
+    }
     present_cfg(o);
     gfx_enter();
     uint64_t t0 = now_ns();

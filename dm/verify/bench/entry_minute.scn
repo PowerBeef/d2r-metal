@@ -1,0 +1,41 @@
+# Verify session entry for a full minute, including a return to the menu that exits cleanly.
+name entry_minute
+save warlock
+timeout 200
+env DM_GAME_SEED=305419896
+
+enter_game
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+mark town
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+sleep 5
+expect_state in_game=true area=1 hp>=1 ev_dropped=0 timeout=3
+mark end
+quit
+check no_event game_leave
+check no_event panel name=FatalErrorPanel
+check no_red
+check no_red_log
+check saves_valid
+check exit 0

@@ -157,9 +157,40 @@ __attribute__((weak)) float dm_env_ibl_intensity(void) { return 1.0f; }   // the
 int mtl_rt_supported(void) { static int c = -1; if (c < 0) { id<MTLDevice> d = MTLCreateSystemDefaultDevice(); c = [d supportsRaytracing] && [d supportsFamily:MTLGPUFamilyApple9]; } return c; }
 static int g_rtx_on;   // read at the start of each submission
 int rtx_want(void) { return g_rtx_on; }
+#if TARGET_OS_OSX
+// Prepare only the immutable library. The submit thread still owns every scene resource.
+static id<MTLLibrary> g_rt_library;
+static void rtx_prewarm(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id<MTLDevice> device = g_dev;
+        dispatch_async(g_aux_q, ^{ @autoreleasepool {
+            uint64_t start = bp_now();
+            id<MTLLibrary> lib = [device newLibraryWithSource:@(g_rtx_msl) options:nil error:NULL];
+            if (!lib) return;  // rtx_init retries with normal error reporting
+            host_built(0, start, "ray tracing (prebuilt)");
+            os_unfair_lock_lock(&g_aux_lk);
+            g_rt_library = lib;
+            os_unfair_lock_unlock(&g_aux_lk);
+        } });
+    });
+}
+#endif
 static int rtx_init(void) {
     if (g_rtx.inited) return !g_rtx.bad; g_rtx.inited = 1;
-    NSError *e = nil; id<MTLLibrary> lib = [g_dev newLibraryWithSource:@(g_rtx_msl) options:nil error:&e]; id<MTLFunction> fn = [lib newFunctionWithName:@"rt_shadow"], fa = [lib newFunctionWithName:@"rt_ao"], fb = [lib newFunctionWithName:@"rt_ao_blur"];
+    // These host pipelines are outside the game's warm-up counters.
+    uint64_t start_ns = bp_now();
+    NSError *e = nil; id<MTLLibrary> lib = nil;
+#if TARGET_OS_OSX
+    os_unfair_lock_lock(&g_aux_lk);
+    lib = g_rt_library;
+    os_unfair_lock_unlock(&g_aux_lk);
+    if (lib.device != g_dev) lib = nil;
+#endif
+    int prebuilt = lib != nil;
+    if (!lib) lib = [g_dev newLibraryWithSource:@(g_rtx_msl) options:nil error:&e];
+    uint64_t library_ns = bp_now() - start_ns;
+    id<MTLFunction> fn = [lib newFunctionWithName:@"rt_shadow"], fa = [lib newFunctionWithName:@"rt_ao"], fb = [lib newFunctionWithName:@"rt_ao_blur"];
     g_rtx.kpso = fn ? [g_dev newComputePipelineStateWithFunction:fn error:&e] : nil;
     { id<MTLFunction> fz = [lib newFunctionWithName:@"rt_nop"]; g_rtx.noppso = fz ? [g_dev newComputePipelineStateWithFunction:fz error:&e] : nil; }
     { id<MTLFunction> fk = [lib newFunctionWithName:@"rt_shadow_blur"]; g_rtx.kblurpso = fk ? [g_dev newComputePipelineStateWithFunction:fk error:&e] : nil; g_rtx.kraw = [g_dev newBufferWithLength:(NSUInteger)3840 * 2160 options:MTLResourceStorageModePrivate]; const char *kh = getenv("DM_RT_KEY_HALF"), *su = getenv("DM_RT_SUN"); g_rtx.key_shift = kh ? atoi(kh) > 0 : 1; g_rtx.sun = su ? (float)atof(su) : 0.03f; if (g_rtx.kraw) res_add(g_rtx.kraw);
@@ -187,6 +218,8 @@ static int rtx_init(void) {
     g_rtx.blas = [NSMutableDictionary dictionary];
     const char *b = getenv("DM_RT_BIAS"); g_rtx.bias = b ? (float)atof(b) : 0.02f; g_rtx.mode = g_rtx_on;
     MLOG("ray tracing: on, ray start %.3f toward the light", g_rtx.bias);
+    DM_EV("rt_init", "frame:u prebuilt:d library_ms:f total_ms:f", (unsigned long long)atomic_load(&g_cur_frame),
+          prebuilt, library_ns / 1e6, (bp_now() - start_ns) / 1e6);
     return 1;
 }
 // A moving draw's capture pipeline: the shader's dm_capture entry, no rasterization. Built on the background queue, as mv_pso
@@ -515,7 +548,13 @@ static void rtx_sub_begin(void) {
     g_rtx_lv = dm_video_rt_level();
     int on = dm_video_rt(); if (on == g_rtx_on) return;
     g_rtx_on = on; MLOG("ray tracing: %s", on ? "wanted" : "no longer wanted");
-    if (on) { g_rtx.mode = on; return; }
+    if (on) {
+#if TARGET_OS_OSX
+        if (g_aux_q) rtx_prewarm();
+#endif
+        g_rtx.mode = on;
+        return;
+    }
     rtx_mask_off();
     if (!g_rtx.inited) return;
     for (NSNumber *k in g_rtx.blas) fg_bury(g_rtx.blas[k]->as);

@@ -340,6 +340,14 @@ int main(void) { @autoreleasepool { setvbuf(stdout, NULL, _IONBF, 0);
               what, (unsigned long long)(hl1 - hl0), wl, (unsigned long long)(hp1 - hp0), wp, (unsigned long long)(l1 - l0), (unsigned long long)(p1 - p0)); } while (0)
         int mfx = mtl_mfx_supported();
         CHECK(pre_lib(0) && pre_lib(1), "the prebuild left the present's and the 3D write-back's libraries ready");
+#if TARGET_OS_OSX
+        if (mtl_rt_supported()) {
+            CHECK(!g_rt_library, "the helper queue leaves ray tracing alone until requested");
+            HOST_DELTA("ray library", (rtx_prewarm(), dispatch_sync(g_aux_q, ^{}), 0), 1, 0);
+            CHECK(g_rt_library.device == g_dev && !g_rtx.inited, "library ready without creating scene resources");
+            HOST_DELTA("ray library already requested", (rtx_prewarm(), dispatch_sync(g_aux_q, ^{}), 0), 0, 0);
+        }
+#endif
         HOST_DELTA("the prebuild (two libraries; a throwaway scaler per format where MetalFX exists)", (aux_prebuild(), 0), 2, mfx ? 2 : 0);
         HOST_DELTA("present, on the prebuilt library", (present_pipeline(MTLPixelFormatBGRA8Unorm), 0), 0, 2);
         HOST_DELTA("present, the same format again", (present_pipeline(MTLPixelFormatBGRA8Unorm), 0), 0, 0);

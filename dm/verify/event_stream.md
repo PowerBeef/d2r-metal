@@ -37,6 +37,8 @@ UTF-8, one object per line, terminated by `\n`, written with a single `write()` 
 | `boot` | `stage`: `host_loaded` (`mods` = module count), `module_inits`, `nnmain`, `front_end` | Boot stages: modules loaded and relocated, module init arrays done, entering `nnMain`, the game's first `FrontEndNavigation ToFrontEnd`. |
 | `main_menu` | | `PanelManager OpenPanel MainMenuButtonRibbon` (every time it opens). |
 | `game_enter` | | `FrontEndNavigation ToGame`. |
+| `pipeline_wait` | `budget_ms`, `waited_ms` | First loading screen only. Elapsed time includes scheduling and rounding. Zero means the foreground work was already done. The worker threads continue after the wait. |
+| `rt_init` | `frame`, `prebuilt`, `library_ms`, `total_ms` | Successful ray-tracing setup on the submit thread. `prebuilt=1` means the helper queue supplied the library. Total wall time includes obtaining the library, pipelines and initial resources. It excludes background compilation, subsequent scene builds and GPU execution. |
 | `loading_done` | | The loading screen is unloaded after `game_enter` (`UnloadPanel LoadScreenPanel`). |
 | `pause_open` | `name` | `OpenPanel PauseLayout…` (in a game the page is `PauseLayoutGarden`). |
 | `game_leave` | | `FrontEndNavigation ToFrontEnd` after a game. |

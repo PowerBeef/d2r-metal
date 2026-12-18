@@ -4,18 +4,29 @@
 
 ## Current work
 
-**3. Safe upgrades · in progress.** The 1.0.35.0 development candidate runs in a private test root. Its launcher asks for the target game files on Update and offers Back to the installed game. The installer checks an extracted source before replacing an incomplete target. Same-volume app replacement now keeps a recovery record. The tagged v2.1.0 engine and synthetic apps passed interrupted upgrade, cleanup, recovery, retry and revert. The real older extracted update was rejected before writing the target. An isolated copy of the new update passed import and resume.
+**5. Stable scene changes · graphics error [#1](https://github.com/PowerBeef/d2r-metal/issues/1).** Keep this issue open. The startup checks below cover a stationary character in town. They leave the GPU hang during scene changes and the reports of white terrain unresolved.
 
-**Next action** — Rehearse a full install and upgrade with actual app and tools packs in disposable roots when a matching package set is available. Record the exact inputs. Compare a copied v2.1.0 character, stash, gold, settings and save paths before and after relaunch. Test stopping, repair, rollback and self-update. Validate the launcher UI and cross-volume or relocated installs separately. The same-volume tests do not cover those paths. Keep release signing and publication separate. While waiting for packages, start item 4 on the verified development build.
+**Next action** — Check that the development host can identify the first unfinished GPU submission, scene builds and ray dispatches. On the M6 at 60 Hz, use the same 18 transitions including the Den of Evil with Full, rays off and frame generation off. Stop on a failure. Keep validation separate from timing and reserve a separate entry test for the packaged app.
+
+### Waiting for release packages
+
+**3. Safe upgrades · partially verified.** The 1.0.35.0 development candidate runs in a private test root. Its launcher asks for the target game files on Update and offers Back to the installed game. The installer checks an extracted source before replacing an incomplete target. Same-volume app replacement now keeps a recovery record. The tagged v2.1.0 engine and synthetic apps passed interrupted upgrade, cleanup, recovery, retry and revert. The real older extracted update was rejected before writing the target. An isolated copy of the new update passed import and resume.
+
+Rehearse a full install and upgrade with actual app and tools packs in disposable roots when a matching package set is available. Record the exact inputs. Compare a copied v2.1.0 character, stash, gold, settings and save paths before and after relaunch. Test stopping, repair, rollback and self-update. Validate the launcher UI and cross-volume or relocated installs separately. The same-volume tests do not cover those paths. Keep release signing and publication separate.
 
 ### Completed development checks
 
 - **1. Keep the recorder fix.** Reproduced an index published with only one of two payloads. The writer now waits for accepted GPU copies, writes at the assigned offsets and withholds the final index on failure. [Native tests](../dm/gfx/tests/t_framerec.m) exercise late and reordered feedback, failed copies, write errors and drops. All 14 [motion tests](../dm/verify/test_motion_scan.py) passed. A four-second M6 movement capture had 240 ordered frames, split evenly between real and generated, zero drops and no Metal API validation messages. This confirms recording integrity only.
 - **2. Keep the isolated build.** Restored 1,415 verified sources, applied the checkpoint and recorder changes and built a fresh command-line host. The active profile passed all 11 checks including rewrite equivalence. The candidate entered play as a Warlock. Both PC repairs survived relaunch with 1,277 gold and three items at full durability. The [version checks](../dm/tools/test_release_identity.py) exposed five stale guides, corrected in the private copy. Launcher core and installer tests passed. The Metal compiler, pinned SPIRV-Cross and a matching local signing identity are available. Release packages, notarization and release gates remain unverified.
+- **4. Keep the Mac startup changes.** A forced pipeline backlog produced a fatal panel and returned to the menu after 15,001 ms despite exit code zero. With a two-second budget the character stayed in game after a 2,001 ms wait. The [first-minute scenario](../dm/verify/bench/entry_minute.scn) passed on three fresh Metal caches and three warm repeats with both changes. The longest normal wait was 273 ms. Delaying the helper by 30 seconds exercised the synchronous fallback. Both fault tests on the final code passed Metal validation.
+
+### First-use ray tracing on the M6
+
+At 2560 × 1440 the longest cold frame took 458–493 ms across three runs with the shorter wait alone. With rays off it took 89 ms in one run, with frame generation off it took 473 ms in another. A diagnostic build spent 480 ms setting up rays, including 327 ms compiling the library. With compilation on the helper queue, setup took 137–153 ms and the longest frame took 152–179 ms cold and 60–76 ms warm. A hitch remains. These were sequential development runs. Use the interleaved comparison below before making performance claims.
 
 ## Release baseline
 
-As of 17 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/0c22532) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
+As of 17 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/d0dd056) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
 
 ## Queue
 

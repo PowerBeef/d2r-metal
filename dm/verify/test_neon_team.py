@@ -57,6 +57,12 @@ class ReleaseTeam(unittest.TestCase):
         if args[-1] == "/model":
             return {"command": {"data": {"id": self.model, "effort": "xhigh"}}}
         self.assertIn("--disable-slash-commands", args)
+        self.assertIn("ToolName check_edit", args[-1])
+        example = (
+            args[-1].split("ToolName check_edit, Arguments ", 1)[1].split("}. ", 1)[0]
+            + "}"
+        )
+        self.assertEqual(set(json.loads(example)), {"label", "before", "after"})
         self.assertNotIn(team.PILOT["task"], str(args))
         if self.receipt:
             (root / "receipt").write_text(self.receipt)

@@ -161,8 +161,10 @@ case "$mode" in
     run_check formats timeout 60 dm/gfx/tex/tests/t_fmt_mtl
     run_check host timeout 300 make -C dm/host dmhost
     gfx=(t_nvn t_builtin t_deswz_gpu t_pace t_timestamp t_presproj t_fgpace t_adaptive_pace)
-    run_check gfx-build timeout 300 make -C dm/gfx/tests -j4 "${gfx[@]}" t_framerec
+    validated=(t_pso_warm t_rt_geometry)
+    run_check gfx-build timeout 300 make -C dm/gfx/tests -j4 "${gfx[@]}" "${validated[@]}" t_framerec
     for test in "${gfx[@]}"; do run_check "$test" timeout 90 "dm/gfx/tests/$test"; done
+    for test in "${validated[@]}"; do run_check "$test" timeout 90 env MTL_DEBUG_LAYER=1 "dm/gfx/tests/$test"; done
     for case_name in late early gpu io drop; do
       run_check "t_framerec-$case_name" timeout 90 env MTL_DEBUG_LAYER=1 dm/gfx/tests/t_framerec "$case_name"
     done

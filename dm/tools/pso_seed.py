@@ -28,6 +28,7 @@
 # norm_row and pso_key_norm must change together (t_pso_skey and test_pso_seed.py check both against one hash).
 import argparse
 import json
+import math
 import os
 import re
 import struct
@@ -177,6 +178,7 @@ def count(rows):
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')
 ALLOW = os.path.join(DM, 'gfx', 'nvn', 'pso_allow.tsv')
 TOWN = os.path.join(DM, 'verify', 'bench', 'town_loop.scn')
+ENTRY = os.path.join(DM, 'verify', 'bench', 'entry_minute.scn')
 COMBAT = os.path.join(DM, 'verify', 'bench', 'combat.scn')
 SKILLS = os.path.join(DM, 'verify', 'bench', 'skill_tour.scn')   # the generated Warlock casts every skill of the class (save_ref_warlock_hero)
 CLASS_ROUTES = ('ama', 'sor', 'nec', 'pal', 'bar', 'dru', 'ass')   # the other classes: their routes and heroes come from skill_routes.py
@@ -455,6 +457,11 @@ def du(path):
     return n
 
 
+def metal_cache_bytes(root):
+    """A new bundle can create cache files before Metal has compiled anything."""
+    return sum(du(os.path.join(root, name)) for name in ('com.apple.metal', 'com.apple.metalfe'))
+
+
 def cache_dir():
     import subprocess   # noqa: PLC0415
     return subprocess.run(['getconf', 'DARWIN_USER_CACHE_DIR'], capture_output=True, text=True, check=True).stdout.strip()
@@ -542,6 +549,46 @@ def nvn_series(path):
                 try: out.setdefault(int(p[0]), {})[p[1][1:]] = float(p[2])
                 except ValueError: pass
     return out
+
+
+def entry_report(events, rows):
+    """Validate the first-minute route and isolate stalls inside its actual frame interval."""
+    milestones = []
+    wait = None
+    last = 0.0
+    for seq, event in enumerate(events):
+        stamp = event['t']
+        if event['seq'] != seq or not math.isfinite(stamp) or stamp < last:
+            raise ValueError('missing or out-of-order entry event')
+        last = stamp
+        kind = event['ev']
+        if kind in ('fatal', 'gpu_lost', 'game_leave') or event.get('name') == 'FatalErrorPanel':
+            raise ValueError(f"session failed at {stamp}s ({event.get('name', kind)})")
+        if kind == 'main_menu' and milestones:
+            raise ValueError('returned to the menu after entry')
+        if kind == 'pipeline_wait':
+            if wait is not None or type(event['waited_ms']) is not int or event['waited_ms'] < 0:
+                raise ValueError('invalid first loading wait')
+            wait = event['waited_ms']
+        if kind in ('game_enter', 'loading_done', 'mark', 'exit'):
+            milestones.append(event)
+    if [e['ev'] for e in milestones] != ['game_enter', 'loading_done', 'mark', 'mark', 'exit']:
+        raise ValueError('expected one complete game session')
+    _, ready, start, end, stop = milestones
+    # The event clock is logged to milliseconds. Avoid rounding a full minute down on subtraction.
+    elapsed_ms = round(1000 * end['t']) - round(1000 * start['t'])
+    if start['name'] != 'town' or end['name'] != 'end' or stop['code'] != 0 or elapsed_ms < 60000:
+        raise ValueError('incomplete first minute or unsuccessful shutdown')
+    lo, hi = start['frame'], end['frame']
+    if not 0 <= lo < hi or hi - lo > len(rows):
+        raise ValueError('invalid first-minute frame range')
+    frames = [rows.get(i, {}) for i in range(lo, hi)]
+    if any('frame_ms' not in row or not math.isfinite(row['frame_ms']) or row['frame_ms'] < 0 for row in frames):
+        raise ValueError('missing or invalid first-minute timing')
+    slow = [row for row in frames if row['frame_ms'] > 50]
+    return {'ready_s': ready['t'], 'waited_ms': wait, 'frames': len(frames),
+            'worst_ms': max(row['frame_ms'] for row in frames), 'over_50_ms': len(slow),
+            'with_creations': [row['frame_ms'] for row in slow if row.get('pso_new') or row.get('lib_new')]}
 
 
 def run_marks(path):
@@ -756,9 +803,19 @@ def cold_mac(a, out, env, stamp, plan):
     res['cache_after_bytes'] = du(cache)
     log = os.path.join(run, 'support', 'Logs', 'host.log')
     with open(log, encoding='utf-8', errors='replace') if os.path.exists(log) else open(os.devnull, encoding='utf-8') as f: text = f.read()
-    res.update(cold_summary(text, nvn_series(os.path.join(run, 'nvn.tsv')), run_marks(os.path.join(run, 'events.ndjson'))))
+    frames = nvn_series(os.path.join(run, 'nvn.tsv'))
+    events = os.path.join(run, 'events.ndjson')
+    res.update(cold_summary(text, frames, run_marks(events)))
     res['scenario_ok'] = r['ok']; res['reason'] = r.get('reason'); res['disturbed'] = r.get('disturbed') or []
-    res['cold_ok'] = res['cache_after_bytes'] > 0
+    res['metal_cache_bytes'] = metal_cache_bytes(cache)
+    res['cold_ok'] = res['metal_cache_bytes'] > 0
+    if r['ok'] and os.path.realpath(a.route) == os.path.realpath(ENTRY):
+        try:
+            with open(events, encoding='utf-8') as stream:
+                res['entry'] = entry_report((json.loads(line) for line in stream), frames)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            res['scenario_ok'] = False
+            res['reason'] = f'invalid first-minute evidence ({exc})'
     return res
 
 
