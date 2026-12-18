@@ -46,6 +46,10 @@ class ReleaseIdentity(unittest.TestCase):
         versions = re.findall(r"not from version (1\.0\.[0-9]+\.0) ", reason)
         self.assertEqual(len(versions), 1, reason)
         update = versions[0]
+        self.assertIn(
+            f'requiredUpdate = "{update}"',
+            (SWIFT / "LauncherCore/GameFileCheck.swift").read_text(),
+        )
         self.assertIn(f"({install.VERSION})", reason)
         self.assertIn(
             f'Update {update}"', (SWIFT / "D2RMetalLauncher/Views.swift").read_text()

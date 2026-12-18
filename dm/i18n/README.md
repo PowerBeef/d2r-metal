@@ -15,6 +15,8 @@ The table is read by `dm/ios/tools/dm_i18n.py`, which does two things with it:
 - **Text drawn inside the game**: when the overlay is built, every row is appended to the game's string table, with Chinese in the Simplified and Traditional Chinese columns, Spanish in esES / esMX, Russian in ruRU, Korean in koKR and English in all the remaining languages. Layouts write `@key`, and the host fetches by key with `dm_str`. Switching language is done by the game itself.
 - **Text drawn outside the game** (system alerts, the resource download page and so on): it generates `dm/host/dm_i18n_tab.h`, which is compiled in and read by key with `dm_ui`.
 
+Keys starting with `dmLauncher` belong only to the standalone Mac launcher. Its generated Swift constants use the English column to match the existing launcher. These keys never receive game string IDs. After editing them, run `python3 dm/ios/tools/dm_i18n.py --launcher > dm/launcher/Sources/LauncherCore/LauncherText.swift`. The usual `--check` verifies both generated files.
+
 The lookup interface is in `dm/host/dm_i18n.h`.
 
 ## Adding a UI string

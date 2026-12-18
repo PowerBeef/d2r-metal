@@ -2,7 +2,7 @@
 # Builds a launcher release on this Mac (GitHub has no macOS 27 runners; docs/LAUNCHER.md): the tools pack, the runtime pack and the signed, notarized
 # D2R Metal Launcher, then a draft GitHub release holding them with the signed manifest. Publishing the draft stays the maintainer's step (on github.com,
 # or gh release edit v<version> --draft=false), followed by release_mac.sh --check-latest.
-# Usage: release_mac.sh <version> [--unsigned] [--no-upload] [--notes <file>] [--out <dir>] [--min-build <n>] [--replace-draft] [--update-nuget-pins]
+# Usage: release_mac.sh <version> [--unsigned] [--no-upload] [--notes <file>] [--out <dir>] [--min-build <n|current>] [--replace-draft] [--update-nuget-pins]
 #        release_mac.sh --check-latest
 #   <version>     e.g. 1.0.0 (tag v<version>). Built from the committed HEAD in a temporary worktree: uncommitted changes and the three files ./setup.sh
 #                 rewrites never enter a release. The build number is the commit count (monotonic, what update checks compare); an upload needs HEAD
@@ -14,7 +14,7 @@
 #   --no-upload   build everything into <out> and stop before GitHub (a signed dry run still notarizes: it uploads the app to Apple's notary service)
 #   --notes       the release notes (Markdown): the GitHub release body as is; the manifest, which the launcher's "What's new" card shows, gets them
 #                 without the sections about the release page itself (## Install, ## Update, ## Files)
-#   --min-build   the oldest launcher build that may install this release (default: LAUNCHER_MIN_BUILD in dm/tools/install.py)
+#   --min-build   oldest permitted launcher, or current for a local game migration rehearsal. Uploads enforce the migration minimum.
 #   --replace-draft  delete a draft v<version> left by an earlier run (never a published release) before uploading
 #   --update-nuget-pins  record the NuGet packages of this build in dm/tools/release_nuget.tsv instead of refusing a change
 #   --check-latest   after publishing: GitHub's "latest release" (the launcher and the in-game notice read it) must be a D2R Metal release
@@ -76,7 +76,10 @@ COMMIT=$(git -C "$REPO" rev-parse --short HEAD); BUILD=$(git -C "$REPO" rev-list
 if [ -n "$UPLOAD" ]; then
   git -C "$REPO" fetch -q origin main || die "cannot fetch origin/main"
   git -C "$REPO" merge-base --is-ancestor HEAD origin/main || die "HEAD ($COMMIT) is not on origin/main: push it first (a release is built from the public trunk)"
-  PUBLISHED=$(gh api "repos/$GH_REPO/releases?per_page=30" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("v")) | .tag_name] | .[]' | while read -r t; do
+  TAGS=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name | select(startswith("v"))') || die "cannot check published versions"
+  if grep -Fixq "v$VERSION" <<< "$TAGS"; then die "a published release already uses this runtime folder"; fi
+  PUBLISHED=$(printf '%s\n' "$TAGS" | while read -r t; do
+    [ -n "$t" ] || continue
     curl -fsSL "https://github.com/$GH_REPO/releases/download/$t/manifest.json" 2>/dev/null | /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin)["build"])' 2>/dev/null || true
   done | sort -n | tail -1)
   [ "$BUILD" -gt "${PUBLISHED:-0}" ] || die "build $BUILD is not above the newest published release's ($PUBLISHED): updates would not see it"
@@ -92,8 +95,21 @@ cleanup() { git -C "$REPO" worktree remove --force "$WT" > /dev/null 2>&1 || tru
 trap cleanup EXIT
 git -C "$REPO" worktree add --detach "$WT" HEAD > /dev/null
 mkdir -p "$OUT" "$CACHE"
-MIN_BUILD=${MIN_BUILD:-$(sed -n 's/^LAUNCHER_MIN_BUILD = \([0-9][0-9]*\).*/\1/p' "$WT/dm/tools/install.py")}
+DEFAULT_MIN=$(sed -n 's/^LAUNCHER_MIN_BUILD = \([0-9][0-9]*\).*/\1/p' "$WT/dm/tools/install.py")
+[[ $DEFAULT_MIN =~ ^[0-9]+$ ]] || die "missing LAUNCHER_MIN_BUILD"
+if [ -n "$UPLOAD" ]; then
+  # The previous launcher knows only its own game folder. Make it update itself before it can start a migration.
+  PRIOR="$WORK/prior"
+  gh release download --repo "$GH_REPO" --dir "$PRIOR" --pattern manifest.json --pattern manifest.json.sig || die "cannot read the latest release"
+  swiftc -swift-version 6 "$WT"/dm/launcher/Sources/LauncherCore/*.swift "$WT/dm/tools/check_previous.swift" -o "$WORK/check_previous"
+  "$WORK/check_previous" "$PRIOR/manifest.json" || die "cannot verify the previous manifest"
+  FLOOR=$(/usr/bin/python3 -I "$WT/dm/tools/upgrade_manifest.py" "$PRIOR/manifest.json" --minimum "$(head -1 "$WT/dm/PRODUCT")" "$BUILD") || die "cannot determine the upgrade path"
+  if [ "$FLOOR" -gt "$DEFAULT_MIN" ]; then DEFAULT_MIN=$FLOOR; fi
+fi
+MIN_BUILD=${MIN_BUILD:-$DEFAULT_MIN}
+if [ "$MIN_BUILD" = current ]; then MIN_BUILD=$BUILD; fi
 [[ $MIN_BUILD =~ ^[0-9]+$ ]] || die "no minimum launcher build (--min-build, or LAUNCHER_MIN_BUILD in dm/tools/install.py)"
+[ "$MIN_BUILD" -ge "$DEFAULT_MIN" ] && [ "$MIN_BUILD" -le "$BUILD" ] || die "minimum launcher must be in $DEFAULT_MIN..$BUILD"
 say "release $VERSION build $BUILD from $COMMIT → $OUT${UNSIGNED:+ (unsigned test release)}; launchers from build $MIN_BUILD"
 
 # ---- tools pack (versioned apart; rebuilt only for a new tools_version) ----
@@ -302,6 +318,9 @@ fi
 
 # ---- the release's description, signed, and the in-game notice ----
 write_manifest "$OUT/manifest.json" 1
+if [ -n "$UPLOAD" ]; then
+  /usr/bin/python3 -I "$WT/dm/tools/upgrade_manifest.py" "$PRIOR/manifest.json" --candidate "$OUT/manifest.json" || die "unsafe upgrade manifest"
+fi
 if [ -n "$SIGNKEY" ]; then
   swift "$HERE/manifest_sign.swift" sign "$OUT/manifest.json" || die "the manifest could not be signed"
   swift "$HERE/manifest_sign.swift" verify "$OUT/manifest.json" "$OUT/manifest.json.sig" "$(swift "$HERE/manifest_sign.swift" public)" || die "the manifest signature does not verify"

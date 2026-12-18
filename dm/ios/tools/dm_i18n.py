@@ -32,7 +32,7 @@ BYTE_LIMITS = (
 # Keys may only contain letters and digits: the layout's "@key" parsing stops at _ (@dmCustom_auto_mana was shown as "missing string_auto_mana", measured in the iOS package on a Mac)
 # Keys that must show Chinese characters in the English UI as well (the language row of the Custom page: someone who switched to the wrong language has to be able to read it). Only allowed on text controls that specify the global font BlizzardGlobal -- the default font of the English UI has no Chinese characters
 EN_HAS_ZH = {'dmCustomLangZh', 'dmCustomLangHintZh'}
-def rows():
+def rows(*, launcher=False):
     """[(键, 中文, English, Español, Español MX, Русский, 한국어)]；Español MX 空 = 同 Español。"""
     out = []
     with open(TABLE, encoding='utf-8') as f:
@@ -53,7 +53,16 @@ def rows():
             out.append((k, zh, en, es, mx, ru, ko))
     ks = [r[0] for r in out]
     if len(set(ks)) != len(ks): raise SystemExit('dm_i18n：键重复：%s' % sorted({k for k in ks if ks.count(k) > 1}))
-    return out
+    # Launcher-only strings never acquire game string IDs or change the host table.
+    return [row for row in out if row[0].startswith('dmLauncher') == launcher]
+
+def launcher_source():
+    """Use the English column to match the standalone Mac launcher's language."""
+    lines = ['// Generated Mac launcher text from dm/i18n/ui_text.tsv by dm_i18n.py --launcher.',
+             'public enum LauncherText {']
+    for key, _, english, *_ in rows(launcher=True):
+        lines.append(f'    public static let {key} = {json.dumps(english, ensure_ascii=False)}')
+    return '\n'.join(lines + ['}', ''])
 
 def build(romfs, outdir, repl):
     """repl：前面步骤已换的 {包内逻辑路径: 本地文件}。返回 ({包内逻辑路径: 本地文件}, 条数)。 | repl: {logical path in the package: local file} already replaced by earlier steps. Returns ({logical path in the package: local file}, entry count)."""
@@ -85,8 +94,13 @@ def header():
 if __name__ == '__main__':
     import sys
     if sys.argv[1:] == ['--header']: sys.stdout.write(header())
+    elif sys.argv[1:] == ['--launcher']: sys.stdout.write(launcher_source())
     elif sys.argv[1:] == ['--check']:   # 单测：表与入库的头文件一致 | unit test: the table matches the checked-in header file
         h = os.path.join(HERE, '..', '..', 'host', 'dm_i18n_tab.h')
         if open(h, encoding='utf-8').read() != header(): raise SystemExit('dm_i18n：dm/host/dm_i18n_tab.h 过期，重跑 python3 dm/ios/tools/dm_i18n.py --header > dm/host/dm_i18n_tab.h')
+        swift = os.path.join(HERE, '..', '..', 'launcher', 'Sources', 'LauncherCore', 'LauncherText.swift')
+        with open(swift, encoding='utf-8') as source:
+            if source.read() != launcher_source():
+                raise SystemExit('【红】 Regenerate LauncherText.swift with dm_i18n.py --launcher')
         print('dm_i18n OK %d 条' % len(rows()))
     else: raise SystemExit('用法：dm_i18n.py --header | --check')

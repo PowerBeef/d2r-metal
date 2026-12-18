@@ -9,7 +9,7 @@ The launcher installs D2R Metal on your Mac from your own game files and keeps i
 - **One of these:**
   - the game packages (`.nsp` or `.xci`: the base game and the 1.0.34.0 update) and your console's `prod.keys`;
   - or a folder where they are already extracted (`ExeFS` and `RomFS`, as `dm/tools/extract_game.sh` or `./setup.sh` leave them).
-- **About 30 GB of free disk space while installing from packages** (about 11 GB afterwards; an extracted folder on the same disk needs about 3 GB, and so does an update) and an internet connection to github.com.
+- **About 30 GB of free disk space while installing from packages** (about 11 GB afterwards; an extracted folder on the same disk needs about 3 GB, and so does an update that reuses installed game data) and an internet connection to github.com.
 
 ## Install
 
@@ -45,9 +45,10 @@ it some other way (a Dock icon kept from an earlier session, say), it opens the 
   app's identity, build and the project's Developer ID signature), swaps it into its own place in one step, keeps the old one
   (`build/launcher-previous.noindex`) and restarts. A launcher run from its disk image, or from a folder it cannot write to, says so and links to the
   releases page instead; move it to Applications to let it update itself.
+- If an update needs newer game files, **Play** keeps your installed version available. Choose **Update…** to see the required version and select your own files, or **Back to installed game** to defer. If the required files are already installed, you can continue with **Update**. Back up your characters and settings before playing on a new game version.
 - An update downloads the new release and redoes only what that release changed. Usually that is only the app itself (seconds). A release that changes the shader translation redoes it and the compile (a few minutes).
 - **Quit D2R Metal first:** an update, a repair or going back changes the game's files, so while the game runs the launcher asks you to quit it (leave your game first so your progress is saved).
-- **Previous Version** (under Manage) restores the app from before the last update. The version you went back from is then offered under Manage (**Update to …**) instead of as the main button, until a newer one comes out.
+- **Previous Version** (under Manage) restores the app from before the last update. Saves stay where they are. Keep newer saves separate and use your pre-update backup with the older game. The version you went back from is then offered under Manage (**Update to …**) instead of as the main button, until a newer one comes out.
 - There is one channel: the release GitHub shows as the project's latest. **Check for Updates** (under Manage, or in the app menu) asks GitHub again.
 - **After a macOS update**, macOS's Metal compiler is new, so the game compiles its shaders again the first time it starts. A small window shows the progress for a few minutes; this happens once.
 
@@ -149,8 +150,7 @@ dm/tools/release_mac.sh 1.0.0 --unsigned         # a local test release in $DM_R
 dm/tools/release_mac.sh 1.0.0 --no-upload        # a signed dry run (it still notarizes: the app goes to Apple's notary service)
 ```
 
-- An upload needs HEAD on `origin/main` and a build above every published release's. `--min-build` sets the oldest launcher that may install the
-  release (default: `LAUNCHER_MIN_BUILD` in `install.py`). A draft left by a failed run is replaced with `--replace-draft`.
+- An upload needs HEAD on `origin/main` and a build above every published release's. The [upgrade check](releases/mac-upgrade.md) verifies the previous manifest using the launcher's public keys. A change in game data requires the current launcher build. Later releases preserve that minimum or raise it. Use `--min-build current` for a local migration rehearsal. A draft left by a failed run is replaced with `--replace-draft`.
 - The release's packs pass `dm/tools/macho_deps.py` (every library they load is macOS's or their own, `@rpath` resolved), carry every license
   text (`docs/THIRD_PARTY_NOTICES.md`), and are built from pinned inputs (checksums for the Python build, its license archive, the .NET SDK,
   the wheels, the NuGet packages, spirv-cross and the hactool commit).
@@ -165,7 +165,9 @@ dm/tools/release_mac.sh 1.0.0 --no-upload        # a signed dry run (it still no
   "latest" (`--check-latest` says so); the README's images live in `docs/images`, not on a release.
 - **Publishing:** check the draft on github.com, then publish it (or `gh release edit v<version> --draft=false --latest`) and run `--check-latest`.
 
-**Testing the launcher against a local release:**
+**Testing the launcher against a local release**
+
+With `DM_LAUNCHER_ROOT` set, Play directs game data such as saves and settings to the root's `TestSupport` folder. Give each rehearsal a private root and a separate test bundle identifier. For an ad-hoc self-update from a real older source tag, see the [upgrade rehearsal](releases/mac-upgrade.md).
 
 ```bash
 DM_LAUNCHER_FEED=file://$HOME/dm-work/release/1.0.0/manifest.json DM_LAUNCHER_ROOT=/tmp/d2r-test \

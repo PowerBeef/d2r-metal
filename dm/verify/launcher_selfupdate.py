@@ -12,6 +12,7 @@
   4. Cleans up and checks that the installed launcher is untouched and is still the one macOS opens for the launcher's bundle id.
 
 Usage: launcher_selfupdate.py --feed file:///…/manifest.json [--launcher /Applications/D2R Metal Launcher.app] [--keep]
+For local ad-hoc feeds, --from-launcher copies an older ad-hoc build in place of the simulated build 1.
 Last lines: LAUNCHER-SELFUPDATE OK|RED, then RESULT {json}.
 """
 import argparse, base64, datetime, hashlib, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time, urllib.parse, urllib.request
@@ -81,7 +82,7 @@ def run_old(old, root, feed):
         p = subprocess.Popen([exe], env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
         try: code = p.wait(timeout=600)
         except subprocess.TimeoutExpired: p.kill(); code = -1
-    text = open(out, errors='replace').read()
+    with open(out, errors='replace') as f: text = f.read()
     return code, next((l for l in text.splitlines() if l.startswith('LAUNCHER-AUTORUN')), text[-300:])
 
 
@@ -89,22 +90,34 @@ def main(argv):
     ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
     ap.add_argument('--feed', required=True, help='the release: its manifest.json URL (file:// for a local test release)')
     ap.add_argument('--launcher', default='/Applications/' + NAME, help='the installed launcher, checked untouched')
+    ap.add_argument('--from-launcher', help='older ad-hoc launcher to copy for a private, local test feed')
     ap.add_argument('--keep', action='store_true')
     a = ap.parse_args(argv)
 
+    def local_file(url):
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme == 'file' and not parts.netloc and parts.path.startswith('/')
+
+    if a.from_launcher and not local_file(a.feed):
+        ap.error('--from-launcher is for a local ad-hoc feed only')
     with urllib.request.urlopen(a.feed) as r: m = json.load(r)
     la = m['launcher']; zip_url = la.get('url') or urllib.parse.urljoin(a.feed, la['name'])
+    if a.from_launcher and (m.get('team_id') or not local_file(zip_url)):
+        ap.error('--from-launcher requires a local ad-hoc launcher archive')
     print(f"== the launcher updating itself to {la['version']} ({la['build']})", flush=True)
     real_exe = os.path.join(a.launcher, 'Contents', 'MacOS', 'D2RMetalLauncher')
     real_sha = sha256(real_exe) if os.path.exists(real_exe) else None
     real_proc = f'{a.launcher}/Contents/MacOS/'
     real_was_running = bool(pids(real_proc))
+    if a.from_launcher and real_was_running:
+        ap.error('close the installed launcher before running the local rehearsal')
     if real_was_running: subprocess.run(['osascript', '-e', f'tell application id "{LAUNCHER_ID}" to quit'], capture_output=True); time.sleep(2)
 
     run = os.path.join(DM_ROOT, 'run', 'launcher_selfupdate', datetime.datetime.now().strftime('%Y%m%d_%H%M%S'))
     apps, root = os.path.join(run, 'Apps.noindex'), os.path.join(run, 'root')
     old = os.path.join(apps, NAME); os.makedirs(apps); os.makedirs(root)
     new_proc = f'{old}/Contents/MacOS/'
+    start_build = '?'
     try:
         # 1. the release's launcher, unpacked (the reference), and an "old" copy of it
         ref = os.path.join(run, 'ref')
@@ -114,31 +127,43 @@ def main(argv):
             check("the release's launcher zip", sha256(z) == la['sha256'], la['name'])
             subprocess.run(['ditto', '-x', '-k', z, ref], check=True)
         ref_app = os.path.join(ref, NAME)
-        subprocess.run(['ditto', ref_app, old], check=True)
-        pl = info(old); pl['CFBundleVersion'] = '1'; pl['CFBundleShortVersionString'] = '0.0.1'
-        with open(os.path.join(old, 'Contents', 'Info.plist'), 'wb') as f: plistlib.dump(pl, f)
+        subprocess.run(['ditto', a.from_launcher or ref_app, old], check=True)
+        pl = info(old)
+        if a.from_launcher:
+            if pl.get('CFBundleIdentifier') != LAUNCHER_ID or not 0 < int(pl['CFBundleVersion']) < la['build']:
+                raise ValueError('expected an older launcher')
+            subprocess.run(['codesign', '--verify', '--strict', old], check=True)
+            details = subprocess.run(['codesign', '-dv', old], capture_output=True, text=True, check=True)
+            if 'Signature=adhoc' not in details.stderr: raise ValueError('use a locally built ad-hoc launcher')
+        else:
+            pl['CFBundleVersion'] = '1'; pl['CFBundleShortVersionString'] = '0.0.1'
+            with open(os.path.join(old, 'Contents', 'Info.plist'), 'wb') as f: plistlib.dump(pl, f)
+        start_build = pl['CFBundleVersion']
         team = m.get('team_id'); ident = developer_id(team) if team else None
         # a signed release: the old launcher carries the release's Developer ID too, so it pins its own team as a player's would
         sign = ['codesign', '--force', '--deep', '--options', 'runtime', '--timestamp', '-s', ident] if ident else ['codesign', '--force', '--deep', '-s', '-']
-        subprocess.run(sign + [old], check=True, capture_output=True)
-        check('an old launcher (build 1)', info(old)['CFBundleVersion'] == '1', f"signed {'with ' + ident if ident else 'ad-hoc'}")
+        if not a.from_launcher: subprocess.run(sign + [old], check=True, capture_output=True)
+        check(f'an old launcher (build {start_build})', info(old)['CFBundleVersion'] == start_build, f"signed {'with ' + ident if ident else 'ad-hoc'}")
 
         # 2. tampered releases: refused, nothing changed
         def tampered(name, change, resign):
             d = os.path.join(run, name); os.makedirs(d)
             mb = json.loads(json.dumps(m)); mb['launcher']['url'] = zip_url; change(mb, d)
-            mp = os.path.join(d, 'manifest.json'); json.dump(mb, open(mp, 'w'))
+            mp = os.path.join(d, 'manifest.json')
+            with open(mp, 'w') as f: json.dump(mb, f)
             if resign: subprocess.run(['swift', SIGNER, 'sign', mp], check=True, capture_output=True)
-            else: open(mp + '.sig', 'w').write(base64.b64encode(b'\0' * 64).decode() + '\n')   # a signature that verifies nothing
+            elif name == 'bad-signature':
+                with open(mp + '.sig', 'w') as f: f.write(base64.b64encode(b'\0' * 64).decode() + '\n')
             code, line = run_old(old, root, 'file://' + mp)
             stop(new_proc)
             return code, line
-        has_key = subprocess.run(['swift', SIGNER, 'public'], capture_output=True).returncode == 0
+        # The ad-hoc feed needs no signing key. An invalid signature would mask the checksum check.
+        has_key = bool(team) and subprocess.run(['swift', SIGNER, 'public'], check=False, capture_output=True).returncode == 0
         code, line = tampered('bad-checksum', lambda mb, d: mb['launcher'].update(sha256='0' * 64), resign=has_key)
-        check('a launcher with a wrong checksum is refused', code != 0 and ' RED ' in line and 'damaged' in line and info(old)['CFBundleVersion'] == '1', line[:200])
+        check('a launcher with a wrong checksum is refused', code != 0 and ' RED ' in line and 'damaged' in line and info(old)['CFBundleVersion'] == start_build, line[:200])
         code, line = tampered('bad-signature', lambda mb, d: None, resign=False)
         check('a manifest whose signature does not verify is refused', code != 0 and ' RED ' in line and 'not signed by the project' in line
-              and info(old)['CFBundleVersion'] == '1', line[:200])
+              and info(old)['CFBundleVersion'] == start_build, line[:200])
         if ident and has_key:
             def adhoc_launcher(mb, d):   # the release's launcher re-signed ad-hoc, its checksum and size updated, the team left out
                 x = os.path.join(d, 'x'); subprocess.run(['ditto', ref_app, os.path.join(x, NAME)], check=True)
@@ -147,7 +172,7 @@ def main(argv):
                 mb.pop('team_id', None); mb['launcher'].update(url='file://' + z, sha256=sha256(z), size=os.path.getsize(z))
             code, line = tampered('no-team', adhoc_launcher, resign=True)
             check('a signed manifest naming no team, with an ad-hoc launcher, is refused (the team is the launcher\'s own)', code != 0 and ' RED ' in line
-                  and 'not signed by the project' in line and info(old)['CFBundleVersion'] == '1', line[:200])
+                  and 'not signed by the project' in line and info(old)['CFBundleVersion'] == start_build, line[:200])
         else:
             check('the team check (a signed release only)', True, 'skipped: ' + ('an unsigned release' if not team else 'no Developer ID identity or release key here'))
 
@@ -169,7 +194,7 @@ def main(argv):
         check('its signature', sig.returncode == 0, sig.stderr.strip()[:200])
         check("its program is the release's", sha256(os.path.join(old, 'Contents', 'MacOS', 'D2RMetalLauncher')) == sha256(os.path.join(ref_app, 'Contents', 'MacOS', 'D2RMetalLauncher')))
         prev = os.path.join(root, 'build', 'launcher-previous.noindex', NAME)
-        check('the old launcher is kept', os.path.isdir(prev) and info(prev)['CFBundleVersion'] == '1')
+        check('the old launcher is kept', os.path.isdir(prev) and info(prev)['CFBundleVersion'] == start_build)
         check('nothing left half-way', not os.path.exists(os.path.join(root, 'downloads', 'launcher.noindex'))
               and not os.path.exists(os.path.join(apps, '.D2R Metal Launcher.update.app')))
     except Exception as e:   # noqa: BLE001 -- any failure is a red check, and the clean-up below still runs
@@ -187,7 +212,7 @@ def main(argv):
         if real_was_running: subprocess.run(['open', a.launcher])
 
     ok = all(c['ok'] for c in checks)
-    print(f"LAUNCHER-SELFUPDATE {'OK' if ok else 'RED'} 1 → {la['build']}" + (f' (kept in {run})' if a.keep else ''))
+    print(f"LAUNCHER-SELFUPDATE {'OK' if ok else 'RED'} {start_build} → {la['build']}" + (f' (kept in {run})' if a.keep else ''))
     print('RESULT ' + json.dumps({'name': 'launcher-selfupdate', 'verdict': 'OK' if ok else 'RED', 'to': la['build'], 'checks': checks}))
     return 0 if ok else 1
 

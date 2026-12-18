@@ -87,8 +87,10 @@ final class LauncherModel {
 
     var busy: Bool { job != nil }
     var updateAvailable: Bool { if let l = latest, let i = installed { return l.installable && l.runsOnThisMac && l.build > i.build } else { return false } }
-    /// The update is the main button, unless the player went back from that very build (then it waits in the gear menu)
-    var updateIsPrimary: Bool { updateAvailable && !(revertedFrom.map { (latest?.build ?? 0) <= $0 } ?? false) }
+    var upgrade: UpgradePlan {
+        UpgradePlan(available: updateAvailable, build: latest?.build, revertedFrom: revertedFrom,
+                    hasTarget: hasGameFiles, damaged: gameDamaged != nil)
+    }
     /// A newer launcher in the feed; a development build (build 0, dm/tools/launcher_app.sh's default) never replaces itself
     var launcherUpdate: Manifest.LauncherAsset? { ownBuild > 0 ? latest?.launcher.flatMap { $0.build > ownBuild ? $0 : nil } : nil }
     var installedApp: URL { appPath ?? appDir.appendingPathComponent("D2R Metal.app") }
@@ -272,7 +274,8 @@ final class LauncherModel {
         let info = NSDictionary(contentsOf: installedApp.appendingPathComponent("Contents/Info.plist"))
         if managedApp, let v = info?["CFBundleShortVersionString"] as? String, let b = Int(info?["CFBundleVersion"] as? String ?? "") { installed = (v, b) } else { installed = nil }
         packs = s?.packs.map { (URL(fileURLWithPath: $0.runtime, isDirectory: true), URL(fileURLWithPath: $0.tools, isDirectory: true)) }
-        installedBundleID = s?.bundle_id ?? bundleID ?? "org.d2rmobile.mac"
+        // Older revert commands can record the default ID even for an isolated installation.
+        installedBundleID = (info?["CFBundleIdentifier"] as? String) ?? bundleID ?? s?.bundle_id ?? "org.d2rmobile.mac"
         revertedFrom = s?.reverted_from
         canRevert = fm.fileExists(atPath: paths.previousApp.path) || fm.fileExists(atPath: paths.legacyPreviousApp.path)
         hasGameFiles = paths.hasGameFiles
@@ -363,14 +366,16 @@ final class LauncherModel {
     private func runWaitingJob() { let j = waitingJob; waitingJob = nil; j?() }
 
     func install() {
-        if canContinue { runEngineJob(.install, "Installing", command: "install", input: .none, from: .feed) }
-        else { runEngineJob(.install, "Installing", command: "install", input: gameInput(), from: .feed) }
+        guard job == nil, canContinue || gameInputReady else { return }
+        let upgrading = installed != nil && updateAvailable
+        runEngineJob(upgrading ? .update : .install, upgrading ? "Updating" : "Installing",
+                     command: "install", input: canContinue ? .none : gameInput(), from: .feed)
     }
     func update() {
         guard updateAvailable, job == nil else { return }
         // A previous release may still be playable from its own versioned folder.
         hasGameFiles = paths.hasGameFiles
-        guard hasGameFiles && gameDamaged == nil else { phase = .welcome; return }
+        guard !upgrade.needsFiles else { phase = .welcome; return }
         runEngineJob(.update, "Updating", command: "install", input: .none, from: .feed)
     }
 
@@ -460,7 +465,7 @@ final class LauncherModel {
                 try Task.checkCancellation()
                 try await drive(Engine(paths: paths, runtime: rt, tools: tl, appDir: appDir, bundleID: bundleID), command, input: input)
                 readState(); gameDamaged = nil; phase = .home
-                if case .packages = input { clearChoices() } else if case .folder = input { clearChoices() }
+                clearChoices()
             } catch is CancellationError {
                 readState(); phase = .failed("Stopped. Run it again to continue where it left off.")
             } catch let f as EngineFailure {
@@ -557,7 +562,13 @@ final class LauncherModel {
     func play() {
         if let running = runningGame() { running.activate(); return }
         let cfg = NSWorkspace.OpenConfiguration()
-        cfg.environment = ["DM_FROM_LAUNCHER": "1"]; cfg.addsToRecentItems = false
+        var environment = ["DM_FROM_LAUNCHER": "1"]
+        // Launch Services starts a separate process. Keep rehearsal saves inside the test root.
+        if let testRoot = env["DM_LAUNCHER_ROOT"], !testRoot.isEmpty {
+            environment["DM_APP_SUPPORT"] = paths.root.appendingPathComponent("TestSupport").path
+        }
+        cfg.environment = environment
+        cfg.addsToRecentItems = false
         NSWorkspace.shared.openApplication(at: installedApp, configuration: cfg) { _, error in
             Task { @MainActor in
                 if let error { self.phase = .failed("D2R Metal did not open: \(error.localizedDescription)") } else { self.quitting = true; NSApp.terminate(nil) }

@@ -6,6 +6,8 @@ import Foundation
 /// file shows its key names; an extracted folder's program file has a known checksum. The values in a key file are never shown.
 /// Unpacking checks everything again by content (dm/tools/extract_game.sh, dm/tools/install.py).
 public enum GameFileCheck {
+    /// The game update for this build, independent of the launcher's release number.
+    public static let requiredUpdate = "1.0.34.0"
     public enum Verdict: Equatable, Sendable {
         case ok(String)          // the right file; what was recognized
         case note(String)        // usable, with something to know (checked again while unpacking)

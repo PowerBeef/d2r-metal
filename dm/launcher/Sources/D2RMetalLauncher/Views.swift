@@ -117,7 +117,11 @@ struct SetupCards: View {
                 Notice(kind: .info, text: "Can't check for releases. " + (model.online ? e : "This Mac is offline; the launcher tries again when it's back."))
             }
             if model.installed != nil {
-                Button("Back") { model.backToInstalledGame() }
+                Button(LauncherText.dmLauncherBack) { model.backToInstalledGame() }
+                    .keyboardShortcut(.cancelAction)
+                if model.upgrade.needsFiles {
+                    Notice(kind: .info, text: String(format: LauncherText.dmLauncherSelect, GameFileCheck.requiredUpdate))
+                }
             }
             if let why = model.gameDamaged {
                 Notice(kind: .warn, text: "Your game files are damaged or incomplete (\(why)). Choose your game packages or an extracted folder again; the damaged files are replaced.")
@@ -163,7 +167,7 @@ struct SetupCards: View {
                             Button("Choose a Folder…") { pick(.folder) }.buttonStyle(.glass)
                         }
                     }
-                    Text("Your own copy of the Switch release with Reign of the Warlock, version 1.0.34.0; files can be dropped on the list. Your keys are only read, and nothing is uploaded. About 30 GB of free space is needed while installing; the first install takes 10 to 15 minutes.")
+                    Text(String(format: LauncherText.dmLauncherFiles, GameFileCheck.requiredUpdate))
                         .font(.callout).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -335,6 +339,9 @@ struct WhatsNewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if let l = model.latest {
                 SectionTitle(text: model.updateAvailable ? "Version \(l.version) is available" : "What's new in version \(l.version)")
+                if model.upgrade.needsFiles {
+                    Notice(kind: .info, text: String(format: LauncherText.dmLauncherRequirement, GameFileCheck.requiredUpdate))
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     NotesText(blocks: ReleaseNotes.blocks(l.notes))
                         .frame(maxWidth: 720, alignment: .leading)   // a readable line length in a wide window
@@ -346,7 +353,7 @@ struct WhatsNewCard: View {
                     }
                 }
                 .card()
-                if model.updateAvailable && !model.updateIsPrimary {
+                if model.updateAvailable && !model.upgrade.offerUpdate {
                     Text("You went back to the previous version. Update from the side column when you want.").font(.callout).foregroundStyle(Theme.text3)
                 }
             } else if let e = model.feedError {
@@ -470,9 +477,9 @@ struct SideColumn: View {
                     SectionTitle(text: "Manage").padding(.horizontal, 6).padding(.bottom, 6)
                     ActionRow("Check for Updates", symbol: "arrow.triangle.2.circlepath") { Task { await model.checkForUpdates() } }.disabled(!idle)
                     if model.installed != nil {
-                        if model.updateAvailable && !model.updateIsPrimary, let l = model.latest {
+                        if model.updateAvailable && !model.upgrade.offerUpdate, let l = model.latest {
                             ActionRow("Update to \(l.version)", symbol: "arrow.down.circle") { model.update() }.disabled(!idle)
-                        } else if model.updateAvailable {
+                        } else if !model.upgrade.playIsDefault {
                             ActionRow("Play Without Updating", symbol: "play") { model.play() }.disabled(!idle)
                         }
                         ActionRow("Repair", symbol: "wrench.and.screwdriver") { model.repair() }.disabled(!idle)
@@ -554,9 +561,14 @@ struct ActionBar: View {
         case .welcome:
             if model.latest == nil && model.feedError != nil { main("Try Again") { model.refresh() } }
             else if model.canContinue { main("Continue") { model.install() }.disabled(model.latest == nil) }
-            else { main("Install") { model.install() }.disabled(!model.gameInputReady || model.latest == nil) }
+            else { main(model.updateAvailable ? "Update" : "Install") { model.install() }.disabled(!model.gameInputReady || model.latest == nil) }
         case .home:
-            if model.updateIsPrimary { main("Update") { model.update() } } else { main("Play") { model.play() } }
+            if model.upgrade.playIsDefault {
+                main("Play") { model.play() }
+                if model.upgrade.offerUpdate {
+                    Button(LauncherText.dmLauncherChoose) { model.update() }.buttonStyle(.glass).controlSize(.large)
+                }
+            } else { main("Update") { model.update() } }
         case .working:
             Button { model.cancel() } label: { Text(model.stopping ? "Stopping…" : "Stop").font(.title3.weight(.semibold)).frame(minWidth: 132) }
                 .buttonStyle(.glass).controlSize(.extraLarge)
@@ -605,9 +617,11 @@ struct ActionBar: View {
         switch model.phase {
         case .welcome:
             if model.latest == nil, model.feedError != nil { return model.online ? "GitHub can't be reached" : "This Mac is offline" }
-            return model.latest.map { "Version \($0.version)" + (model.canContinue ? " · about 3 GB free needed" : " · about 30 GB free needed while installing") } ?? "Checking for releases…"
+            let space = UpgradePlan.spaceHint(hasTarget: model.canContinue, selectedFolder: model.folder != nil)
+            return model.latest.map { String(format: LauncherText.dmLauncherVersion, $0.version, space) } ?? "Checking for releases…"
         case .home:
-            return model.updateIsPrimary ? "Version \(model.latest?.version ?? "") is ready to install"
+            if model.upgrade.needsFiles { return String(format: LauncherText.dmLauncherShort, GameFileCheck.requiredUpdate) }
+            return model.upgrade.offerUpdate ? "Version \(model.latest?.version ?? "") is ready to install"
                 : model.updateAvailable ? "Version \(model.latest?.version ?? "") is available"
                 : model.feedError != nil ? "Couldn't check for updates" : model.latest == nil ? "Checking for updates…" : "Up to date"
         case .failed: return "Nothing is lost; the page above says what happened"
