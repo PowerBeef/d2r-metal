@@ -116,6 +116,9 @@ struct SetupCards: View {
             if model.latest == nil, let e = model.feedError {
                 Notice(kind: .info, text: "Can't check for releases. " + (model.online ? e : "This Mac is offline; the launcher tries again when it's back."))
             }
+            if model.installed != nil {
+                Button("Back") { model.backToInstalledGame() }
+            }
             if let why = model.gameDamaged {
                 Notice(kind: .warn, text: "Your game files are damaged or incomplete (\(why)). Choose your game packages or an extracted folder again; the damaged files are replaced.")
             }

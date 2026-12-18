@@ -150,7 +150,9 @@ class Ctx:
         os.makedirs(self.build, exist_ok=True)
         self.lock = open(os.path.join(self.build, '.engine.lock'), 'a+')
         try: fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError: return False
+        except BlockingIOError:
+            self.lock.close()
+            return False
         self.lock.seek(0); self.lock.truncate(); self.lock.write(f'{os.getpid()}\n'); self.lock.flush()
         return True
 
@@ -220,6 +222,7 @@ class Ctx:
             self.proc = None
             with self.critical():
                 if p.poll() is None or group_alive(p.pid): stop_group(p)   # stopped while the tool runs, or it left processes behind
+                p.stdout.close()
         if self.stalled: raise Fail(f'{tool} stopped responding: nothing for {quiet} min (the log has its last lines); run it again', code='stalled')
         if p.returncode: raise Fail(failure(tool, p.returncode, tail))
         return tail
@@ -281,16 +284,27 @@ def free_gb(path):
     st = os.statvfs(existing(path)); return st.f_bavail * st.f_frsize / 2**30
 
 
+def restore_old(old):
+    """A killed replacement can leave the only working copy under its backup name."""
+    final = old.removesuffix('.old')
+    if not os.path.lexists(final) and os.path.lexists(old):
+        os.rename(old, final)
+
+
 def write_atomic(final, build):
     """Builds a folder or a file under final + '.part', then moves it into place: an interrupted build never looks finished, and the copy an
     installed app is using is replaced in one rename (the app keeps reading the files it has open), never rewritten in place"""
     part, old = final + '.part', final + '.old'
+    restore_old(old)
     for p in (part, old):
         if os.path.isdir(p) and not os.path.islink(p): shutil.rmtree(p)
         elif os.path.lexists(p): os.unlink(p)
     build(part)
     if os.path.lexists(final): os.rename(final, old)
-    os.rename(part, final)
+    try: os.rename(part, final)
+    except BaseException:
+        restore_old(old)
+        raise
     if os.path.isdir(old): shutil.rmtree(old, ignore_errors=True)
     elif os.path.lexists(old): os.unlink(old)
 
@@ -299,11 +313,15 @@ def write_atomic(final, build):
 
 def game_ok(c):
     """Why the root's game files are not usable, or None when they are: the three program files of 1.0.34.0 and the resources (romfs_ok)"""
+    return check_game_folder(c.game)
+
+
+def check_game_folder(folder):
     for name, want in EXEFS_SHA.items():
-        p = os.path.join(c.game, 'ExeFS', name)
+        p = os.path.join(folder, 'ExeFS', name)
         if not os.path.isfile(p): return f'ExeFS/{name} is missing'
         if sha256(p) != want: return f'ExeFS/{name} is not from version 1.0.34.0 ({VERSION})'
-    return romfs_ok(os.path.join(c.game, 'RomFS', 'data'))
+    return romfs_ok(os.path.join(folder, 'RomFS', 'data'))
 
 
 def romfs_ok(data):
@@ -326,14 +344,20 @@ def find_update(folder):
 def step_unpack(c, a):
     why = game_ok(c)
     if why is None: return 'game ' + EXEFS_SHA['main'][:16], False
+    src = None
+    if a.source:
+        src = find_update(os.path.abspath(os.path.expanduser(a.source)))
+        if not src: raise Fail(f'{a.source} holds no extracted game files (a folder with ExeFS and RomFS)')
+        problem = check_game_folder(src)
+        if problem: raise Fail(problem, code='game_damaged')
+    elif a.game and not a.keys:
+        raise Fail('the game packages need your prod.keys too (--keys)')
     if os.path.exists(c.game):
         if not (a.source or a.game):
             raise Fail(f'your game files are damaged or incomplete ({why}): choose your game packages or an extracted folder again', code='game_damaged')
         with c.critical(): os.rename(c.game, c.game + '.damaged.' + str(os.getpid()))   # out of the way at once; deleted below
         shutil.rmtree(c.game + '.damaged.' + str(os.getpid()), ignore_errors=True)
-    if a.source:
-        src = find_update(os.path.abspath(os.path.expanduser(a.source)))
-        if not src: raise Fail(f'{a.source} holds no extracted game files (a folder with ExeFS and RomFS)')
+    if src:
         os.makedirs(os.path.dirname(c.game), exist_ok=True)
         # cp -c clones on the same APFS volume (no data copied, instant); across volumes it is a normal copy. Both follow links (-L, symlinks=False):
         # the install keeps its own files, never a link into a folder or a disk that may go away
@@ -342,10 +366,9 @@ def step_unpack(c, a):
                 shutil.rmtree(part, ignore_errors=True); shutil.copytree(src, part, symlinks=False)
         write_atomic(c.game, copy)
     elif a.game:
-        if not a.keys: raise Fail('the game packages need your prod.keys too (--keys)')
         c.run('unpack', ['bash', c.dm('tools', 'extract_game.sh'), *[os.path.abspath(os.path.expanduser(p)) for p in a.game], os.path.abspath(os.path.expanduser(a.keys))])
     else:
-        raise Fail('no game files yet: give your game packages and prod.keys (--game … --keys …) or an extracted folder (--from …)', code='no_game')
+        raise Fail(f'no game files yet for update 1.0.34.0 ({VERSION}). Choose the base game and update (--game … --keys …) or an extracted folder (--from …).', code='no_game')
     why = game_ok(c)
     if why: raise Fail(why, code='game_damaged')
     return 'game ' + EXEFS_SHA['main'][:16], True
@@ -587,6 +610,74 @@ def record_apps(c):
     c.save_state()
 
 
+def app_identity(path):
+    info = os.lstat(path)
+    return [info.st_dev, info.st_ino]
+
+
+def replacement_dir(c):
+    # Earlier installers discard app.new on startup. Keep the only working copies out of that folder.
+    return os.path.join(c.build, 'replacement.noindex')
+
+
+def recover_install(c):
+    """Undo an interrupted same-volume replacement before sweeping its staging directory."""
+    pending = c.state.get('pending_app')
+    if not pending: return
+    dest, prev = os.path.join(c.app_dir, APP_NAME), previous_path(c)
+    stage = replacement_dir(c)
+    if pending['folder'] != app_identity(c.app_dir):
+        raise Fail('resume the interrupted update with the original app folder')
+
+    def restore(src, dst, identity):
+        if not os.path.lexists(src) or app_identity(src) != identity: return
+        if os.path.lexists(dst) or not managed(src):
+            raise Fail('an app changed during the interrupted update; keeping both copies for recovery')
+        os.rename(src, dst)
+
+    # The directories keep their identities across renames, including when recovery itself is interrupted.
+    restore(dest, os.path.join(stage, 'uncommitted'), pending['incoming'])
+    restore(prev, dest, pending['current'])
+    restore(os.path.join(stage, 'current'), dest, pending['current'])
+    restore(os.path.join(stage, 'previous'), prev, pending['previous'])
+    if (not os.path.lexists(dest) or app_identity(dest) != pending['current']
+            or (app_identity(prev) if os.path.lexists(prev) else None) != pending['previous']):
+        raise Fail('could not confirm both original apps; keeping the interrupted update for recovery')
+    del c.state['pending_app']
+    c.save_state()
+    shutil.rmtree(stage, ignore_errors=True)
+
+
+def replace_local_app(c, app, build, dest, prev):
+    """Keep both installed versions until record_apps atomically commits the new state."""
+    stage = replacement_dir(c)
+    current = os.path.join(stage, 'current')
+    previous = os.path.join(stage, 'previous')
+    upgrading = (release_of(dest) or {}).get('build') != build
+    if os.path.lexists(prev) and not managed(prev):
+        raise Fail('the previous app is not a launcher-managed copy')
+    os.mkdir(stage)
+    c.state['pending_app'] = {
+        'folder': app_identity(c.app_dir), 'incoming': app_identity(app),
+        'current': app_identity(dest), 'previous': app_identity(prev) if os.path.lexists(prev) else None,
+    }
+    c.save_state()
+    try:
+        os.rename(dest, current)
+        os.rename(app, dest)
+        if upgrading:
+            if os.path.lexists(prev): os.rename(prev, previous)
+            os.rename(current, prev)
+            if c.state.get('packs'): c.state['previous_packs'] = c.state['packs']
+        del c.state['pending_app']
+        record_apps(c)
+    except Exception:
+        with open(c.state_path, encoding='utf-8') as f: c.state = json.load(f)
+        recover_install(c)
+        raise
+    shutil.rmtree(stage, ignore_errors=True)
+
+
 def install_app(c, app, build):
     dest = os.path.join(c.app_dir, APP_NAME); prev = previous_app(c)
     if os.path.lexists(dest) and not managed(dest):
@@ -602,6 +693,8 @@ def install_app(c, app, build):
             gone = os.path.join(c.build, 'replaced.tmp'); shutil.rmtree(gone, ignore_errors=True); shutil.move(old, gone); shutil.rmtree(gone, ignore_errors=True)
 
     with c.critical():
+        if os.path.lexists(dest) and os.stat(c.app_dir).st_dev == os.stat(c.build).st_dev == os.stat(app).st_dev:
+            return replace_local_app(c, app, build, dest, prev)
         # the app moved since the last install (launcher 0.9.7 keeps it in its own folder instead of /Applications): the copy at the old place is the
         # one being replaced, and it leaves its old folder
         old = c.state.get('app')
@@ -642,13 +735,18 @@ def sweep(c):
         except OSError: continue
         if (owner and not pid_alive(owner)) or (owner is None and old): gone(d)
     for d in (os.path.join(c.build, 'tmp'), os.path.join(c.build, 'app.new'), os.path.join(c.build, 'replaced.tmp'), c.game + '.part'): gone(d)
+    if not c.state.get('pending_app'): gone(replacement_dir(c))
     for d in glob.glob(c.game + '.damaged.*'): gone(d)
     # write_atomic's half-built outputs (a .part) and replaced ones (a .old) of a run killed in the middle
     for pattern in ('products/*.part', 'products/*.old', 'overlay/*.part', 'overlay/*.old', 'tables/*.part', 'tables/*.old', 'cache/dm/dmsh/*.part'):
         for d in glob.glob(os.path.join(c.build, pattern)):
+            if d.endswith('.old'):
+                restore_old(d)
+                if not os.path.lexists(d): continue
             if os.path.isdir(d) and not os.path.islink(d): gone(d)
             else: os.unlink(d)
     for f in (os.path.join(c.build, 'c1_full.tsv.part'), os.path.join(c.build, 'c1_full.tsv.old')):
+        if f.endswith('.old'): restore_old(f)
         if os.path.lexists(f): os.unlink(f)
 
 
@@ -836,6 +934,13 @@ def main(argv):
         if a.cmd == 'check': return cmd_check(c, a)
         if not c.take_lock():
             c.event(event='error', code='busy', msg='another install or update is running for this game folder; wait for it to end'); return 1
+        # Another engine could have finished between construction and taking the lock.
+        if os.path.exists(c.state_path):
+            with open(c.state_path, encoding='utf-8') as f: c.state = json.load(f)
+            c.state.setdefault('steps', {})
+        elif any(os.path.lexists(os.path.join(replacement_dir(c), name)) for name in ('current', 'previous')):
+            raise Fail('the install record is missing; keeping the interrupted update for recovery')
+        with c.critical(): recover_install(c)
         sweep(c); recover_revert(c)
         if a.cmd == 'install': return cmd_install(c, a)
         if a.cmd == 'repair': return cmd_install(c, a, force=True)

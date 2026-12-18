@@ -563,9 +563,9 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Why:** Render 30, show 60, which pays for rays.
 - **Setting:** none (on where the chip has it)
 - **Switch:** DM_FG
-- **Test:** video_fg_mac, core_motion, t_fgpace, dm/verify/test_assertlib.py
+- **Test:** video_fg_mac, core_motion, t_fgpace, t_framerec, dm/verify/test_motion_scan.py, dm/verify/test_assertlib.py
 - **Commit:** ff8b6b8, Mac renderer checkpoint
-- **Measured:** About 4.6 ms. Input to picture 96 ms against 73.5 at real 60 (M6, 2026-11-04). M6 checkpoint (2026-12-16). The verifier now catches one-line MetalFX clip and scale diagnostics. Its five tests passed.
+- **Measured:** About 4.6 ms. Input to picture 96 ms against 73.5 at real 60 (M6, 2026-11-04). M6 checkpoint (2026-12-16). The verifier now catches one-line MetalFX clip and scale diagnostics. Its five tests passed. A recorder regression on the M6 (2026-12-17) previously published two rows for one payload. Indexed writes and delayed publication preserved both payloads in reverse feedback order. A four-second 1440p town capture contained 120 real and 120 generated frames, with consecutive tickets and zero drops. This verifies recording integrity only.
 - **Status:** confirmed
 - **Covers:** 9a650561e5c40791
 

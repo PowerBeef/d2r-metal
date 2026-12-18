@@ -4,6 +4,8 @@ Start from the checkout root. [AGENTS.md](../AGENTS.md) is the short project pol
 
 ## Daily workflow
 
+Start release work with the [current item and acceptance criteria](ROADMAP.md#current-work). The [queue](ROADMAP.md#queue) records what comes next.
+
 ```bash
 git status --short --branch
 dm/verify/dev.sh doctor

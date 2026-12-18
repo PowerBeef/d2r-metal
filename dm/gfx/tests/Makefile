@@ -66,6 +66,8 @@ t_aniso: t_aniso.m ../../host/crash.c $(GFX) $(GFX_H)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_aniso.m ../../host/crash.c $(filter-out ../nvn/nvn_mtl.m ../nvn/nvn_entry.S ../nvn/nvn_thunks.S,$(GFX)) $(FW)
 t_gpu_lost: t_gpu_lost.m ../../host/crash.c $(GFX) $(GFX_H)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_gpu_lost.m ../../host/crash.c $(filter-out ../nvn/nvn_mtl.m ../nvn/nvn_entry.S ../nvn/nvn_thunks.S,$(GFX)) $(FW)
+t_framerec: t_framerec.m ../../host/crash.c $(GFX) $(GFX_H)
+	clang $(CFLAGS) -fobjc-arc -o $@ t_framerec.m ../../host/crash.c $(filter-out ../nvn/nvn_mtl.m ../nvn/nvn_entry.S ../nvn/nvn_thunks.S,$(GFX)) $(FW)
 t_hangrec: t_hangrec.m ../../host/crash.c $(GFX) $(GFX_H)
 	clang $(CFLAGS) -fobjc-arc -o $@ t_hangrec.m ../../host/crash.c $(filter-out ../nvn/nvn_mtl.m ../nvn/nvn_entry.S ../nvn/nvn_thunks.S,$(GFX)) $(FW)
 t_bar: t_bar.m ../../host/crash.c $(GFX) $(GFX_H)
@@ -134,6 +136,7 @@ run: \
 	t_fuse_check \
 	t_gpu_lost \
 	t_hangrec \
+	t_framerec \
 	t_hmap \
 	t_mfx_life \
 	t_mfx_on \
@@ -181,6 +184,7 @@ run: \
 	./t_timestamp
 	./t_presproj
 	./t_fgpace
+	for mode in late early gpu io drop; do MTL_DEBUG_LAYER=1 ./t_framerec $$mode || exit 1; done
 	MTL_DEBUG_LAYER=1 ./t_rt_geometry
 	MTL_DEBUG_LAYER=1 ./t_motion_history
 	./t_capture

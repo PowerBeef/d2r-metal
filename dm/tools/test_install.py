@@ -17,6 +17,7 @@ import threading
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install   # noqa: E402
@@ -182,6 +183,86 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.marker(Path(c.build) / 'previous.noindex' / install.APP_NAME), 'v1')
         self.assertFalse((Path(c.build) / 'replaced.tmp').exists())
 
+    def test_failed_publish_keeps_both_apps(self):
+        c = self.ctx()
+        dest = Path(c.app_dir) / install.APP_NAME
+        prev = Path(install.previous_path(c))
+        for build in (1, 2):
+            install.install_app(c, str(self.fake_app(self.root / str(build), build=build, marker=str(build))), build)
+        before = Path(c.state_path).read_bytes()
+        rename = os.rename
+        for build in (2, 3):
+            with self.subTest(build=build):
+                incoming = self.fake_app(self.root / f'next{build}', build=build, marker='new')
+                def fail_publish(src, dst, *args, incoming=incoming, **kw):
+                    if Path(src) == incoming and Path(dst) == dest:
+                        raise OSError('injected publish failure')
+                    return rename(src, dst, *args, **kw)
+
+                with (mock.patch.object(os, 'rename', fail_publish),
+                      mock.patch.object(shutil, 'copytree', side_effect=OSError('injected copy failure')),
+                      self.assertRaises(OSError)):
+                    install.install_app(c, str(incoming), build)
+                self.assertEqual((self.marker(dest), self.marker(prev)), ('2', '1'))
+                self.assertEqual(Path(c.state_path).read_bytes(), before)
+
+    def test_restart_during_replacement(self):
+        # Skip ordinary exception handling as a killed installer would. Reopen from disk at each boundary.
+        class PowerLoss(BaseException):
+            pass
+
+        rename = os.rename
+        for build, moves in ((2, 2), (3, 4)):
+            for cut in range(1, moves + 1):
+                with self.subTest(build=build, cut=cut):
+                    root = self.root / f'{build}-{cut}'
+                    c = install.Ctx(args(root))
+                    current = self.fake_app(c.app_dir, build=2, marker='current')
+                    previous = self.fake_app(Path(install.previous_path(c)).parent, build=1, marker='previous')
+                    c.state.update(packs={'runtime': 'r2'}, previous_packs={'runtime': 'r1'})
+                    install.record_apps(c)
+                    before = Path(c.state_path).read_bytes()
+                    incoming = self.fake_app(Path(c.build) / 'app.new', build=build, marker='incoming')
+                    calls = 0
+
+                    def crash(src, dst, cut=cut):
+                        nonlocal calls
+                        rename(src, dst)
+                        calls += 1
+                        if calls == cut: raise PowerLoss
+
+                    with mock.patch.object(os, 'rename', crash), self.assertRaises(PowerLoss):
+                        install.install_app(c, str(incoming), build)
+                    # Older launchers discard their scratch folder. Interrupt the first recovery move too.
+                    shutil.rmtree(Path(c.build) / 'app.new')
+                    calls = cut - 1
+                    with mock.patch.object(os, 'rename', crash), self.assertRaises(PowerLoss):
+                        install.recover_install(install.Ctx(args(root)))
+                    for _ in range(2):
+                        install.recover_install(install.Ctx(args(root)))
+                    self.assertEqual((self.marker(current), self.marker(previous)), ('current', 'previous'))
+                    self.assertEqual(Path(c.state_path).read_bytes(), before)
+
+    def test_record_failure_restores_old_apps_and_packs(self):
+        c = self.ctx()
+        current = self.fake_app(c.app_dir, build=2, marker='current')
+        previous = self.fake_app(Path(install.previous_path(c)).parent, build=1, marker='previous')
+        c.state.update(packs={'runtime': 'r2'}, previous_packs={'runtime': 'r1'})
+        install.record_apps(c)
+        before = Path(c.state_path).read_bytes()
+        incoming = self.fake_app(Path(c.build) / 'app.new', build=3, marker='incoming')
+        save = c.save_state
+
+        def fail_commit():
+            if c.state['release']['build'] == 3: raise OSError('injected record failure')
+            save()
+
+        with mock.patch.object(c, 'save_state', fail_commit), self.assertRaisesRegex(OSError, 'record failure'):
+            install.install_app(c, str(incoming), 3)
+        self.assertEqual((self.marker(current), self.marker(previous)), ('current', 'previous'))
+        self.assertEqual(Path(c.state_path).read_bytes(), before)
+        self.assertEqual(c.state, json.loads(before))
+
     def test_previous_packs_follow_the_previous_app(self):
         apps = Path(self.tmp.name) / 'Apps'; c = self.ctx(app_dir=str(apps))
         install.install_app(c, str(self.fake_app(Path(self.tmp.name) / 's1', build=1)), 1); c.state['packs'] = {'runtime': 'r1', 'tools': 't1'}
@@ -231,6 +312,32 @@ class InstallTest(unittest.TestCase):
         with self.assertRaises(install.Fail) as e: install.step_unpack(c, args(self.root))
         self.assertEqual(e.exception.code, 'game_damaged')
         self.assertTrue(Path(c.game).exists())   # nothing deleted without new files to replace it
+
+    def test_wrong_update_leaves_previous_install_and_incomplete_target_alone(self):
+        c = self.ctx()
+        app = self.fake_app(c.app_dir, marker='playable')
+        install.record_apps(c)
+        old = self.root / 'data/switch/older/Update'
+        (old / 'RomFS').mkdir(parents=True)
+        (old / 'ExeFS').mkdir()
+        (old / 'ExeFS/main').write_bytes(b'older')
+        save = self.root / 'save' / 'fixture'
+        save.parent.mkdir()
+        save.write_bytes(b'unchanged')
+        state = Path(c.state_path).read_bytes()
+        with self.assertRaisesRegex(install.Fail, re.escape(install.VERSION)):
+            install.step_unpack(c, args(self.root))
+        self.assertFalse(Path(c.game).exists())
+        target = Path(c.game) / 'partial'
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b'partial')
+        with self.assertRaisesRegex(install.Fail, 'not from version'):
+            install.step_unpack(c, args(self.root, source=str(old)))
+        self.assertEqual(self.marker(app), 'playable')
+        self.assertEqual((old / 'ExeFS/main').read_bytes(), b'older')
+        self.assertEqual(target.read_bytes(), b'partial')
+        self.assertEqual(save.read_bytes(), b'unchanged')
+        self.assertEqual(Path(c.state_path).read_bytes(), state)
 
     def test_one_engine_per_root(self):
         a, b = self.ctx(), self.ctx()
@@ -303,6 +410,20 @@ class InstallTest(unittest.TestCase):
         with self.assertRaises(RuntimeError): install.write_atomic(str(d), lambda p: (os.makedirs(p), (_ for _ in ()).throw(RuntimeError('cut'))))
         self.assertEqual((d / 'f').read_text(), '2')   # a failed rebuild leaves the finished one
 
+    def test_failed_resource_publish_restores_previous_output(self):
+        target = self.root / 'tables' / 'build'
+        target.mkdir(parents=True)
+        (target / 'table').write_bytes(b'working')
+        rename = os.rename
+
+        def fail_publish(src, dst):
+            if src.endswith('.part'): raise OSError('injected rename failure')
+            rename(src, dst)
+
+        with mock.patch.object(os, 'rename', fail_publish), self.assertRaisesRegex(OSError, 'injected'):
+            install.write_atomic(str(target), os.mkdir)
+        self.assertEqual((target / 'table').read_bytes(), b'working')
+
     def test_sweep_clears_what_a_killed_run_left(self):
         c = self.ctx(); cache = Path(c.build) / 'cache' / 'dm'; cache.mkdir(parents=True)
         dead = subprocess.Popen(['true']); dead.wait()
@@ -312,6 +433,8 @@ class InstallTest(unittest.TestCase):
         Path(c.game + '.part').mkdir(parents=True)
         for half in ('products/r49-touch-abc.part', 'overlay/x.old', 'tables/t.part'): (Path(c.build) / half).mkdir(parents=True)
         (Path(c.build) / 'c1_full.tsv.part').write_text('half')
+        (Path(c.build) / 'c1_full.tsv.old').write_text('working')
+        (Path(c.build) / 'overlay/x.old/data').write_text('working')
         old = os.environ.get('TMPDIR'); os.environ['TMPDIR'] = str(tmp)
         try: install.sweep(c)
         finally:
@@ -320,6 +443,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(cache)), [f'extract.{os.getpid()}'])
         self.assertEqual(sorted(os.listdir(tmp)), ['dm-keys.live'])
         self.assertFalse(Path(c.game + '.part').exists())
+        self.assertEqual((Path(c.build) / 'overlay/x/data').read_text(), 'working')
+        self.assertEqual((Path(c.build) / 'c1_full.tsv').read_text(), 'working')
         self.assertEqual([p for p in Path(c.build).rglob('*') if p.name.endswith(('.part', '.old'))], [])
 
     def test_prune_keeps_what_the_apps_use(self):

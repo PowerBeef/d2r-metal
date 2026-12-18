@@ -1,6 +1,6 @@
 # Neon Delegate for D2R Metal
 
-This optional Codex plugin uses the signed-in Antigravity CLI for one task per worker. Codex still coordinates work, reviews suggestions, edits files and runs tests. No background jobs run. New delegation stops at **00:00 America/Toronto on December 21, 2026**. The cutoff does not uninstall software or change a subscription.
+This optional Codex plugin uses the signed-in Antigravity CLI for one task per worker. The [release team](TEAM.md) also runs directly from Terminal without starting Codex. Local review and tests decide which proposals to integrate. No persistent background jobs run. New delegation stops at **00:00 America/Toronto on December 21, 2026**. The cutoff does not uninstall software or change a subscription.
 
 ## Remove or pause
 
@@ -10,7 +10,7 @@ Run from the checkout root in the same Codex profile used to install.
 python3 -B plugins/neon-delegate/manage.py uninstall
 ```
 
-This removes the plugin cache via Codex, unregisters the dedicated local marketplace, clears the Git opt-in and removes the blocks it added to `.codex/config.toml` and `AGENTS.md`. Leave those blocks intact for automatic removal. Start a fresh thread to reload available skills. The source package, repository tests, Antigravity installation, login and history remain. No cleanup requires a Google connection. To pause worker calls alone, use `git config --local d2r.neon false`.
+This removes the plugin cache via Codex, unregisters the dedicated local marketplace, clears the Git opt-in and removes the blocks it added to `.codex/config.toml` and `AGENTS.md`. Leave those blocks intact for automatic removal. Start a fresh thread to reload available skills. The source package, repository tests, local proposals in `artifacts/neon/`, Antigravity installation, login and history remain. The release workers mount their plugin and MCP settings in temporary directories, so there is no global Antigravity installation to remove. No cleanup requires a Google connection. To pause new worker calls alone, use `git config --local d2r.neon false`.
 
 ## Install and verify
 

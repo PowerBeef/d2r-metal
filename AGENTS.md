@@ -4,6 +4,7 @@ This is the independent PowerBeef fork. Target Apple silicon, macOS and iOS/iPad
 
 ## Start here
 
+- For release work, read the [Mac roadmap](docs/ROADMAP.md#current-work) first. Resume the current item unless the user changes priorities. Record new ideas under Later and update the handoff at a pause or milestone. Keep private evidence outside Git.
 - The active Mac development target is 1.0.35.0. Start live work with `dm/verify/dev.sh mac-status` and use the [active Mac commands](docs/CODEX.md#active-mac-development). Build and test the versioned source. Keep older workspace contents for reference and rollback. Do not run setup, regenerate products or renew baselines against them.
 - Work from the repository root. Check `git status --short --branch` and read [CONTRIBUTING.md](CONTRIBUTING.md). Use [the workflow guide](docs/CODEX.md) and the project skill `$d2r-verify` for verification. The [development reference](docs/DEVELOPMENT.md) covers architecture, commands, worktrees and known pitfalls. Load relevant sections as needed.
 - Inspect prerequisites with `dm/verify/dev.sh doctor`. A fresh checkout can build the Mac host, run synthetic tests and check real audio callbacks. Use `dm/verify/dev.sh bootstrap` once per checkout to pin Python 3.14 and the CI packages. Avoid invoking the full setup for source-only work.

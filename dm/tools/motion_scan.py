@@ -22,7 +22,9 @@ A pixel check of the legs' area was tried first and dropped: it did not flag cli
 import argparse
 import glob
 import json
+import math
 import os
+import re
 import subprocess
 import sys
 
@@ -35,17 +37,49 @@ FROZEN_LIMB_PX = 1.0    # a drawn frame's fastest limb pixels (95th percentile) 
 FREEZE_MAX = 3          # the longest run of frozen frames allowed. Healthy runs had at most 1; the fixed clock at 52 days (DM_DETCLOCK_ALIGN_NS), which does freeze the pose, had 16 and 33
 
 
+def recording(path):
+    """Read a published capture. A missing frame can mimic a motion or interpolation error."""
+    keys = ['index', 'ticket', 'frame', 'kind', 'target_s']
+    rows = []
+    with open(path + '.tsv', encoding='utf-8') as f:
+        header = re.fullmatch(r'# w ([0-9]+) h ([0-9]+) format [0-9]+\n', f.readline())
+        if not header or f.readline() != '\t'.join(keys) + '\n':
+            raise ValueError('invalid header')
+        w, h = map(int, header.groups())
+        if not w or not h:
+            raise ValueError('invalid dimensions')
+        previous = None
+        for i, line in enumerate(f):
+            fields = line.rstrip('\n').split('\t')
+            if (not line.endswith('\n') or len(fields) != len(keys) or fields[0] != str(i)
+                    or not fields[1].isdecimal() or not fields[2].isdecimal()
+                    or fields[3] not in ('gen', 'real') or not math.isfinite(float(fields[4]))):
+                raise ValueError(f'invalid row at index {i}')
+            ticket = int(fields[1])
+            if previous is not None and ticket != previous + 1:
+                raise ValueError(f'nonconsecutive tickets at index {i}')
+            previous = ticket
+            rows.append(dict(zip(keys, fields)))
+    with open(path + '.raw', 'rb') as f:
+        size = os.fstat(f.fileno()).st_size
+        expected = len(rows) * h * w * 4
+        if not rows or size != expected:
+            raise ValueError(f'{len(rows)} rows require {expected} bytes, found {size}')
+        data = np.memmap(f, dtype=np.uint8, mode='r', shape=(len(rows), h, w, 4))
+    return w, h, rows, data
+
+
 class Frames:
     """Frames from a recording (memory-mapped) or a video (decoded on demand). get(i) -> H x W x 3 uint8."""
     def __init__(self, path, fps=None):
         self.rows = None
-        if os.path.exists(path + '.raw'):
-            with open(path + '.tsv', encoding='utf-8') as f:
-                head = f.readline().split(); lines = [l.rstrip('\n').split('\t') for l in f]
-            self.w, self.h = int(head[2]), int(head[4])
-            keys = lines[0]; self.rows = [dict(zip(keys, l)) for l in lines[1:] if len(l) == len(keys)]   # a run that quits mid-recording leaves part of a row and of a frame
-            raw = np.memmap(path + '.raw', dtype=np.uint8, mode='r'); size = self.h * self.w * 4
-            self.data = raw[:len(raw) // size * size].reshape(-1, self.h, self.w, 4); self.n = min(len(self.data), len(self.rows)); self.fps = fps or 60.0
+        if os.path.exists(path + '.raw') or os.path.exists(path + '.tsv') or not os.path.isfile(path):
+            try:
+                self.w, self.h, self.rows, self.data = recording(path)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f'invalid recording {path}: {exc}') from exc
+            self.n = len(self.rows)
+            self.fps = fps or 60.0
             return
         out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height,avg_frame_rate', '-of', 'csv=p=0', path], capture_output=True, text=True, check=True).stdout.strip().split(',')
         self.w, self.h = int(out[0]), int(out[1]); num, den = out[2].split('/'); self.fps = fps or float(num) / float(den)
@@ -249,7 +283,12 @@ def main(argv=None):
     if not a.source and not a.trace: ap.error('a recording, a video or --trace is needed')
     res, steps, fr = dict(flags=[]), None, None
     if a.source:
-        fr = Frames(a.source, a.fps); res, steps = scan(fr)
+        try:
+            fr = Frames(a.source, a.fps)
+        except ValueError as exc:
+            print('RESULT ' + json.dumps({'flags': ['invalid_recording'], 'error': str(exc)}))
+            return 1
+        res, steps = scan(fr)
     if a.events and fr: res['latency'] = latency_scan(fr, steps, a.events)
     if a.trace:
         res['limbs'] = limbs_scan(a.trace, a.freeze_max)

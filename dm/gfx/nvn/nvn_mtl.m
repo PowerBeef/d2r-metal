@@ -8062,7 +8062,7 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
         else mp_check(alloc_i, ticket);
         if (!f.error && hr_on() && f.GPUEndTime - f.GPUStartTime >= hr_slow_s())
             MLOG("[hang] present %llu (frame %llu) took %.0f ms on the GPU (DM_HANGREC_SLOW_MS)", (unsigned long long)ticket, (unsigned long long)frame, (f.GPUEndTime - f.GPUStartTime) * 1e3);
-        fr_done(fr_i);
+        fr_done(fr_i, f.error == nil);
 #if TARGET_OS_OSX
         if (!f.error) mfx_gpu_note(f.GPUEndTime - f.GPUStartTime);
 #endif

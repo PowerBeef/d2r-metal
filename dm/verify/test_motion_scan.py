@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """dm/tools/motion_scan.py on synthetic motion: a known camera step is measured, a frame out of place reads as a reversal, a generated frame is judged by how close to half way it sits,
 and the limbs' trace flags a frozen pose only past the limit."""
+import contextlib
+import io
 import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
-import motion_scan as M  # noqa: E402
+import motion_gate as gate
+import motion_scan as M
 
 
 class Fake:
@@ -29,6 +34,69 @@ def write_trace(path, values, cam=8.0):
     with open(path, 'w', encoding='utf-8') as f:
         f.write('frame\tt_ms\tcam_px\thero_px\tlimb_p50\tlimb_p95\n')
         for i, v in enumerate(values): f.write(f'{i}\t{i * 16.7:.2f}\t{cam}\t7000\t{v / 2}\t{v}\n')
+
+
+class RecordingTest(unittest.TestCase):
+    header = '# w 2 h 1 format 70\nindex\tticket\tframe\tkind\ttarget_s\n'
+    rows = '0\t5\t20\treal\t0.000000\n1\t6\t21\tgen\t0.016667\n'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.prefix = Path(folder.name) / 'rec'
+        self.raw = self.prefix.with_suffix('.raw')
+        self.index = self.prefix.with_suffix('.tsv')
+        self.raw.write_bytes(bytes(range(16)))
+        self.index.write_text(self.header + self.rows)
+
+    def read(self):
+        return M.Frames(str(self.prefix))
+
+    def test_complete_legacy_pair(self):
+        frames = self.read()
+        self.assertEqual(frames.n, 2)
+        self.assertEqual(frames.get(1)[0, 0, 0], 8)
+
+    def test_partial_missing_or_extra_pixels(self):
+        for size in (0, 8, 15, 17, 24):
+            self.raw.write_bytes(bytes(size))
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, 'recording'):
+                self.read()
+
+    def test_unpublished_or_missing_file(self):
+        for p in (self.index, self.raw):
+            tmp = p.with_suffix('.partial')
+            p.rename(tmp)
+            with self.assertRaisesRegex(ValueError, 'recording'):
+                self.read()
+            tmp.rename(p)
+        with self.assertRaisesRegex(ValueError, 'recording'):
+            M.Frames(str(self.prefix) + '-never-started')
+
+    def test_damaged_metadata(self):
+        for rows in ('', self.rows[:-1], self.rows + '2\t', self.rows.replace('1\t6', '0\t6'),
+                     self.rows.replace('1\t6', '1\t5'), self.rows.replace('1\t6', '1\t7'),
+                     self.rows.replace('gen', 'bad'),
+                     self.rows.replace('0.016667', 'nan'), self.rows.replace('21', 'x')):
+            self.index.write_text(self.header + rows)
+            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, 'recording'):
+                self.read()
+
+    def test_gate_rejects_unpublished_capture_and_missing_timing(self):
+        folder = str(self.prefix.parent)
+        for missing in (True, False):
+            if missing:
+                self.index.unlink()
+            else:
+                self.raw.write_bytes(bytes(2 * 64 * 64 * 4))
+                self.index.write_text(self.header.replace('w 2 h 1', 'w 64 h 64') + self.rows)
+            out = io.StringIO()
+            trace = self.prefix.with_suffix('.trace')
+            write_trace(trace, [6.0] * 5)
+            with patch.object(gate, 'run', return_value=(0, folder, str(trace))), contextlib.redirect_stdout(out):
+                self.assertEqual(gate.main(), 1)
+            self.assertIn('MOTION_GATE RED', out.getvalue())
+            self.assertIn('invalid recording' if missing else 'too few presentation timestamps', out.getvalue())
 
 
 class MotionScanTest(unittest.TestCase):

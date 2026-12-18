@@ -13,6 +13,14 @@ public struct Paths: Sendable {
     public func tools(_ version: String) -> URL { root.appendingPathComponent("tools/\(version)", isDirectory: true) }
     public var state: URL { root.appendingPathComponent("build/state.json") }
     public var gameFiles: URL { root.appendingPathComponent("data/switch/3.3.94012/Update", isDirectory: true) }
+    /// Only the target update counts. The engine still verifies hashes and archive sizes before use.
+    public var hasGameFiles: Bool {
+        ["ExeFS/main", "RomFS/data/build_manifest.psv"].allSatisfy {
+            var directory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: gameFiles.appendingPathComponent($0).path, isDirectory: &directory)
+                && !directory.boolValue
+        }
+    }
     /// Where the game app goes: the launcher starts it (as Battle.net starts a game), so it stays out of /Applications; the .noindex suffix keeps it
     /// out of Spotlight and app search, which do index a plain folder under Application Support
     public var gameApps: URL { root.appendingPathComponent("Game.noindex", isDirectory: true) }

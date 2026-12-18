@@ -21,6 +21,27 @@ let sample = """
     #expect(try m.assetURL(m.tools.name, url: m.tools.url, manifestURL: base).absoluteString == "https://example.invalid/tools.tar.gz")
 }
 
+@Test func updateNeedsFilesInTheTargetFolder() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let paths = Paths(root: root)
+    func put(_ folder: URL, _ relative: String) throws {
+        let file = folder.appendingPathComponent(relative)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: file)
+    }
+    let old = root.appendingPathComponent("data/switch/older/Update")
+    try put(old, "ExeFS/main")
+    try put(old, "RomFS/data/build_manifest.psv")
+    #expect(!paths.hasGameFiles)
+    try put(paths.gameFiles, "ExeFS/main")
+    #expect(!paths.hasGameFiles)
+    try put(paths.gameFiles, "RomFS/data/build_manifest.psv")
+    #expect(paths.hasGameFiles)
+    #expect(try Data(contentsOf: old.appendingPathComponent("ExeFS/main")) == Data("fixture".utf8))
+}
+
 @Test func engineEventsParse() {
     let p = EngineEvent.parse(#"{"event": "progress", "step": "warm", "done": 64, "total": 7212, "t": 1.0}"#)
     #expect(p?.event == "progress" && p?.done == 64 && p?.total == 7212)

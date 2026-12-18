@@ -8,6 +8,8 @@ t_pace
 t_timestamp
 t_presproj
 t_fgpace
+t_framerec
+t_framerec.dSYM/
 t_rt_geometry
 t_rt_geometry.dSYM/
 t_motion_history

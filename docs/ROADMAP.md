@@ -1,0 +1,57 @@
+# Next Mac release
+
+**Player goal** — Install or upgrade to the 1.0.35.0 game update, keep existing characters and settings, and play through town, the wilderness and a dungeon on Recommended without a crash, a loading failure or distracting flashes.
+
+## Current work
+
+**3. Safe upgrades · in progress.** The 1.0.35.0 development candidate runs in a private test root. Its launcher asks for the target game files on Update and offers Back to the installed game. The installer checks an extracted source before replacing an incomplete target. Same-volume app replacement now keeps a recovery record. The tagged v2.1.0 engine and synthetic apps passed interrupted upgrade, cleanup, recovery, retry and revert. The real older extracted update was rejected before writing the target. An isolated copy of the new update passed import and resume.
+
+**Next action** — Rehearse a full install and upgrade with actual app and tools packs in disposable roots when a matching package set is available. Record the exact inputs. Compare a copied v2.1.0 character, stash, gold, settings and save paths before and after relaunch. Test stopping, repair, rollback and self-update. Validate the launcher UI and cross-volume or relocated installs separately. The same-volume tests do not cover those paths. Keep release signing and publication separate. While waiting for packages, start item 4 on the verified development build.
+
+### Completed development checks
+
+- **1. Keep the recorder fix.** Reproduced an index published with only one of two payloads. The writer now waits for accepted GPU copies, writes at the assigned offsets and withholds the final index on failure. [Native tests](../dm/gfx/tests/t_framerec.m) exercise late and reordered feedback, failed copies, write errors and drops. All 14 [motion tests](../dm/verify/test_motion_scan.py) passed. A four-second M6 movement capture had 240 ordered frames, split evenly between real and generated, zero drops and no Metal API validation messages. This confirms recording integrity only.
+- **2. Keep the isolated build.** Restored 1,415 verified sources, applied the checkpoint and recorder changes and built a fresh command-line host. The active profile passed all 11 checks including rewrite equivalence. The candidate entered play as a Warlock. Both PC repairs survived relaunch with 1,277 gold and three items at full durability. The [version checks](../dm/tools/test_release_identity.py) exposed five stale guides, corrected in the private copy. Launcher core and installer tests passed. The Metal compiler, pinned SPIRV-Cross and a matching local signing identity are available. Release packages, notarization and release gates remain unverified.
+
+## Release baseline
+
+As of 17 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/0c22532) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
+
+## Queue
+
+Limit this release to compatibility, reliability and regressions. Work down the list one change at a time. End each item with a decision to keep, revise or remove the change.
+
+| Order | Player outcome | Evidence needed to advance |
+| --- | --- | --- |
+| 3 | **Safe upgrades** | In isolated roots, test fresh installation and upgrade from a copy of v2.1.0. With the older game inputs alone, explain the new requirement and leave the existing install usable. With the new inputs, reopen a copied character and verify stash, gold, settings and save paths after relaunch. Exercise interruption, recovery and repair. Keep the previous build for recovery only. |
+| 4 | **Reliable entry into play** | Compare genuine cold starts with warm repeats and a forced pipeline backlog. Check that the character stays in game. Exit code zero can hide a return to the menu. Compare the first minute of frame times and compilation stalls before adopting the proposed two-second wait. |
+| 5 | **Stable scene changes** | Investigate [graphics error #1](https://github.com/PowerBeef/d2r-metal/issues/1) separately from startup. Record the first unfinished submission, mesh and scene builds, first ray dispatch and GPU errors. Repeat the same route on the M6 at 60 Hz with Full, rays off and frame generation off. Include the Den of Evil. Stop on a hang, crash or validation error and isolate the change. |
+| 6 | **Stable terrain and buildings** | Compare consecutive real and generated frames while moving past Cold Plains rocks and Rogue Encampment buildings. Verify the known rock duplicate and edge strip stay gone. Track whole-texture whitening separately. If it recurs, compare the same scene with interpolation and rays disabled one at a time. |
+| 7 | **A complete play session** | Freeze the candidate. Test both [PC repairs](https://github.com/PowerBeef/d2r-metal/issues/2), durability and gold after relaunch, skill tabs, controller handoff and both layouts. Check [audio](../dm/verify/AUDIO.md) for new underruns and listen for dialogue, music and stereo cues. Measure [frame pacing](CODEX.md#benchmark-and-audio-evidence) separately with capture and validation off. |
+| 8 | **A release users can trust** | Follow the release checks below. Prepare notes listing supported inputs, upgrade steps, measured improvements, limitations and recovery instructions. |
+
+## Proposed Mac test targets
+
+Use these as a first repeatable sample. Record the result, revision, settings and remaining uncertainty for each. They supplement the existing checks.
+
+- Three cold launches with warm repeats. No fatal panel, unexpected return to menu or lost save.
+- One matched 18-transition route per graphics setting in item 5, then a 30-minute uninterrupted session on Recommended. No crash, hang or new Metal validation error. Run validation separately from the uninterrupted session.
+- Two map seeds per visual route. Keep frame triplets around each suspect event. An incomplete capture needs a repeat.
+- At 1440p on the M6, check the 30 rendered / 60 displayed target with presentation timestamps. Compare town and field against an unchanged build of the same game version. Use an A/A control and six interleaved runs per side for A/B. Report long frames as well as averages.
+
+## Release decision
+
+- **Hold** for a broken install, unsafe update, save or economy error, reproducible crash or GPU hang on the proposed defaults, recurring severe visual corruption, a confirmed performance or audio regression, or a required check that failed or could not run. Revert or disable an implicated optional feature and retest before considering it safe.
+- **Report uncertainty.** M4 Max at 120 Hz is additional coverage if available. Keep #1 open without confirming evidence. A clean M6 run cannot establish a fix on another GPU. Describe only the visual defects actually reproduced and corrected.
+- **Verify the exact candidate.** Follow [premerge and release checks](CODEX.md#public-installer-and-release-checks) in a matching workspace. Require a clean commit on `origin/main`, `quick unit core full` and `gate_pick.py passed`. Recheck after changes. Keep the existing [fork gate](../dm/verify/FORK_GATE.md) intact.
+- **Distribute only with explicit approval.** Follow the [launcher guide](LAUNCHER.md#for-maintainers), including update and self-update rehearsals against the actual packages, signature checks, draft review and post-publication `--check-latest`. A signed dry run sends the build to Apple.
+
+## Keeping focus
+
+Answer questions as they arise. Record new ideas under **Later** with the player problem and a test that would show improvement, then continue the current item. Switch for an explicit priority change, a risk to player data or a blocker that prevents progress. Save a handoff first.
+
+At a pause or milestone, replace **Current work** with the item, state, last verified result, blocker and next concrete action. Keep private logs, captures, game data and analysis outside Git. If blocked, name what would unblock the item and select the earliest independent task. Revisit scope after the release decision.
+
+## Later
+
+Higher ray counts and new effects, additional display targets, mobile-specific work pending devices, broad engine research and tooling unrelated to a release blocker. Keep shared-platform regression checks in place.

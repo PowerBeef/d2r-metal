@@ -275,8 +275,7 @@ final class LauncherModel {
         installedBundleID = s?.bundle_id ?? bundleID ?? "org.d2rmobile.mac"
         revertedFrom = s?.reverted_from
         canRevert = fm.fileExists(atPath: paths.previousApp.path) || fm.fileExists(atPath: paths.legacyPreviousApp.path)
-        hasGameFiles = fm.fileExists(atPath: paths.gameFiles.appendingPathComponent("ExeFS/main").path)
-            && fm.fileExists(atPath: paths.gameFiles.appendingPathComponent("RomFS/data/build_manifest.psv").path)
+        hasGameFiles = paths.hasGameFiles
     }
 
     // MARK: the release feed
@@ -367,7 +366,20 @@ final class LauncherModel {
         if canContinue { runEngineJob(.install, "Installing", command: "install", input: .none, from: .feed) }
         else { runEngineJob(.install, "Installing", command: "install", input: gameInput(), from: .feed) }
     }
-    func update() { guard updateAvailable else { return }; runEngineJob(.update, "Updating", command: "install", input: .none, from: .feed) }
+    func update() {
+        guard updateAvailable, job == nil else { return }
+        // A previous release may still be playable from its own versioned folder.
+        hasGameFiles = paths.hasGameFiles
+        guard hasGameFiles && gameDamaged == nil else { phase = .welcome; return }
+        runEngineJob(.update, "Updating", command: "install", input: .none, from: .feed)
+    }
+
+    func backToInstalledGame() {
+        guard installed != nil, job == nil else { return }
+        clearChoices()
+        readState()
+        phase = installed == nil ? .welcome : .home
+    }
 
     /// Every step again, from the installed release's own packs (checked file by file, so a damaged pack is fetched again): no update and no
     /// downgrade, and no network needed when the packs are intact. Packs an older launcher left without a file list are used as they are

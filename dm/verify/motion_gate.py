@@ -38,14 +38,21 @@ def main():
     rc, d, trace = run('fg', {'DM_FG': '1', 'DM_FRAME_REC': f"11:10:{os.path.join(OUT, 'fg', 'rec')}:100,60,800,500"})
     if rc: bad.append('the frame generation run failed')
     rec = os.path.join(d, 'rec'); res = {}
+    frames = None
     if not rc:
-        res, _ = motion_scan.scan(motion_scan.Frames(rec)); res['limbs'] = motion_scan.limbs_scan(trace)
+        try:
+            frames = motion_scan.Frames(rec)
+        except ValueError as exc:
+            bad.append(str(exc))
+    if frames is not None:
+        res, _ = motion_scan.scan(frames); res['limbs'] = motion_scan.limbs_scan(trace)
         c, h, l = res['cadence'], res['halfway'], res['limbs']
         if not l['judged']: bad.append('the hero never walked: nothing was judged')
         if l['flagged']: bad.append(f"frozen pose, {l['longest_frozen_run']} frames")
         if res['flags']: bad.append(f"picture motion: {res['flags']}")
         if c['generated'] < c['frames'] * 0.45: bad.append(f"only {c['generated']} of {c['frames']} shown frames were generated")
-        if c['late_share'] > LATE_MAX: bad.append(f"{c['late_share']:.2%} of shown frames late")
+        if not isinstance(c, dict) or 'late_share' not in c: bad.append('too few presentation timestamps to judge cadence')
+        elif c['late_share'] > LATE_MAX: bad.append(f"{c['late_share']:.2%} of shown frames late")
         if res['repeats'] > c['frames'] * 0.01: bad.append(f"{res['repeats']} repeated frames")
         if not h.get('pairs') or h['off_median'] > OFF_MAX: bad.append(f'generated frames not half way: {h}')
         dt = res['detail']
