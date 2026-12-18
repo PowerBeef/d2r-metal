@@ -31,6 +31,21 @@ python3 -B plugins/neon-delegate/team.py 1 review <<'TASK'
 TASK
 ```
 
+## Review three gameplay frames
+
+Use this option only when the user has authorized sharing gameplay images with Google. The CLI can retain history. Review the pixels locally and exclude player names, chat, personal information and unrelated content. Never point the CLI at a checkout or recording directory. Use the project Python with Pillow. Choose absolute paths to three ordered, matching RGB PNG crops from the active `~/dm-work/versions/1.0.35.0/run` tree. Use at most 1,048,576 pixels and 4 MiB per image.
+
+```sh
+artifacts/ci-venv/bin/python -B plugins/neon-delegate/team.py 6 review \
+  --frames "$before" "$middle" "$after" <<'TASK'
+{"task":"Describe two shared landmarks and their movement. Locate any middle-only patch and describe its color and size. State uncertainty.","excerpts":{}}
+TASK
+```
+
+Only this review mode gives the agent a file viewer. It stages three numbered copies rebuilt from RGB pixels in a temporary workspace. The source paths, PNG metadata and original recordings stay out of the brief. The reply goes under the active run directory in `neon-reviews`. Check its landmarks against the actual images, including a known positive control. Treat inaccessible images, wrong landmarks and a missing reply as unjudged. The [local scan](../../dm/verify/debugging.md#edge-flashes-during-motion) and inspection of consecutive tickets remain necessary.
+
+## Time limits
+
 Each team job now allows up to ten minutes per worker, including reasoning and tool use. Even a short independent review hit the original five-minute limit after retrieving the brief. The runner shortens the timeout near the subscription cutoff. An MCP receipt without a response is an incomplete assignment. Preserve the local test results and report the missing review.
 
 ## Research and local verification
@@ -42,7 +57,7 @@ Each team job now allows up to ten minutes per worker, including reasoning and t
 | 3 | Interrupted upgrade and rollback state tests | Use the [launcher tests](../../docs/LAUNCHER.md#for-maintainers) on isolated installs. Check recovery and a save round trip before changing public version support. |
 | 4 | Startup outcome classifier and wait-limit tests | Compare real cold launches, warm repeats and forced backlog. Measure first-use stalls. Verify in-game state even after exit zero. |
 | 5 | Submission accounting, ring reuse and fault diagnostics | Check [Metal synchronization](https://developer.apple.com/documentation/metal/resource-synchronization) and [Xcode captures](https://developer.apple.com/documentation/xcode/metal-debugger). Keep validation separate from performance. No M4 Max claim from the M6. |
-| 6 | Synthetic pixel detectors and negative controls | Inspect [motion inputs](https://developer.apple.com/documentation/metalfx/mtlfxframeinterpolatorbase/motiontexture), history and edge triplets privately. Separate real texture faults from generated frames. |
+| 6 | Synthetic pixel detectors, negative controls and explicitly authorized frame reviews | Inspect [motion inputs](https://developer.apple.com/documentation/metalfx/mtlfxframeinterpolatorbase/motiontexture), history and edge triplets privately. Separate real texture faults from generated frames. |
 | 7 | PC repair assertions, audio interval and pacing tests | Use the [benchmark guide](../../dm/verify/bench/README.md) and [audio QC](../../dm/verify/AUDIO.md). Keep real-time callbacks free of blocking work. See [Apple's audio guidance](https://developer.apple.com/library/archive/qa/qa1715/_index.html). |
 | 8 | Evidence consistency and release-note drafts using verified public claims | Preserve [the full gate](../../dm/verify/FORK_GATE.md). Check update, self-update, signing and [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) only within approved release work. |
 

@@ -151,7 +151,7 @@ case "$mode" in
     done
     exit "$failed" ;;
   bench)
-    for t in dm/tools/test_{bench,bench_why,boothist,picture}.py; do run_check "$(basename "$t")" python3 "$t"; done
+    for t in dm/tools/test_{bench,bench_why,boothist,picture,shown}.py; do run_check "$(basename "$t")" python3 "$t"; done
     python3 dm/tools/scenario.py check dm/verify/bench/*.scn ;;
   mac|native)
     if [ "$mode" = native ]; then run_check ios timeout 180 make -C dm/ios/tests -j4 synthetic; fi

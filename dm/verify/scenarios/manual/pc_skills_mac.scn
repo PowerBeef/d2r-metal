@@ -1,0 +1,95 @@
+# Verify all four Warlock pages and a round trip through controller mode on an isolated desktop fixture.
+name pc_skills_mac
+requires cli
+save warlock
+timeout 130
+env DM_ROMFS_OVERLAY=auto-mac DM_PC_MODE=1 DM_TOUCH_LIVE=1 DM_GAME_SEED=305419896 DM_GAME_RES=2560x1440 DM_TEST_WINSIZE=1280x720
+
+enter_game
+expect_state in_game=true hp>=1 area=1 tick>=90 ev_dropped=0 timeout=30
+remember gold as=start
+kbm key=84
+expect_state panels~=SkillsTreePanel timeout=5
+sleep 0.5
+# Move the cursor away before each shot so the highlighted tab cannot just be a hover.
+kbm move=1 x=0.86 y=0.36
+sleep 0.4
+shot chaos.png
+
+kbm move=1 x=0.461 y=0.115
+sleep 0.15
+kbm btn=left x=0.461 y=0.115
+sleep 0.14
+kbm btn=left x=0.461 y=0.115 up=1
+sleep 0.25
+kbm move=1 x=0.86 y=0.36
+sleep 0.4
+shot eldritch.png
+
+kbm move=1 x=0.539 y=0.115
+sleep 0.15
+kbm btn=left x=0.539 y=0.115
+sleep 0.14
+kbm btn=left x=0.539 y=0.115 up=1
+sleep 0.25
+kbm move=1 x=0.86 y=0.36
+sleep 0.4
+shot demon.png
+
+kbm move=1 x=0.616 y=0.115
+sleep 0.15
+kbm btn=left x=0.616 y=0.115
+sleep 0.14
+kbm btn=left x=0.616 y=0.115 up=1
+sleep 0.25
+kbm move=1 x=0.86 y=0.36
+sleep 0.4
+shot general.png
+
+kbm move=1 x=0.384 y=0.115
+sleep 0.15
+kbm btn=left x=0.384 y=0.115
+sleep 0.14
+kbm btn=left x=0.384 y=0.115 up=1
+sleep 0.25
+kbm move=1 x=0.86 y=0.36
+sleep 0.4
+shot returned.png
+
+kbm key=27
+expect panel act=ClosePanel name=UISwitcher timeout=5
+sleep 0.5
+kbm key=67
+expect_state panels~=CharacterStatsPanel timeout=5
+sleep 0.5
+inputmode mode=controller
+expect padmode mode=controller timeouts=0 timeout=10
+inputmode glyph=xbox
+expect padmode glyph=Xbox timeouts=0 timeout=10
+sleep 0.5
+expect_state panels~=CharacterStatsPanel timeout=5
+shot controller.png
+press B 5
+expect panel act=ClosePanel name=UISwitcher timeout=5
+sleep 0.5
+inputmode mode=pc
+expect padmode mode=pc timeouts=0 timeout=10
+sleep 0.5
+kbm key=73
+expect_state panels~=PlayerInventoryExpansionLayout timeout=5
+kbm key=32
+expect panel act=ClosePanel name=UISwitcher timeout=5
+expect_state gold=$start in_game=true hp>=1 holding=0 ev_dropped=0
+quit
+check event pc_page panel=4
+check visible_frame chaos.png
+check visible_frame eldritch.png
+check visible_frame demon.png
+check visible_frame general.png
+check visible_frame returned.png
+check visible_frame controller.png
+check no_event game_leave
+check no_red
+check no_red_log
+check saves_valid
+check exit 0

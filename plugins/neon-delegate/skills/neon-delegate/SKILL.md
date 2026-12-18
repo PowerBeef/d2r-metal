@@ -7,6 +7,8 @@ Work from the D2R Metal root. Run `python3 plugins/neon-delegate/scripts/neon.py
 
 For the active item in `docs/ROADMAP.md`, prefer the [release workers](../../TEAM.md). Use `python3 -B plugins/neon-delegate/team.py STAGE pair` with a quoted JSON here-document for an implementation and independent tests on one contract. Use `implement`, `test` or `review` for one role. Include only synthetic or manually reviewed public text. The workspace MCP server supplies that brief and checks literal anchors. Inspect the output before restating a proposed change in a separate review request. Verify locally. No automatic integration, retry or progression. Stop and report failed delegation before a substantial Codex fallback.
 
+Only for Stage 6 visual review with explicit user authorization, follow [Review three gameplay frames](../../TEAM.md#review-three-gameplay-frames). Check the crops locally first. Use the dedicated `--frames` option. Keep the text brief public-safe and verify landmarks and suspected artifacts locally.
+
 For a short standalone question use the tool-free helper.
 
 1. Split the requested work into independent tasks. Prefer `implement` for self-contained code and tests. Use `plan` for design decisions and `review` for an independent check. Each invocation starts fresh. Skip redundant calls.

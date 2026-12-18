@@ -298,6 +298,20 @@ Measured:
 
 Recordings are derived from the game program and stay local.
 
+## Edge flashes during motion
+
+Use a disposable foreground scenario on the active Mac host. Check the resolved graphics settings and record the game seed and movement markers. For a five-second 2560 × 1440 window at 60 presentations per second, allow at least 4.2 GiB of scratch space. For example, set `DM_FRAME_REC=15.5:5:{run}/edge` to capture the entire surface. Keep screen capture, validation and frame recording out of timed comparisons.
+
+```sh
+artifacts/ci-venv/bin/python -B dm/tools/flash_scan.py "$run/edge" > "$run/alerts.json"
+```
+
+The prefix needs its original `.raw` and `.tsv` next to the scenario's `result.json` and `events.ndjson`. Use a single recorder window. A failed or disturbed run, drops, missing tickets, inconsistent frame numbers or incomplete writes make the sample unusable. Check that the camera actually moved past the intended landmark. Confirm the generated frame count when interpolation is enabled. Treat endpoints without real frames on both sides as unjudged for transients.
+
+The scanner checks the outer fifth of the image in 8 × 8 tiles, including partial tiles. It groups four or more touching tiles. It uses the weakest RGB channel to suppress saturated colors. A white candidate has a tile mean of at least 140 or at least half the pixels at 170 or above. This test includes persistent patches. A pulse needs a mean of at least 25 and a rise of at least 15 over both surrounding real frames, allowing 24 pixels of motion along each axis. Real frames are also compared to their real neighbours. Wide changes and likely HUD hits remain in the report.
+
+Inspect the boxes and tickets in context. Fast moving highlights and nameplates can trigger alerts. Small, dark or interior defects can escape detection. A successful scan means the input was usable. If a terrain texture turns white, save consecutive real, generated and real frames privately. Repeat the route and seed with frame generation off, then restore it and turn rays off. Keep the output size, scale and camera location matched.
+
 ## Motion and animation
 
 A still picture cannot show a frozen walk or a frame out of order, and a video only shows them to someone watching. These give numbers:
@@ -485,6 +499,16 @@ Three shortcuts came out of it (main, 2026-11-10); with them the same scene went
 - Tried and dropped: reusing a driver-segment block when the tables compare equal byte for byte (comparing 2 KB cost as much as building the block), and a 1,024-bit filter in front of the scan's candidate table (the same instruction count with and without it).
 - **Opening a pass and naming a shader's part, cheaper (2026-11-11).** `rp_begin_ex_p` fetched its attachment descriptors some sixty times a pass (each `pd.depthAttachment` or `pd.colorAttachments[i]` is one or two message sends); it now fetches each once: 18.43 to 18.31 M instructions a frame. Every draw compared its fragment shader's key with the keys of the passes the host replaces (three or four `strncmp` calls); the shader now carries its role, worked out once (`fs_role`, `FS_IS`): 18.31 to 18.21 M. `DM_NVN_FSROLE=0` compares strings as before, `2` answers both ways and compares (`shader role verify: N checked, M differ`, in `quadrun_verify.scn`).
 - **The host is built at `-O2` (2026-11-11; it was `-O1`).** Measured with `~/dm-work`-side ABBA runs of two host binaries on the camp hold, reading the process's instructions and cycles from `proc_pid_rusage` over a fixed 20 s window: 2.4% fewer instructions and about 2% fewer cycles for the process, 4.9% fewer instructions on the translation thread; `-O3` adds half a percent. The translation thread's count repeats within 0.02 M between runs, so two builds can be compared directly on it; the process's cycles vary by about 2% a run and need pairs. The unit tests still compile at `-O1`.
+
+## Desktop skill tabs and controller handoff
+
+Use [pc_skills_mac.scn](scenarios/manual/pc_skills_mac.scn) with a disposable Warlock on each desktop layout. On a matching release checkout, run in front on the CLI host with `--redo 0`. For the active Mac profile, select the verified save and layout in the private copy. Remove the scenario's `DM_ROMFS_OVERLAY=auto-mac` override when supplying a prepared layout. Keep the 2560 × 1440 game surface. Keep these screenshots separate from timing.
+
+```sh
+artifacts/ci-venv/bin/python dm/verify/skill_tabs.py "$run"
+```
+
+Require both the scenario and the image check. The scenario moves the pointer off each tab, switches to controller mode on the character screen, checks Xbox glyphs and returns to PC input. It reopens inventory from the keyboard and checks gold. The image check looks for the blue selection marker below the requested label, a different tree on each new page and the original tree when returning to Chaos. These positions and change thresholds are specific to this Warlock fixture. Inspect the images if the UI changes. Verify with physical hardware separately when available.
 
 ## PC mode probes
 

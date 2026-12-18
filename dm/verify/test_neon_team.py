@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image, PngImagePlugin
+
 BASE = Path(__file__).resolve().parents[2] / "plugins/neon-delegate"
 sys.path.insert(0, str(BASE))
 team = importlib.import_module("team")
@@ -31,6 +33,7 @@ class ReleaseTeam(unittest.TestCase):
         self.model = team.neon.MODEL
         self.quota = 0.8
         self.receipt = "0" * 24
+        self.response = "proposal"
         self.calls = []
         self.enterContext(patch.object(team.neon, "call", side_effect=self.cli))
 
@@ -66,10 +69,58 @@ class ReleaseTeam(unittest.TestCase):
         self.assertNotIn(team.PILOT["task"], str(args))
         if self.receipt:
             (root / "receipt").write_text(self.receipt)
-        return {"response": "0" * 24 + "\nproposal\n"}
+        return {"response": "0" * 24 + "\n" + self.response + "\n"}
 
     def invoke(self):
         team.worker("agy", 1, "implement", team.PILOT, self.out)
+
+    def test_visual_review_stages_pixels_only(self):
+        paths = []
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("Comment", "do not forward this")
+        for i in range(3):
+            path = self.root / f"private-{i}.png"
+            Image.new("RGB", (8, 4), (i, 5, 9)).save(path, pnginfo=metadata)
+            paths.append(path)
+        frames = team.frame_payload(paths, self.root)
+        task = {**team.STARTERS[6], "frames": frames}
+        team.stage_workspace(self.out, 6, "review", task)
+        for i in range(3):
+            with Image.open(self.out / f"frame{i}.png") as png:
+                self.assertEqual(png.getpixel((0, 0)), (i, 5, 9))
+                self.assertFalse(png.info)
+        brief = (self.out / "assignment.json").read_text()
+        self.assertNotIn(str(self.root), brief)
+        self.assertNotIn("private-", brief)
+        self.assertNotIn("frames", json.loads(brief))
+        agent = next(self.out.glob(".agents/plugins/*/agents/*.md")).read_text()
+        self.assertIn("tools: [view_file]", agent)
+        self.assertIn("commandExecutionPolicy: off", agent)
+        for stage, role in [(7, "review"), (6, "implement"), (6, "test")]:
+            with self.assertRaises(ValueError):
+                team.stage_workspace(self.root / role, stage, role, task)
+        with self.assertRaises(ValueError):
+            team.packet(b'{"task":"x","excerpts":{},"frames":[]}')
+
+    def test_frame_inputs_are_narrowly_scoped(self):
+        path = self.out / "safe.png"
+        Image.new("RGB", (8, 4)).save(path)
+        link = self.out / "link.png"
+        link.symlink_to(path)
+        outside = self.root / "outside.png"
+        outside.write_bytes(path.read_bytes())
+        for bad in ([path], [link] * 3, [outside] * 3, [Path("safe.png")] * 3):
+            with self.assertRaises(ValueError):
+                team.frame_payload(bad, self.out)
+        bad_png = self.out / "bad.png"
+        for mode, size in [("RGBA", (8, 4)), ("RGB", (8, 5)), ("RGB", (1025, 1024))]:
+            Image.new(mode, size).save(bad_png)
+            with self.assertRaises(ValueError):
+                team.frame_payload([path, path, bad_png], self.out)
+        self.response = "IMAGES_UNAVAILABLE"
+        task = {**team.STARTERS[6], "frames": team.frame_payload([path] * 3, self.out)}
+        with self.assertRaisesRegex(RuntimeError, "could not see"):
+            team.worker("agy", 6, "review", task, self.out)
 
     def test_worker_budget_respects_subscription_end(self):
         for remaining, expected in ((3600, "600s"), (90, "80s")):

@@ -1,0 +1,27 @@
+# Measure the walk to the south gate separately from the first field crossing.
+name session_pacing
+requires cli
+save warlock
+timeout 100
+env DM_GAME_SEED=305419896 DM_AUDIO=0
+enter_game
+expect_state in_game=true hp>=1 area=1 ev_dropped=0 timeout=12
+sleep 2
+mark town
+walk_to 5789 4495 timeout=19
+expect_state area=1 in_game=true timeout=3
+mark field
+walk_to 5791 4523 timeout=18
+expect_state area=2 timeout=10
+walk_to 5791 4560 timeout=18
+expect_state area=2 hp>=1 in_game=true ev_dropped=0 timeout=3
+mark end
+# Keep presenting past the measured window for buffered diagnostic callbacks.
+sleep 3.5
+quit
+check no_event game_leave
+check no_event panel name=FatalErrorPanel
+check no_red
+check no_red_log
+check saves_valid
+check exit 0
