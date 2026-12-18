@@ -1,0 +1,79 @@
+# Diagnose GPU submissions across 18 scene changes, including two visits to the Den of Evil.
+# Use a disposable character. Run the same route with Full, rays off and frame generation off.
+name scene_change
+requires cli
+save warlock
+timeout 300
+env DM_GAME_RES=3024x1900 DM_3D_SCALE=1.0 DM_3D_SCALE_DYN=0 DM_MFX=1 DM_MFX3D=1 DM_MFXT=1 DM_GAME_SEED=305419896 DM_TEST_KEEP_LIFE=1 DM_SCENE_TRACE=1
+
+enter_game
+expect_state in_game=true hp>=1 area=1 ev_dropped=0
+sleep 1.5
+mark town
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_01_83
+goto 79 timeout=25 settle=2.5
+expect_state area=79 in_game=true hp>=1 ev_dropped=0
+mark visit_02_79
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_03_83
+goto 75 timeout=25 settle=2.5
+expect_state area=75 in_game=true hp>=1 ev_dropped=0
+mark visit_04_75
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_05_83
+goto 1 timeout=25 settle=2.5
+expect_state area=1 in_game=true hp>=1 ev_dropped=0
+mark visit_06_1
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_07_83
+goto 79 timeout=25 settle=2.5
+expect_state area=79 in_game=true hp>=1 ev_dropped=0
+mark visit_08_79
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_09_83
+goto 75 timeout=25 settle=2.5
+expect_state area=75 in_game=true hp>=1 ev_dropped=0
+mark visit_10_75
+goto 83 timeout=25 settle=2.5
+expect_state area=83 in_game=true hp>=1 ev_dropped=0
+mark visit_11_83
+goto 1 timeout=25 settle=2.5
+expect_state area=1 in_game=true hp>=1 ev_dropped=0
+mark visit_12_1
+
+# Blood Moor and Den of Evil, then return to town.
+goto 2 timeout=25 settle=2.5
+expect_state area=2 in_game=true hp>=1 ev_dropped=0
+mark visit_13_2
+goto 8 timeout=25 settle=2.5
+expect_state area=8 in_game=true hp>=1 ev_dropped=0
+mark visit_14_8
+goto 2 timeout=25 settle=2.5
+expect_state area=2 in_game=true hp>=1 ev_dropped=0
+mark visit_15_2
+goto 8 timeout=25 settle=2.5
+expect_state area=8 in_game=true hp>=1 ev_dropped=0
+mark visit_16_8
+goto 2 timeout=25 settle=2.5
+expect_state area=2 in_game=true hp>=1 ev_dropped=0
+mark visit_17_2
+goto 1 timeout=25 settle=2.5
+expect_state area=1 in_game=true hp>=1 ev_dropped=0
+mark visit_18_1
+sleep 1.5
+expect_state area=1 in_game=true hp>=1 ev_dropped=0
+mark end
+quit
+check no_event gpu_lost
+check no_event game_leave
+check no_event panel name=FatalErrorPanel
+check no_red
+check no_red_log
+check saves_valid
+check exit 0

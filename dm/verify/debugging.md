@@ -188,9 +188,25 @@ The messages are summarized in `metal_validation.txt`; from the shell, `python3 
 
 Findings:
 
-- With shader validation on, a windowed run crashes at its first present commit inside Metal's own `-[MTL4GPUDebugCommandBuffer applyResidencySets:]` (macOS 27; seen up to 27.0.1 and not rechecked on 27.2; moving the layer's residency set off the queue does not help). Run shader validation headless (`--headless`): there is no present step, and all of the game's rendering is still validated. The fork is Metal 4 only, so the older-API host is no longer an option. A run with the 3D or the present scaler also reported MetalFX's own scaler shader (`MFX_SCALE_SHADER_V1_FRAG`) reading a non-resident 4-byte internal buffer at every draw; MetalFX exposes no residency hook for it. Since 2026-11-10 the host catches the buffers a Metal 4 spatial scaler allocates while it is created (19 of them, 1,096 bytes) and keeps them in its own residency set for the scaler's life (`nvn_mtl.m` `mfx_cap_begin`, "MetalFX's own buffers"): the same run then reports nothing, and with `DM_MFX_RESIDENT=0` the message is back. The temporal scaler and the frame interpolator draw clean.
+- Older builds can crash inside Metal's `-[MTL4GPUDebugCommandBuffer applyResidencySets:]` during a windowed present under shader validation. Reproduced on macOS 27.3 at loading and at a scene change. Moving the layer's residency set off the queue did not help in earlier tests. See [scene change checks](#scene-change-checks) for the validation-only change. Headless shader validation still covers the game renderer and omits presentation. A run with the 3D or the present scaler also reported MetalFX's own scaler shader (`MFX_SCALE_SHADER_V1_FRAG`) reading a non-resident 4-byte internal buffer at every draw; MetalFX exposes no residency hook for it. Since 2026-11-10 the host catches the buffers a Metal 4 spatial scaler allocates while it is created (19 of them, 1,096 bytes) and keeps them in its own residency set for the scaler's life (`nvn_mtl.m` `mfx_cap_begin`, "MetalFX's own buffers"): the same run then reports nothing, and with `DM_MFX_RESIDENT=0` the message is back. The temporal scaler and the frame interpolator draw clean.
 - `api` and `shader` runs of the scenarios above report nothing. So does a `shader` run of the 43-area tour at this Mac's Recommended picture with rays forced on (`--env "$(python3 dm/tools/picture.py rec) DM_RT=1"`, 2026-11-10): 0 messages, with the host keeping the spatial scaler's buffers resident.
 - `lint`: about 46,600 redundant `setComputePipelineState` calls in a 12 s `enter_game`. They come from the texture deswizzle encoder (`dm/gfx/tex/nvn_deswizzle_gpu.m`), which sets the pipeline once per level and layer on the same encoder. This is cheap (a few ms over a load) and has not been changed.
+
+## Scene change checks
+
+The [scene route](scenarios/scene_change.scn) changes areas 18 times and includes the Den of Evil twice. Use a matching private development host, isolated character and fresh output folder per run. Start with the project's [Mac verification workflow](../../docs/CODEX.md#active-mac-development). Keep queue and display settings, resolution, window size, fixture and seed identical. Separate validation from timing. On the prepared CLI host, pass these arguments to `dm/tools/scenario.py run dm/verify/scenarios/scene_change.scn` in the foreground with `--backend cli --front --metal-validation api --redo 0 --out <fresh-folder>`.
+
+| Mode | Additional argument |
+|---|---|
+| full | `--env "DM_RT=1 DM_FG=1"` |
+| no_rt | `--env "DM_RT=0 DM_FG=1"` |
+| no_fg | `--env "DM_RT=1 DM_FG=0"` |
+
+After each run use `python3 dm/verify/scene_check.py <fresh-folder> <mode>`. It requires an undisturbed foreground verdict, exact transition and state checks, no event gaps, and matching feedback for each traced main submission. Counts are successful submissions containing capture, mesh builds, scene builds and ray dispatches respectively. A slot must have feedback for its own previous use before reuse. Review the host log for display rate, effective resolution, validation status and errors on the other queues. The CLI's initial picture event can precede test overrides.
+
+Stop on a crash, hang or validation failure. Keep the failing folder. Compare `gpu_lost.first` with the earliest unmatched `gpu_submit` and the hang recorder's surrounding passes. The extra `rt_mesh` dispatch puts a timestamp between mesh and scene builds and changes scheduling. `rt_build` follows the scene build. The first ray can vary with lighting. A missing marker or a partial file cannot prove a particular operation hung. Compare a separate run with `DM_SCENE_TRACE=0` when isolating the instrumentation.
+
+For windowed shader checks use `--metal-validation all`. On Mac the host queues residency changes during each Metal 4 queue commit while shader validation is enabled, then replays them in order. The residency mutex stays unlocked across the driver call. `t_gpu_lost` simulates a driver waiting for retirement inside a commit and verifies that the set stays stable, then checks loss reporting. Compare `--headless` separately if windowed validation fails. A headless success leaves presentation untested.
 
 ## Automatic exploration
 

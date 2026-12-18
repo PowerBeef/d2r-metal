@@ -4,9 +4,9 @@
 
 ## Current work
 
-**5. Stable scene changes · graphics error [#1](https://github.com/PowerBeef/d2r-metal/issues/1).** Keep this issue open. The startup checks below cover a stationary character in town. They leave the GPU hang during scene changes and the reports of white terrain unresolved.
+**6. Stable terrain and buildings · Mac development tests.** Investigate whole-texture whitening during movement. Keep graphics error [#1](https://github.com/PowerBeef/d2r-metal/issues/1) open. The M6 scene checks did not reproduce a player GPU hang.
 
-**Next action** — Check that the development host can identify the first unfinished GPU submission, scene builds and ray dispatches. On the M6 at 60 Hz, use the same 18 transitions including the Den of Evil with Full, rays off and frame generation off. Stop on a failure. Keep validation separate from timing and reserve a separate entry test for the packaged app.
+**Next action** — On the verified 1.0.35.0 candidate, capture Cold Plains rocks and Rogue Encampment buildings at full resolution over two seeds. Validate the recorder index before comparing consecutive real, generated and real frames at the edges. Preserve an example of any whitening and repeat that route with interpolation off, then with rays off. Keep timing separate.
 
 ### Waiting for release packages
 
@@ -19,6 +19,13 @@ Rehearse a full install and upgrade with actual app and tools packs in disposabl
 - **1. Keep the recorder fix.** Reproduced an index published with only one of two payloads. The writer now waits for accepted GPU copies, writes at the assigned offsets and withholds the final index on failure. [Native tests](../dm/gfx/tests/t_framerec.m) exercise late and reordered feedback, failed copies, write errors and drops. All 14 [motion tests](../dm/verify/test_motion_scan.py) passed. A four-second M6 movement capture had 240 ordered frames, split evenly between real and generated, zero drops and no Metal API validation messages. This confirms recording integrity only.
 - **2. Keep the isolated build.** Restored 1,415 verified sources, applied the checkpoint and recorder changes and built a fresh command-line host. The active profile passed all 11 checks including rewrite equivalence. The candidate entered play as a Warlock. Both PC repairs survived relaunch with 1,277 gold and three items at full durability. The [version checks](../dm/tools/test_release_identity.py) exposed five stale guides, corrected in the private copy. Launcher core and installer tests passed. The Metal compiler, pinned SPIRV-Cross and a matching local signing identity are available. Release packages, notarization and release gates remain unverified.
 - **4. Keep the Mac startup changes.** A forced pipeline backlog produced a fatal panel and returned to the menu after 15,001 ms despite exit code zero. With a two-second budget the character stayed in game after a 2,001 ms wait. The [first-minute scenario](../dm/verify/bench/entry_minute.scn) passed on three fresh Metal caches and three warm repeats with both changes. The longest normal wait was 273 ms. Delaying the helper by 30 seconds exercised the synchronous fallback. Both fault tests on the final code passed Metal validation.
+- **5. Keep the main fence fix and scene diagnostics.** The final M6 test host completed 18 transitions at 3024 × 1900 and 60 Hz in each of Full, rays off and frame generation off. The [checker](../dm/verify/scene_check.py) confirmed feedback for all 3,180 main submissions and 3,171 allocator reuses across those three runs. Each included two visits to the Den of Evil. See the [validation procedure](../dm/verify/debugging.md#scene-change-checks).
+
+### Scene changes and remaining uncertainty
+
+- A windowed shader-validation crash inside `applyResidencySets:` reproduced on the stage 4 host and on the initial instrumented host. Headless validation succeeded. The final Mac host queues residency changes during Metal 4 submission when shader validation is enabled. Windowed validation passed with tracing on and off. This failure is distinct from a confirmed GPU hang. The cause of the original player report remains unknown.
+- A separate Recommended run at 2560 × 1440 on the M6 held one session for 30 minutes 52 seconds between markers with tracing and validation off. All 110 state probes and save checks passed. This was a scripted area-change and idle test with a disposable character. The 783 ms maximum display gap was already present in the first 600 intervals. Isolate startup and the first transition during item 7. This was not a performance comparison or a controller playthrough.
+- The reference for the development changes is [7a1ad7f](https://github.com/PowerBeef/d2r-metal/commit/7a1ad7f) plus the scene diagnostics and validation change. Recheck the exact release build separately.
 
 ### First-use ray tracing on the M6
 
@@ -26,7 +33,7 @@ At 2560 × 1440 the longest cold frame took 458–493 ms across three runs with 
 
 ## Release baseline
 
-As of 17 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/d0dd056) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
+As of 17 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/7a1ad7f) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
 
 ## Queue
 

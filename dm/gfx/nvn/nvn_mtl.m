@@ -148,7 +148,17 @@ static id<MTLSharedEvent> g_ev;
 static uint64_t g_fence;                        // 已提交的最大栅栏值（提交线程独占递增） | Highest committed fence value (incremented exclusively by the submit thread)
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
-static uint64_t g_done;                         // 已完成的最大栅栏值（完成回调写） | Highest completed fence value (written by the completion callback)
+// Feedback publishes completions to allocator, visibility and arena reuse paths
+// that read without g_mu. Waiters still need g_mu around the predicate and wakeup.
+static _Atomic uint64_t g_done;
+// Optional QA trace, written only by the submit thread. Feedback captures the
+// decision by value. Encoded work counts as finished only on successful feedback.
+enum { SC_CAPTURE = 1, SC_MESH = 2, SC_SCENE = 4, SC_RAY = 8 };
+static struct {
+    int enabled, mask;
+    uint64_t at_reset;
+    const char *first_ray;
+} g_scene_trace;
 static _Atomic int g_last_commit_error;
 static _Atomic int g_up_pending;
 // The GPU taken as lost (gpu_watch, at the end of this file): work is waiting and no main submission has finished for DM_GPU_LOST_S seconds (default
@@ -205,10 +215,37 @@ static NSHashTable *g_res_objects;
 // The latter = GPU memory we no longer use but someone still holds a reference to (for example an autorelease pool on a guest thread that is never drained)
 static NSHashTable *g_res_ever; static int g_res_census = -1;
 static _Atomic uint64_t g_res_ns, g_res_changes, g_res_pending, g_res_adds;
+// The Mac GPU validation layer enumerates the shared set in queue commit.
+// Keep it stable during that call without holding g_res_mu across a driver
+// operation. Feedback can retire resources while the caller is in Metal.
+static int g_validate_residency;
+static NSMutableArray<dispatch_block_t> *g_res_edits;  // guarded by g_res_mu
+static void queue_submit(id<MTL4CommandQueue> queue, CBUF cb, MTL4CommitOptions *options) {
+    CBUF buffers[] = {cb};
+    if (!g_validate_residency) {
+        [queue commit:buffers count:1 options:options];
+        return;
+    }
+    // Only the three submitting paths take this lock. Each queued edit holds
+    // its allocation until replay. Preserve publish points between edits.
+    static pthread_mutex_t submit_mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&submit_mu);
+    pthread_mutex_lock(&g_res_mu);
+    g_res_edits = [NSMutableArray array];
+    pthread_mutex_unlock(&g_res_mu);
+    [queue commit:buffers count:1 options:options];
+    pthread_mutex_lock(&g_res_mu);
+    for (dispatch_block_t edit in g_res_edits) edit();
+    g_res_edits = nil;
+    pthread_mutex_unlock(&g_res_mu);
+    pthread_mutex_unlock(&submit_mu);
+}
 static void res_add(id<MTLResource> r) {
     if (!r) return;
     pthread_mutex_lock(&g_res_mu);
-    [g_res addAllocation:(id<MTLAllocation>)r]; atomic_fetch_add(&g_res_pending, 1); atomic_fetch_add(&g_res_adds, 1);
+    if (g_res_edits) [g_res_edits addObject:^{ [g_res addAllocation:(id<MTLAllocation>)r]; }];
+    else [g_res addAllocation:(id<MTLAllocation>)r];
+    atomic_fetch_add(&g_res_pending, 1); atomic_fetch_add(&g_res_adds, 1);
     if (!g_res_objects) g_res_objects = [NSHashTable weakObjectsHashTable];
     [g_res_objects addObject:r];
     if (g_res_census < 0) g_res_census = getenv("DM_RES_CENSUS") != NULL;
@@ -219,7 +256,9 @@ static void res_add(id<MTLResource> r) {
 static void res_remove(id<MTLResource> r) {
     if (!r) return;
     pthread_mutex_lock(&g_res_mu);
-    [g_res removeAllocation:(id<MTLAllocation>)r]; atomic_fetch_add(&g_res_pending, 1);
+    if (g_res_edits) [g_res_edits addObject:^{ [g_res removeAllocation:(id<MTLAllocation>)r]; }];
+    else [g_res removeAllocation:(id<MTLAllocation>)r];
+    atomic_fetch_add(&g_res_pending, 1);
     [g_res_objects removeObject:r];
     g_res_dirty = 1;
     pthread_mutex_unlock(&g_res_mu);
@@ -247,7 +286,10 @@ static void res_check(id r, const char *what, int reg) {
 void mtl_res_stats(uint64_t *ns, uint64_t *changes, uint64_t *adds) { *ns = atomic_load(&g_res_ns); *changes = atomic_load(&g_res_changes); *adds = atomic_load(&g_res_adds); }
 static void res_commit(void) {
     pthread_mutex_lock(&g_res_mu);
-    if (g_res_dirty) { uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW); [g_res commit]; g_res_dirty = 0;
+    if (g_res_dirty) { uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (g_res_edits) [g_res_edits addObject:^{ [g_res commit]; }];
+        else [g_res commit];
+        g_res_dirty = 0;
         atomic_fetch_add(&g_res_ns, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0); atomic_fetch_add(&g_res_changes, atomic_exchange(&g_res_pending, 0)); }
     pthread_mutex_unlock(&g_res_mu);
 }
@@ -369,6 +411,10 @@ static void bar_init(void);
 static void aux_prewarm(void);
 static void mtl_init_once(void) {
     if (g_dev) return;
+#if TARGET_OS_OSX
+    const char *shader_validation = getenv("MTL_SHADER_VALIDATION");
+    g_validate_residency = shader_validation && !strcmp(shader_validation, "1");
+#endif
     const char *link = getenv("DM_PRESENT_LINK"); g_present_link_set = link != NULL;
     { const char *e = getenv("DM_PRESENT_QUEUE"); if (e && *e) g_present_own_q = atoi(e) != 0; }
     if (g_present_own_q < 0) {
@@ -674,6 +720,14 @@ void mtl_sub_begin(void) {
         alloc_i = g_alloc_n++; g_alloc_grown++; }
     if (alloc_i < 0) { alloc_i = 0; for (int i = 1; i < g_alloc_n; i++) if (g_alloc_fence[i] < g_alloc_fence[alloc_i]) alloc_i = i; g_alloc_waits++; mtl_wait(g_alloc_fence[alloc_i], UINT64_MAX); }
     g_alloc_cur = alloc_i;
+    static int trace = -1;
+    if (trace < 0) { const char *e = getenv("DM_SCENE_TRACE"); trace = e && !strcmp(e, "1"); }
+    g_scene_trace.enabled = trace && g_dm_event_fn && !atomic_load(&g_gpu_lost);
+    if (g_scene_trace.enabled) {
+        g_scene_trace.mask = 0;
+        g_scene_trace.first_ray = "";
+        g_scene_trace.at_reset = atomic_load(&g_done);
+    }
     if (atomic_load(&g_gpu_lost)) g_alloc4[alloc_i] = lost_alloc();   // a command buffer stuck in the driver may still hold the old one: never reset it
     [g_alloc4[alloc_i] reset];
     [g_cb beginCommandBufferWithAllocator:g_alloc4[alloc_i]];
@@ -1103,7 +1157,19 @@ uint64_t mtl_sub_commit(void) {
     uint64_t gpu_f = atomic_load(&g_cur_frame); gpu_tag_begin(gpu_f);
     NSString *cctx = @(cctx_snap());
     sub_ring_note(fence, gpu_f, cctx.UTF8String);
+    int traced = g_scene_trace.enabled;
+    if (traced) {
+        DM_EV("gpu_submit", "fence:u frame:u mask:d ray:s slot:d previous:u completed:u",
+              (unsigned long long)fence, (unsigned long long)gpu_f, g_scene_trace.mask,
+              g_scene_trace.first_ray, g_alloc_cur, (unsigned long long)g_alloc_fence[g_alloc_cur],
+              (unsigned long long)g_scene_trace.at_reset);
+    }
     void (^fb_main)(FB_ARG) = ^(FB_ARG cb) {
+        // After device loss the teardown path can call this block with nil.
+        if (traced && cb) {
+            DM_EV("gpu_feedback", "fence:u phase:s code:d", (unsigned long long)fence,
+                  cb.error ? "error" : "done", (int)cb.error.code);
+        }
         gpu_tag_done(gpu_f, cb.GPUStartTime, cb.GPUEndTime);
         if (cb.error) { atomic_store(&g_last_commit_error, 1); int victim = [cb.error.description containsString:@"InnocentVictim"]; uint64_t more, total; char ec[96]; gerr_note(cb.error, ec, sizeof ec);
             int t = nvn_ratelog_take(&g_gerr[victim ? GERR_VICTIM : GERR_MAIN], victim ? 1 : 8, GERR_PERIOD_NS, bp_now(), &more, &total);
@@ -1131,8 +1197,7 @@ uint64_t mtl_sub_commit(void) {
     [g_cb endCommandBuffer];
     atomic_store(&g_fence_pub, fence); gpu_watch_start();
     if (!gpu_withheld(^{ fb_blocks(nil); fb_main(nil); })) {
-        CBUF buffers[] = {g_cb};
-        [g_q4 commit:buffers count:1 options:o];
+        queue_submit(g_q4, g_cb, o);
         [g_q4 signalEvent:g_ev value:fence];
         hq(HQ_MAIN, 0, fence, gpu_f);
     }
@@ -1429,7 +1494,7 @@ static void up_flush(void) {
     [FB_ON(o, cb) FB_SEL:fb_up];
     res_commit();
     [cb endCommandBuffer];
-    if (!gpu_withheld(^{ fb_up(nil); })) { CBUF buffers[] = {cb}; [g_q4 commit:buffers count:1 options:o]; hq(HQ_UP, 0, hr_up, atomic_load(&g_cur_frame)); }
+    if (!gpu_withheld(^{ fb_up(nil); })) { queue_submit(g_q4, cb, o); hq(HQ_UP, 0, hr_up, atomic_load(&g_cur_frame)); }
     cb_committed();
     g_up_cb = nil; if (g_up_block) { defer_obj_release(g_up_block); g_up_block = nil; } g_up_block_off = g_up_block_size = 0;
     for (id obj in g_up_keep) defer_obj_release(obj);
@@ -8069,9 +8134,8 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
         { static FILE *gf; static int tried; if (!tried) { tried = 1; const char *e = getenv("DM_LINK_TRACE"); if (e && *e) { char p[1024]; snprintf(p, sizeof p, "%s.gpu", e); gf = fopen(p, "w"); } } if (gf) { fprintf(gf, "%llu\t%.6f\t%.6f\t%.6f\t%.6f\n", (unsigned long long)ticket, CACurrentMediaTime(), f.GPUStartTime, f.GPUEndTime, target_ts); if (ticket % 64 == 0) fflush(gf); } }
         pthread_mutex_lock(&g_pq_mu); if (ticket > g_pq_done) g_pq_done = ticket; if (ticket > g_present_alloc_done[alloc_i]) g_present_alloc_done[alloc_i] = ticket; g_pq_inflight--; pthread_cond_broadcast(&g_pq_cv); pthread_mutex_unlock(&g_pq_mu);
     }];
-    CBUF buffers[] = {cb};
     pthread_mutex_lock(&g_pq_mu); g_pq_inflight++; pthread_mutex_unlock(&g_pq_mu);
-    [pq commit:buffers count:1 options:o]; hq(HQ_PRES, hq_q, ticket, frame);
+    queue_submit(pq, cb, o); hq(HQ_PRES, hq_q, ticket, frame);
     if (supplied && target_ts > 0) {
         static double leads[300], e2e[300];   // e2e：游戏入队 → 系统预定上屏（含在队列里等节拍回调的时间），输入延迟里我们这一侧能读到的全程 | e2e: game enqueue -> system-scheduled present (including the time waiting in the queue for the display-link callback), the full span of input latency that our side can read
         static uint64_t lead_n;
@@ -8695,7 +8759,8 @@ static void gpu_lost_declare(double idle, uint64_t done, uint64_t fence) {
          "and nothing waits for it, so the game can save and quit", idle, (unsigned long long)(fence - done), (unsigned long long)(done + 1), (unsigned long long)fence);
     if (held.fence) MLOG("【红】GPU lost: the first waiting submission (fence %llu, frame %llu) held: %s", (unsigned long long)held.fence, (unsigned long long)held.frame, held.what);
     mtl_wait_state_dump();
-    DM_EV("gpu_lost", "s:f waiting:u frame:u", idle, (unsigned long long)(fence - done), (unsigned long long)held.frame);
+    DM_EV("gpu_lost", "s:f waiting:u frame:u first:u", idle, (unsigned long long)(fence - done),
+          (unsigned long long)held.frame, (unsigned long long)(done + 1));
     pthread_mutex_lock(&g_mu); pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mu);   // every wait checks g_gpu_lost
     mtl_present_discard(1);   // frames are dropped at the door from now on
     pthread_mutex_lock(&g_pq_mu); pthread_cond_broadcast(&g_pq_cv); pthread_mutex_unlock(&g_pq_mu);

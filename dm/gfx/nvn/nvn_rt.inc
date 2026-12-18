@@ -304,6 +304,13 @@ __attribute__((unused)) static int rtx_planes(const uint8_t *sb, size_t n, rtx_p
     for (int i = 0; i < 5; i++) if (p[i].off + p[i].len > n) return 0;
     return 5;
 }
+static void rtx_trace_begin(CENC ce, const char *label) {
+    if (g_scene_trace.enabled && !(g_scene_trace.mask & SC_RAY)) {
+        g_scene_trace.mask |= SC_RAY;
+        g_scene_trace.first_ray = label;
+    }
+    pg_host_begin(ce, label);
+}
 static void rtx_frame(void) {
     uint64_t frame = atomic_load(&g_cur_frame); int c = g_mv.cur;
     if (g_rtx.built_frame == frame) return;
@@ -384,12 +391,14 @@ static void rtx_frame(void) {
                
                 [en drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:d->count indexType:d->itype == 1 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32 indexBuffer:d->ib_gpu indexBufferLength:d->ib_len instanceCount:1 baseVertex:d->base_vertex baseInstance:d->base_instance];
             }
+            if (nt && g_scene_trace.enabled) g_scene_trace.mask |= SC_CAPTURE;
             pg_render_finish(en); enc_host_r_end(en); pg_end_render();
         } else { nt = 0; pg_end_render(); }
     }
     CENC ce = enc_c_begin(NULL);   // starts with the queue barrier for the capture writes
     if (!ce) { rtx_mask_off(); return; }
     // 2. their structures
+    int built_mesh = 0;
     for (int i = 0; i < nt; i++) {
         mv_draw *d = todo[i]; RtBlas *b = tb[i];
         MTL4AccelerationStructureTriangleGeometryDescriptor *g = [MTL4AccelerationStructureTriangleGeometryDescriptor new];
@@ -410,10 +419,23 @@ static void rtx_frame(void) {
             g_rtx.as_bytes += b->bytes; res_add(next);
         }
         [ce buildAccelerationStructure:b->as descriptor:desc scratchBuffer:MTL4BufferRangeMake(g_rtx.scratch.gpuAddress + scr_at, sz.buildScratchBufferSize)];
+        built_mesh = 1;
         scr_at += (sz.buildScratchBufferSize + 255) & ~(size_t)255; b->built = 1; b->hash = thash[i]; b->tris = g.triangleCount; g_rtx.built_blas++; g_rtx.built_tris += g.triangleCount;
     }
     if (nt) res_commit();
     [ce barrierAfterEncoderStages:MTLStageAccelerationStructure beforeEncoderStages:MTLStageAccelerationStructure | MTLStageDispatch visibilityOptions:MTL4VisibilityOptionDevice];
+    if (g_scene_trace.enabled && built_mesh) {
+        g_scene_trace.mask |= SC_MESH;
+        // A diagnostic dispatch brackets the mesh builds separately from the
+        // scene build. This adds a dependency, so leave it out of normal runs.
+        if (pg_on() && g_rtx.noppso) {
+            pg_host_begin(ce, "rt_mesh");
+            [ce setComputePipelineState:g_rtx.noppso];
+            [ce dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+            pg_host_end(ce);
+            [ce barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageAccelerationStructure visibilityOptions:MTL4VisibilityOptionDevice];
+        }
+    }
     // 3. the scene
     MTLIndirectAccelerationStructureInstanceDescriptor *ins = (MTLIndirectAccelerationStructureInstanceDescriptor *)g_rtx.inst.contents + (NSUInteger)g_mv.ri * RT_MAX_INST; int nu = 0;
     for (int i = 0; i < ni; i++) { RtBlas *b = g_rtx.blas[@(ikey[i])]; if (!b || !b->built || !b->as) continue;
@@ -440,6 +462,7 @@ static void rtx_frame(void) {
     }
     if (fits) {
         [ce buildAccelerationStructure:g_rtx.tlas descriptor:td scratchBuffer:MTL4BufferRangeMake(g_rtx.scratch.gpuAddress + scr_at, ts.buildScratchBufferSize)];
+        if (g_scene_trace.enabled) g_scene_trace.mask |= SC_SCENE;
         [ce barrierAfterEncoderStages:MTLStageAccelerationStructure beforeEncoderStages:MTLStageDispatch visibilityOptions:MTL4VisibilityOptionDevice];
         if (pg_on() && g_rtx.noppso) {   // the builds' cost: the build stage lands between no block's timestamps, so a one-thread dispatch right after them carries it as its own increment
             pg_host_begin(ce, "rt_build"); [ce setComputePipelineState:g_rtx.noppso]; [ce dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)]; pg_host_end(ce);
@@ -451,7 +474,7 @@ static void rtx_frame(void) {
         int key_rays = g_rtx.mode != 3; if (key_rays) { float kc[3]; int kok = 1; for (int i = 0; i < 3; i++) if (!ubo_float(1, (uint16_t)(10 << 8 | 51 << 2 | i), &kc[i])) kok = 0; if (kok && fabsf(kc[0]) < 0.01f && fabsf(kc[1]) < 0.01f && fabsf(kc[2]) < 0.01f) key_rays = 0; }
         if (key_rays) {
             MTLSize kg = MTLSizeMake(u.size[0] >> u.key_shift, u.size[1] >> u.key_shift, 1);
-            pg_host_begin(ce, "rt_key");
+            rtx_trace_begin(ce, "rt_key");
             [g_rtx.ct setAddress:g_rtx.kraw.gpuAddress atIndex:2]; [ce setComputePipelineState:g_rtx.kpso]; [ce dispatchThreads:kg threadsPerThreadgroup:RTX_TG];
             blurs[nblur++] = (blur_t){g_rtx.kblurpso, g_rtx.kraw.gpuAddress, support_gpu() + 4096, kg, 0};
             pg_host_end(ce);
@@ -459,7 +482,7 @@ static void rtx_frame(void) {
         int con = 0;
         if (RTX_CHAR_NOW() && (g_rtx.char_dir[0] != 0 || g_rtx.char_dir[1] != 0 || g_rtx.char_dir[2] != 0)) {   // the characters' own shadow, along their own axis, hitting characters only
             MTLSize kg = MTLSizeMake(u.size[0] >> u.key_shift, u.size[1] >> u.key_shift, 1);
-            pg_host_begin(ce, "rt_char");
+            rtx_trace_begin(ce, "rt_char");
             [g_rtx.ct setResource:g_rtx.tlas.gpuResourceID atBufferIndex:1]; [g_rtx.ct setAddress:g_rtx.craw.gpuAddress atIndex:2]; [ce setComputePipelineState:g_rtx.cpso]; [ce dispatchThreads:kg threadsPerThreadgroup:RTX_TG];
             blurs[nblur++] = (blur_t){g_rtx.kblurpso, g_rtx.craw.gpuAddress, support_gpu() + 4096 + 3 * (uint64_t)u.size[0] * u.size[1], kg, 1};
             con = 1;
@@ -467,7 +490,7 @@ static void rtx_frame(void) {
         }
         if (g_rtx.ao_rays) {   // 5. the occlusion: its rays into a plane of its own, then a box over the 4 x 4 pattern of their directions, into the plane behind the mask
             uint64_t plane = support_gpu() + 4096 + (uint64_t)u.size[0] * u.size[1];
-            pg_host_begin(ce, "rt_ao");
+            rtx_trace_begin(ce, "rt_ao");
             [g_rtx.ct setAddress:g_rtx.aoraw.gpuAddress atIndex:2]; [ce setComputePipelineState:g_rtx.aopso]; [ce dispatchThreads:MTLSizeMake(u.size[0] >> u.ao_shift, u.size[1] >> u.ao_shift, 1) threadsPerThreadgroup:RTX_TG];
             blurs[nblur++] = (blur_t){g_rtx.blurpso, g_rtx.aoraw.gpuAddress, plane, MTLSizeMake(u.size[0] >> u.ao_shift, u.size[1] >> u.ao_shift, 1), 2};
             pg_host_end(ce);
@@ -478,7 +501,7 @@ static void rtx_frame(void) {
             const p_bind_buf *sc = &S.ssbo[1][4], *sl = &S.ssbo[1][5]; void *mb; uint64_t mo, gc = 0, gl = 0, trid = 0; void *tv = NULL; int tid = (int)(S.tex[1][8] & 0xfffff); if (tid) trid = tex_fast_rid(tid, &tv);
             if (sc->addr && sl->addr && trid && mtl_gpu_addr(sc->addr, sc->size ? sc->size : 1, &mb, &mo, &gc) && mtl_gpu_addr(sl->addr, sl->size ? sl->size : 1, &mb, &mo, &gl)) {
                 uint64_t plane = support_gpu() + 4096 + 2 * (uint64_t)u.size[0] * u.size[1];
-                pg_host_begin(ce, "rt_local");
+                rtx_trace_begin(ce, "rt_local");
                 [g_rtx.ct setTexture:g_mv.depth.gpuResourceID atIndex:0]; [g_rtx.ct setTexture:(MTLResourceID){trid} atIndex:1]; [g_rtx.ct setAddress:u_gpu atIndex:0]; [g_rtx.ct setResource:g_rtx.tlas.gpuResourceID atBufferIndex:1]; [g_rtx.ct setAddress:g_rtx.lraw.gpuAddress atIndex:2]; [g_rtx.ct setAddress:gc atIndex:3]; [g_rtx.ct setAddress:gl atIndex:4];
                 [ce setComputePipelineState:g_rtx.lpso]; [ce dispatchThreads:MTLSizeMake(u.size[0] >> 1, u.size[1] >> 1, 1) threadsPerThreadgroup:RTX_TG];
                 blurs[nblur++] = (blur_t){g_rtx.lblurpso, g_rtx.lraw.gpuAddress, plane, MTLSizeMake(u.size[0] >> 1, u.size[1] >> 1, 1), 3};
@@ -490,7 +513,7 @@ static void rtx_frame(void) {
         if (g_rtx.refl_on) {
             {
                 uint64_t plane = support_gpu() + refl_off;   // four channels: on a four-byte boundary, unlike what the plane before it leaves
-                pg_host_begin(ce, "rt_refl");
+                rtx_trace_begin(ce, "rt_refl");
                 [g_rtx.ct setTexture:g_mv.depth.gpuResourceID atIndex:0]; [g_rtx.ct setAddress:u_gpu atIndex:0]; [g_rtx.ct setResource:g_rtx.tlas.gpuResourceID atBufferIndex:1]; [g_rtx.ct setAddress:g_rtx.rraw.gpuAddress atIndex:2];
                 [ce setComputePipelineState:g_rtx.rpso]; [ce dispatchThreads:MTLSizeMake(u.size[0] >> 1, u.size[1] >> 1, 1) threadsPerThreadgroup:RTX_TG];
                 blurs[nblur++] = (blur_t){g_rtx.rbpso, g_rtx.rraw.gpuAddress, plane, MTLSizeMake(u.size[0] >> 1, u.size[1] >> 1, 1), 4};

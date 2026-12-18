@@ -355,6 +355,7 @@ DM_SAVE_SLOW_MS	host	host/hle_fs.c	y
 DM_SAVE_STUCK_S	host	host/dm_engine.c	y
 DM_SAVE_TEST	ios	ios/Sources/main.m	y
 DM_SAVE_THROTTLE	host	host/main.c	-
+DM_SCENE_TRACE	gfx	gfx/nvn/nvn_mtl.m gfx/tests/t_gpu_lost.m	y
 DM_SCREEN_SHOT	ios,ios-tools	ios/Sources/front_ios.m ios/TouchSmokeTests/TouchSmoke.swift	-
 DM_SCREEN_WANT	ios-tools	ios/tools/frame_cmp.sh	-
 DM_SHADOW_SIZE	host	host/dm_video.c host/tests/t_video.c	-

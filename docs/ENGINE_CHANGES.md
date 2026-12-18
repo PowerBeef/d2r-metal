@@ -793,13 +793,16 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Covers:** none
 
 ### EC-059 A GPU that stops taking work
+
+- **Mac scene diagnostics, 2026-12-17.** Publish the completed main fence atomically. Keep the mutex for condition waits. `DM_SCENE_TRACE=1` records allocator reuse and submission feedback and adds a mesh timestamp after the mesh builds. The existing `rt_build` follows the scene build. An unfinished timestamp alone does not establish a cause. See [scene checks](../dm/verify/debugging.md#scene-change-checks) and `t_gpu_lost`.
+- **Windowed shader validation.** On macOS 27.3 the GPU validation layer crashed applying residency sets in the present thread on both the earlier and diagnostic hosts. With `MTL_SHADER_VALIDATION=1` the Mac host serializes its three Metal 4 submit paths and defers shared residency edits until the current queue commit returns. The residency mutex remains available to callbacks. The windowed route then passed with and without tracing on the M6. This workaround applies only to validation. It leaves the cause of the player-reported graphics error open.
 - **Layer:** host take-over
 - **Engine:** Waits on the GPU without a limit.
 - **Ours:** A watchdog: with work waiting and no main submission finished for 10 s, the GPU is taken as lost. Nothing more is sent to it, every wait on it returns, and the front end saves and quits; the next launch tells the player. A hang recorder keeps two timestamps per pass, one the command buffer writes before each pass (in only once all earlier work is complete, so the record can say exactly which pass the GPU is on), marks around MetalFX and frame generation and a log of the last queue operations, and prints them 2 s into such a stall and again when the GPU is taken as lost.
 - **Why:** The Mac's GPU driver has hung for about 4 s, and once for good with the display off; the game then waited for ever and could not save. The cause is not known (`dm/verify/debugging.md` "The GPU hangs for 4 s").
 - **Setting:** none
-- **Switch:** DM_GPU_LOST_S (0 turns the watchdog off), DM_HANGREC, DM_HANGREC_PRE, DM_HANGREC_ALL, DM_HANGREC_EARLY_S, DM_HANGREC_SLOW_MS
-- **Test:** gpu_lost, t_gpu_lost, t_hangrec
+- **Switch:** DM_GPU_LOST_S (0 turns the watchdog off), DM_HANGREC, DM_HANGREC_PRE, DM_HANGREC_ALL, DM_HANGREC_EARLY_S, DM_HANGREC_SLOW_MS, DM_SCENE_TRACE
+- **Test:** gpu_lost, t_gpu_lost, t_hangrec, scene_change
 - **Commit:** da472b3, 6f7cddd, 0a944cf, 28f0979
 - **Measured:** The recorder on against off, town_loop on the Mac App at Recommended, 6 + 6 ABBA: no measurable difference, every p at least 0.23 (M6, 2026-11-09). The watchdog has never fired on a real hang; its test stalls the GPU on purpose.
 - **Status:** confirmed
