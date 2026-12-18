@@ -245,6 +245,8 @@ static void c_idle(void) {
     @autoreleasepool { mtl_sub_begin(); sub_done("idle: a submission before");
         mfx_ready(&g_mfx_3d, MFX_M4, MTLPixelFormatRGBA16Float, 48, 27, 64, 36); g_mfx_3d.last_use = g_sub_serial;
         ws = g_mfx_3d.scaler; wi = g_mfx_3d.in; wo = g_mfx_3d.out;
+        EXPECT("idle 3D: both textures initially in the residency set", 1,
+               [g_res containsAllocation:g_mfx_3d.in] && [g_res containsAllocation:g_mfx_3d.out]);
         g_sub_serial += MFX_IDLE_3D; mfx3d_sub_begin(); }
     EXPECT("idle 3D: after MFX_IDLE_3D submissions without a draw: still installed", 1, g_mfx_3d.scaler != nil);
     @autoreleasepool { g_sub_serial++; mfx3d_sub_begin(); }
@@ -254,7 +256,18 @@ static void c_idle(void) {
     @autoreleasepool { mtl_sub_begin(); sub_done("idle: the submission it was put down in"); }
     @autoreleasepool { mtl_sub_begin(); sub_done("idle: the next one (deferred release drained)"); }
     EXPECT("idle 3D: released after that submission ran", 1, ws == nil);
-    @autoreleasepool { res_commit(); }
+    @autoreleasepool {
+        res_commit();
+        id<MTLTexture> input = wi, output = wo;
+        EXPECT("idle 3D: both textures removed at commit", 1,
+               (!input || ![g_res containsAllocation:input]) && (!output || ![g_res containsAllocation:output]));
+    }
+    // Check removal immediately, then allow pending Metal references to drain before testing final destruction.
+    uint64_t start = now_ns();
+    while (wi || wo) {
+        if (now_ns() - start >= 250000000ull) break;
+        [NSThread sleepForTimeInterval:0.001];
+    }
     EXPECT("idle 3D: both textures released after the residency commit", 1, wi == nil && wo == nil);
     // Present set: MFX_IDLE presents unused keep it, one more puts it down, 4 more release it
     @autoreleasepool { EXPECT("idle present: built", 1, pres_build(64, 36, 96, 54)); ws = g_mfx_pres.scaler; wi = g_mfx_pres.in;

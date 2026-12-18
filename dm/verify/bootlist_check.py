@@ -1,72 +1,143 @@
 #!/usr/bin/env python3
-"""The boot list a machine learns, over two launches (dm/host/dm_bootlist.c, the boot prefetch in hle_tact.c, the animation pre-decode in hle_granny.c).
+"""Check a learned boot list and compare pre-decoded animations with the game decoder.
 
-A scenario is one launch, so this runs enter_game twice on the headless host with one list path:
-  launch 1: no list yet. The host must note the game's blocks and write a list (event bootlist_written, placed > 0).
-  launch 2: the list is in use. Nearly all of it must be handed to the game already decoded, the animation pre-decode must get
-            hits, and the list must still fit (no rewrite).
-Both launches must pass the scenario's own checks (no red line). Last line: BOOTLIST OK | BOOTLIST RED <why>. Exit 0 / 1.
-
-  bootlist_check.py [--keep]     --keep leaves the run folders' list in place (it is in a temp folder that is removed otherwise)
+Run enter_game headless with the same temporary list three times. Learn it, verify
+the cache against ordinary decoding, then actually serve cached results. Stop on
+the first error. --keep preserves the list alongside the separate scenario logs.
 """
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(os.path.dirname(HERE))
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
 
 
-def launch(path):
-    out = subprocess.run([sys.executable, os.path.join(REPO, 'dm', 'tools', 'scenario.py'), 'run', os.path.join(HERE, 'scenarios', 'enter_game.scn'),
-                          '--backend', 'cli', '--headless', '--env', 'DM_BOOT_LIST=' + path + ' DM_BOOT_LEARN=1'], capture_output=True, text=True, cwd=REPO).stdout
-    m = re.search(r'"dir": "([^"]+)"', out)
-    ok = '"verdict": "OK"' in out
-    log = open(os.path.join(m.group(1), 'host.log'), errors='replace').read() if m else ''
-    evs = []
-    if m and os.path.exists(os.path.join(m.group(1), 'events.ndjson')):
-        for line in open(os.path.join(m.group(1), 'events.ndjson'), errors='replace'):
-            try: evs.append(json.loads(line))
-            except ValueError: pass
-    return ok, log, evs, (m.group(1) if m else '?')
+def parse_launch(code, stdout):
+    """Only the scenario runner's final RESULT describes the requested launch."""
+    record = next((line[7:] for line in reversed(stdout.splitlines()) if line.startswith('RESULT ')), '')
+    try:
+        data = json.loads(record)
+    except ValueError:
+        raise ValueError(f'no valid scenario result (exit {code})') from None
+    rows = data.get('scenarios') if isinstance(data, dict) and data.get('name') == 'scenario' else None
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise ValueError('expected one scenario result')
+    row = rows[0]
+    folder = row.get('dir')
+    if code or data.get('verdict') != 'OK' or row.get('verdict') != 'OK' or row.get('disturbed', []) != []:
+        raise ValueError(f"{row.get('reason') or 'scenario failed'} (exit {code}, {folder or '?'})")
+    if row.get('name') != 'enter_game' or not isinstance(folder, str) or not os.path.isabs(folder):
+        raise ValueError('expected an enter_game run directory')
+    return Path(folder)
+
+
+def launch(path, verify):
+    args = [f'DM_BOOT_LIST={path}', 'DM_BOOT_LEARN=1']
+    if verify:
+        args.append('DM_GRANNY_VERIFY=1')
+    result = subprocess.run([sys.executable, REPO / 'dm/tools/scenario.py', 'run', HERE / 'scenarios/enter_game.scn',
+                             '--backend', 'cli', '--headless', '--env', shlex.join(args)],
+                            stdout=subprocess.PIPE, text=True, cwd=REPO, check=False)
+    folder = parse_launch(result.returncode, result.stdout)
+    events = []
+    with (folder / 'events.ndjson').open(errors='replace') as stream:
+        for line in stream:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+    return folder, (folder / 'host.log').read_text(errors='replace'), events
+
+
+def learned(path, events):
+    for _ in range(50):  # Background writer may still be finishing after the menu.
+        if path.exists():
+            break
+        time.sleep(0.1)
+    with path.open() as stream:
+        rows = sum(1 for line in stream if line.strip() and not line.startswith('#'))
+    writes = [e for e in events if e.get('ev') == 'bootlist_written']
+    if len(writes) != 1 or writes[0].get('ok') != 1:
+        raise ValueError('expected one successful learned list write')
+    placed, blocks = writes[0].get('placed'), writes[0].get('blocks')
+    # bl_write publishes one line per placed block by atomic rename before emitting its event.
+    if type(placed) is not int or type(blocks) is not int or not 0 < placed <= blocks:
+        raise ValueError('invalid learned list counts')
+    if rows != placed or placed < 0.9 * blocks:
+        raise ValueError('incomplete learned list or too few blocks placed')
+    return rows
+
+
+def list_snapshot(path):
+    """Catch silent replacements and in-place edits even when the row count is unchanged."""
+    with path.open('rb') as stream:
+        info = os.fstat(stream.fileno())
+        return info.st_ino, info.st_mtime_ns, stream.read()
+
+
+def check_cache(rows, log, events, verify):
+    if any(e.get('ev') == 'bootlist_written' for e in events):
+        raise ValueError('unexpected learned list write')
+    boot = next((e for e in events if e.get('ev') == 'bootlist'), {})
+    if 'the list this machine learned' not in log or boot.get('in_use') != 1 or boot.get('write'):
+        raise ValueError('learned list missing, unused or rewritten')
+    blocks = re.search(r'DM_TACT_PREFETCH：命中 (\d+)', log)
+    if not blocks or int(blocks[1]) < 0.9 * rows:
+        raise ValueError(f'fewer than 90% of {rows} listed blocks served')
+    animations = re.search(r'Granny 预解码（到选角）：候选 \d+ 段、后台解完 \d+、失败 (\d+)；命中 (\d+)', log)
+    if not animations or int(animations[1]):
+        raise ValueError('missing animation summary or pre-decode failures')
+    if verify:
+        comparisons = re.findall(r'DM_GRANNY_VERIFY：逐段比对 一致 (\d+)、不一致 (\d+)', log)
+        if len(comparisons) != 1 or not int(comparisons[0][0]) or int(comparisons[0][1]):
+            raise ValueError(f'expected nonzero comparisons and no mismatches, got {comparisons}')
+        return f'{comparisons[0][0]} animation segments matched ordinary decoding'
+    if not int(animations[2]):
+        raise ValueError('no animation cache hits')
+    return f'{blocks[1]} of {rows} blocks served, {animations[2]} animation cache hits'
 
 
 def main():
-    keep = '--keep' in sys.argv[1:]
-    tmp = tempfile.mkdtemp(prefix='bootlist_check.')
-    path = os.path.join(tmp, 'bootlist_user.tsv')
-    red = []
-    ok1, log1, ev1, d1 = launch(path)
-    if not ok1: red.append(f'launch 1 failed its scenario ({d1})')
-    for _ in range(50):   # the list is written by a background thread after the menu; the scenario plays on for seconds, but be patient
-        if os.path.exists(path): break
-        time.sleep(0.1)
-    rows = sum(1 for line in open(path) if not line.startswith('#')) if os.path.exists(path) else 0
-    w = [e for e in ev1 if e.get('ev') == 'bootlist_written']
-    if not rows: red.append(f'launch 1 wrote no list ({d1})')
-    elif not w or not w[0].get('ok') or w[0].get('placed', 0) < 0.9 * w[0].get('blocks', 1): red.append(f'launch 1 placed too few blocks: {w[:1]} ({d1})')
-    print(f'launch 1: {rows} blocks learned ({d1})')
-    if rows:
-        ok2, log2, ev2, d2 = launch(path)
-        if not ok2: red.append(f'launch 2 failed its scenario ({d2})')
-        if 'the list this machine learned' not in log2: red.append(f'launch 2 did not load the learned list ({d2})')
-        m = re.search(r'DM_TACT_PREFETCH：命中 (\d+)', log2); hits = int(m.group(1)) if m else 0
-        g = re.search(r'Granny 预解码（到选角）：候选 (\d+) 段、后台解完 (\d+)、失败 (\d+)；命中 (\d+)', log2); ghits = int(g.group(4)) if g else 0
-        b = [e for e in ev2 if e.get('ev') == 'bootlist']
-        if hits < 0.9 * rows: red.append(f'launch 2 was handed {hits} of {rows} listed blocks ({d2})')
-        if not ghits: red.append(f'launch 2: the animation pre-decode had no hit ({d2})')
-        if g and int(g.group(3)): red.append(f'launch 2: {g.group(3)} animation pre-decodes failed ({d2})')
-        if not b or b[0].get('in_use') != 1: red.append(f'launch 2: no bootlist event with the learned list in use ({d2})')
-        elif b[0].get('write'): red.append(f'launch 2 rewrote a list one launch old: {b[0]} ({d2})')
-        print(f'launch 2: {hits} of {rows} blocks handed over decoded, {ghits} animation segments pre-decoded ({d2})')
-    if not keep: shutil.rmtree(tmp, ignore_errors=True)
-    print('BOOTLIST RED ' + '; '.join(red) if red else 'BOOTLIST OK')
-    return 1 if red else 0
+    tmp = Path(tempfile.mkdtemp(prefix='bootlist_check.'))
+    path = tmp / 'bootlist_user.tsv'
+    folders = set()
+    try:
+        rows = 0
+        original = None
+        for number, mode in enumerate(('learn', 'compare', 'serve'), 1):
+            folder, log, events = launch(path, mode == 'compare')
+            print(f'launch {number} {mode} ({folder})', flush=True)
+            if folder in folders:
+                raise ValueError('reused scenario directory')
+            folders.add(folder)
+            if mode == 'learn':
+                rows = learned(path, events)
+                original = list_snapshot(path)
+                print(f'{rows} blocks learned')
+            else:
+                if list_snapshot(path) != original:
+                    raise ValueError('learned list changed during warm startup')
+                print(check_cache(rows, log, events, mode == 'compare'))
+    except (OSError, ValueError) as error:
+        print(f'BOOTLIST RED launch {number} {mode}: {error}')
+        return 1
+    finally:
+        if '--keep' in sys.argv[1:]:
+            print(f'List folder {tmp}')
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+    print('BOOTLIST OK')
+    return 0
 
 
 if __name__ == '__main__':

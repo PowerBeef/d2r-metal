@@ -160,10 +160,14 @@ for tier in "${TIERS[@]}"; do
     step unit_host 1800 -- make -C "$DM/host/tests" run
     step unit_gfx 1800 -- make -C "$DM/gfx/tests" run
     step unit_ios 1200 -- make -C "$DM/ios/tests" test
+    step unit_bootlist 60 -- python3 "$DM/verify/test_bootlist_check.py"
     step unit_regress 1800 -- bash "$DM/verify/regress.sh"
     # the Mac packaging tools: mac_app.sh bundles, the launcher's install engine, the launcher's own checks (not the 9-minute end-to-end feed test)
     # the launcher's packaging: the bundle and install engine tests, the launcher's core tests, and its scripts (bash -n; shellcheck when installed)
-    step unit_packaging 900 -- bash -c 'python3 "$1/tools/test_mac_bundle.py" && python3 "$1/tools/test_install.py" && swift test --package-path "$1/launcher" --filter CoreTests &&
+    step unit_packaging 900 -- bash -c 'python3 "$1/tools/test_mac_bundle.py" && python3 "$1/tools/test_install.py" &&
+      python3 "$1/tools/test_release_identity.py" && python3 "$1/tools/test_upgrade_manifest.py" && python3 "$1/verify/test_upgrade_check.py" &&
+      swiftc -swift-version 6 -typecheck "$1"/launcher/Sources/LauncherCore/*.swift "$1/tools/check_previous.swift" &&
+      swift test --package-path "$1/launcher" --filter CoreTests &&
       for f in release_mac.sh launcher_app.sh extract_game.sh product.sh; do bash -n "$1/tools/$f" || exit 1; done &&
       { ! command -v shellcheck > /dev/null || shellcheck -S warning "$1"/tools/{release_mac,launcher_app,extract_game,product}.sh; }' _ "$DM"
     ;;
@@ -181,7 +185,7 @@ for tier in "${TIERS[@]}"; do
     # Pipeline warm-up coverage: the town route with Recommended's features forced builds no pipeline that the seed (dm/gfx/nvn/pso_manifest.tsv) or
     # the reviewed allow-list (pso_allow.tsv) lacks (PSO_GATE OK rows=0)
     step core_pso_cli 900 -- python3 "$DM/tools/pso_seed.py" gate --backend cli --headless
-    # The boot list a machine learns: the first launch writes it, the second is handed its blocks decoded (bootlist_check.py)
+    # Learn the list, compare against ordinary decoding, then serve cached blocks and animations.
     step core_bootlist 300 -- python3 "$DM/verify/bootlist_check.py"
     ;;
   full)

@@ -6,7 +6,7 @@
 //
 // 解码器上下文（0x11f29d0 建，64 字节对齐，分配 0x3f57 字节 ⇒ ctx 起至少 0x3f18 字节可用）：
 //   +0x00 输出起点 / +0x08 输出当前 / +0x10 输出缓冲 / +0x18 输出终点（四个指针，均指进输出缓冲）
-//   +0x20..0x3f 四组 0x100000001，+0x40 = 1，+0x44 = 0xfac688，+0x48 状态（>0 解码中、0 结束、<0 出错），+0x4c = 0x10000，+0x50 = 0x10000，
+//   +0x20..0x3f 四组 0x100000001，+0x40 = 1，+0x44 = G_INITIAL_STATE，+0x48 状态（>0 解码中、0 结束、<0 出错），+0x4c = 0x10000，+0x50 = 0x10000，
 //   +0x58 暂存尾长，+0x60 暂存尾（0x20），+0x80 已消耗输入，+0x88 起模型表（0x11f4c70 初始化）
 // 预解码：L3' 预取线程解出的文件内容以 gr2 文件头开头 ⇒ 解析段表，把格式 4 段的压缩数据拷进候选表，后台线程用游戏自己的
 //   0x11f4c70 + 0x11f4af0 在宿主内存里按同样的 0x2000 切法预解（纯计算、不碰分配器与线程区以外的游戏状态）。
@@ -23,7 +23,7 @@
 // In both places the chunks are "compressed data split at 0x2000, the last chunk takes the remainder", and the chunk sits in a buffer on the caller's stack; between chunks the loop body reads neither the decoder context (ctx) nor the output buffer.
 // Decoder context (built by 0x11f29d0, 64-byte aligned, allocation 0x3f57 bytes ⇒ at least 0x3f18 bytes usable from the start of ctx):
 //   +0x00 output start / +0x08 output current / +0x10 output buffer / +0x18 output end (four pointers, all pointing into the output buffer)
-//   +0x20..0x3f four groups of 0x100000001, +0x40 = 1, +0x44 = 0xfac688, +0x48 state (>0 decoding, 0 finished, <0 error), +0x4c = 0x10000, +0x50 = 0x10000,
+//   +0x20..0x3f four groups of 0x100000001, +0x40 = 1, +0x44 = G_INITIAL_STATE, +0x48 state (>0 decoding, 0 finished, <0 error), +0x4c = 0x10000, +0x50 = 0x10000,
 //   +0x58 stashed tail length, +0x60 stashed tail (0x20), +0x80 input consumed, from +0x88 the model tables (initialized by 0x11f4c70)
 // Pre-decoding: file contents decoded by the L3' prefetch thread start with a gr2 file header ⇒ parse the segment table, copy the compressed data of format 4 segments into the candidate table, and a background thread uses the game's own
 //   0x11f4c70 + 0x11f4af0 to pre-decode in host memory with the same 0x2000 split (pure computation, touching no game state other than the allocator and the thread area).
@@ -39,6 +39,8 @@
 uint32_t thr_cur_handle(void);
 
 #define G_CHUNK 0x2000u
+// Decoder data, independent of the versioned function offsets. Keep the scalar out of address remapping.
+#define G_INITIAL_STATE 16434824u
 #define G_CTX 0x3f18u                     // 可安全读写的 ctx 长度（分配 0x3f57 − 最大对齐垫 0x3f） | ctx length that is safe to read and write (allocation 0x3f57 − maximum alignment padding 0x3f)
 static uint64_t (*g_dec)(uint64_t, uint64_t, uint64_t);   // 0x11f4af0(ctx, 块, 长度) → bool | 0x11f4af0(ctx, chunk, length) → bool
 static void (*g_init)(uint64_t, uint64_t);                // 0x11f4c70(ctx + 0x88, 0)
@@ -113,7 +115,7 @@ static int pre_decode(const uint8_t *cmp, uint32_t clen, uint32_t dlen, uint8_t 
     uint64_t v48 = 0x0001000000000001ull; memcpy(ctx + 0x48, &v48, 8);
     uint32_t v = 0x10000; memcpy(ctx + 0x50, &v, 4); v = 1; memcpy(ctx + 0x40, &v, 4);
     g_init((uint64_t)ctx + 0x88, 0);
-    v = 0xfac688; memcpy(ctx + 0x44, &v, 4); uint64_t z = 0; memcpy(ctx + 0x58, &z, 8); memcpy(ctx + 0x80, &z, 8);
+    v = G_INITIAL_STATE; memcpy(ctx + 0x44, &v, 4); uint64_t z = 0; memcpy(ctx + 0x58, &z, 8); memcpy(ctx + 0x80, &z, 8);
     for (uint32_t pos = 0; pos < clen; pos += G_CHUNK) {
         uint32_t n = clen - pos < G_CHUNK ? clen - pos : G_CHUNK;
         if (!(g_dec((uint64_t)ctx, (uint64_t)(cmp + pos), n) & 1)) { free(ctx); free(out); return 0; }
@@ -297,7 +299,9 @@ static uint64_t g_chunk(uint64_t *regs, uint32_t clen, uint32_t pos) {
         if (pos == 0) {
             if (t_g.c) { g_release(t_g.c); t_g.c = NULL; }             // 上一段没走到末块（读失败提前出循环）：作废 | the previous segment did not reach the last chunk (read failure left the loop early): invalidate
             uint8_t *c = (uint8_t *)ctx; uint64_t c58, c80, c10, c18; memcpy(&c58, c + 0x58, 8); memcpy(&c80, c + 0x80, 8); memcpy(&c10, c + 0x10, 8); memcpy(&c18, c + 0x18, 8);
-            gseg *s = (!c58 && !c80) ? g_lookup(clen, buf, len) : NULL;   // 只认新建的 ctx | only accept a newly created ctx
+            // An incompatible initial state must take the ordinary decoder path from the first chunk.
+            uint32_t initial; memcpy(&initial, c + 0x44, sizeof initial);
+            gseg *s = (initial == G_INITIAL_STATE && !c58 && !c80) ? g_lookup(clen, buf, len) : NULL;   // 只认新建的 ctx | only accept a newly created ctx
             if (s && c18 - c10 != s->dlen) { g_release(s); s = NULL; }
             if (s) { t_g.ctx = ctx; t_g.dst = c10; t_g.c = s; t_g.ver = 0; } else atomic_fetch_add(&g_miss, 1);
         }

@@ -214,6 +214,11 @@ that the installed launcher is untouched and is still the one macOS opens.
 The Swift side has its own tests (`swift test --package-path dm/launcher --filter CoreTests`, in the gate's `unit_packaging` step) and an end
 to end install from a feed without the window (`DM_LAUNCHER_TEST_FEED=file://…/manifest.json DM_LAUNCHER_TEST_GAME=<extracted folder> swift test
 --package-path dm/launcher --filter installFromFeed`, several minutes).
+The test installs into `Apps.noindex` under `DM_LAUNCHER_TEST_ROOT`. An explicit root is always retained.
+Without that variable the test creates a unique temporary root, removes it after success and prints its path
+on failure. Use an explicit root to inspect or launch the test app after installation. Keep the rehearsal in a dedicated
+`.noindex` directory so Spotlight skips retained copies. Launch the test app by its full path. After a manual run,
+unregister only the exact test bundle with `lsregister -u`, as the self-update harness does.
 
 **Licenses of what the launcher and the packs ship:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists every component, its license
 and where its text is (each pack's `licenses/` folder, the launcher's `Contents/Resources/Licenses`).

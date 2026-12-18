@@ -10,6 +10,11 @@ icon = "tool"
 command = "dm/verify/dev.sh doctor"
 
 [[actions]]
+name = "Inspect workspace storage"
+icon = "tool"
+command = "dm/verify/dev.sh storage"
+
+[[actions]]
 name = "Prepare test environment"
 icon = "tool"
 command = "dm/verify/dev.sh bootstrap"

@@ -28,6 +28,9 @@ class Pick(unittest.TestCase):
 
     def test_floor(self):
         self.assertEqual(self.tiers(), ['quick', 'unit'])
+        for script in ('upgrade_manifest.py', 'check_previous.swift'):
+            with self.subTest(script=script):
+                self.assertEqual(self.tiers('dm/tools/' + script), ['quick', 'unit'])
         self.assertEqual(self.tiers('README.md', 'docs/MAC.md', 'dm/gfx/README.md', 'dm/switches.tsv', '.github/workflows/tests.yml'), ['quick', 'unit'])
         self.assertEqual(self.tiers('dm/host/tests/t_video.c', 'dm/tools/test_gate_pick.py', 'dm/launcher/Sources/x.swift'), ['quick', 'unit'])
 
@@ -44,7 +47,7 @@ class Pick(unittest.TestCase):
         cmds = [c for c, _, _ in g.checks(['dm/verify/scenarios/c.scn', 'dm/verify/scenarios/a.scn', 'dm/verify/scenarios/gone.scn'], self.root)]
         self.assertEqual(cmds, ['python3 dm/tools/scenario.py run dm/verify/scenarios/c.scn --headless'])   # a Mac-App-only or deleted scenario has no short check
         cmds = [c for c, _, _ in g.checks(['dm/host/dm_bootlist.c', 'dm/host/hle_tact.c'], self.root)]
-        self.assertEqual(cmds, ['python3 dm/verify/bootlist_check.py', g.ENTER])   # the two-launch check once, and a game
+        self.assertEqual(cmds, ['python3 dm/verify/bootlist_check.py', g.ENTER])   # the boot list check once, and a game
         cmds = [c for c, _, _ in g.checks(['dm/host/dm_live.c'], self.root)]
         self.assertTrue(any('live_hooks.scn' in c and 'engine_assumptions.scn' in c for c in cmds)); self.assertIn(g.ENTER, cmds)   # the live hooks' scenarios, and a game
         for pattern, cmd, what in g.CHECKS: self.assertTrue(cmd and what, pattern)

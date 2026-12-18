@@ -31,6 +31,7 @@ DM = os.path.normpath(os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import dmctl  # noqa: E402
 import framecheck  # noqa: E402
+import workspace_storage  # noqa: E402
 
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')
 # 控制口命令的位置参数（其余用 名=值） | positional arguments of the control-port commands (the rest as name=value)
@@ -821,6 +822,13 @@ class Runner:
             return dict(name=name, verdict='SKIP', backend=self.backend.name, dir=self.run, line=line), 0   # line: a skipped front run prints it bare too (run_scenario)
         tsv = open(os.path.join(self.run, 'steps.tsv'), 'w', encoding='utf-8'); tsv.write('步 | step\t行 | line\t结果 | result\t秒 | s\t说明 | detail\n')
         try:
+            if self.backend.name in ('cli', 'mac-app'):
+                env = os.environ | scn_env(self.meta['env'], self.run)
+                cwd = Path(DM) / 'host' if self.backend.name == 'cli' else Path.cwd()
+                try:
+                    workspace_storage.check_recording(env, cwd)
+                except (ValueError, OSError) as exc:
+                    raise ScenarioError(f"【红】 Recording preflight failed. {exc}") from exc
             self.c = self.backend.start()
             if self.on_started: self.on_started(self.backend)
             deadline = t0 + self.meta['timeout']

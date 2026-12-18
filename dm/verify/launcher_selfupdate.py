@@ -117,10 +117,10 @@ def main(argv):
     apps, root = os.path.join(run, 'Apps.noindex'), os.path.join(run, 'root')
     old = os.path.join(apps, NAME); os.makedirs(apps); os.makedirs(root)
     new_proc = f'{old}/Contents/MacOS/'
+    ref = os.path.join(run, 'ref.noindex')
     start_build = '?'
     try:
         # 1. the release's launcher, unpacked (the reference), and an "old" copy of it
-        ref = os.path.join(run, 'ref')
         with tempfile.TemporaryDirectory() as d:
             z = os.path.join(d, la['name'])
             with urllib.request.urlopen(zip_url) as r, open(z, 'wb') as f: shutil.copyfileobj(r, f)
@@ -202,7 +202,7 @@ def main(argv):
     finally:
         # 4. clean up; the installed launcher untouched and still the one macOS opens
         stop(new_proc)
-        for app in (old, os.path.join(root, 'build', 'launcher-previous.noindex', NAME), os.path.join(run, 'ref', NAME)):
+        for app in (old, os.path.join(root, 'build', 'launcher-previous.noindex', NAME), os.path.join(ref, NAME)):
             if os.path.isdir(app): subprocess.run([LSREGISTER, '-u', app], capture_output=True)
         if not a.keep: shutil.rmtree(run, ignore_errors=True)
         if os.path.isdir(a.launcher): subprocess.run([LSREGISTER, '-f', a.launcher], capture_output=True)

@@ -4,7 +4,3 @@
 command = "xcrun"
 args = ["lldb-mcp"]
 enabled = false
-
-# The local marketplace supplies this skill. Worker runs also require local Git opt-in.
-[plugins."neon-delegate@d2r-metal"]
-enabled = true

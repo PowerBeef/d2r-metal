@@ -5,6 +5,10 @@ cd "$(dirname "$0")/../.."
 venv="$PWD/artifacts/ci-venv"
 mode=${1:-help}
 
+storage_check() {
+  python3 -B dm/tools/workspace_storage.py --root "$1" --plan "$2"
+}
+
 route_mac() {
   local pin rc root product driver interpreter
   # Preserve trailing empty values so duplicate settings cannot collapse into one.
@@ -36,6 +40,12 @@ route_mac() {
     fi
     echo "Active Mac profile $pin"
     export DM_ROOT="$root"
+    case "$mode" in
+      mac-build) storage_check "$root" build ;;
+      mac-verify) storage_check "$root" verify ;;
+      mac-qa) if [[ " $* " == *" --record "* ]]; then storage_check "$root/run" audio; fi ;;
+      capture) storage_check "$root/run" audio ;;
+    esac
     exec "$interpreter" -I -B "$driver" "$@"
   else
     rc=$?
@@ -51,6 +61,9 @@ case "$mode" in
 esac
 
 case "$mode" in
+  storage)
+    shift
+    exec python3 -B dm/tools/workspace_storage.py "$@" ;;
   bootstrap)
     if command -v uv >/dev/null; then
       if [ ! -x "$venv/bin/python" ]; then uv venv --python 3.14 "$venv"; fi
@@ -85,6 +98,7 @@ case "$mode" in
     if [ "$mode" = game-audio ]; then
       exec "$py" dm/tools/scenario.py run dm/verify/scenarios/manual/audio.scn --backend cli --front
     fi
+    storage_check "$DM_ROOT/run/audio" audio
     mkdir -p "$DM_ROOT/run/audio"
     out=$(mktemp -d "$DM_ROOT/run/audio/capture.XXXXXX")
     echo "Private audio run $out"
@@ -93,7 +107,7 @@ case "$mode" in
     "$py" dm/tools/audio_qc.py "$out/output.pcm" --min-seconds 1 | tee "$out/qc.txt"
     exit ;;
   ci|quick|tools|mac|native|audio|bench) ;;
-  *) echo "Usage: $0 bootstrap|doctor|quick|ci|tools|mac|native|audio|bench|analysis|game-audio|capture|mac-{status,build,verify,check,enter,menus,repair,qa,bench,play}"; exit 2 ;;
+  *) echo "Usage: $0 bootstrap|doctor|storage|quick|ci|tools|mac|native|audio|bench|analysis|game-audio|capture|mac-{status,build,verify,check,enter,menus,repair,qa,bench,play}"; exit 2 ;;
 esac
 
 if [ -x "$venv/bin/python" ]; then export PATH="$venv/bin:$PATH"; fi
@@ -154,6 +168,7 @@ case "$mode" in
     for t in dm/tools/test_{bench,bench_why,boothist,picture,shown}.py; do run_check "$(basename "$t")" python3 "$t"; done
     python3 dm/tools/scenario.py check dm/verify/bench/*.scn ;;
   mac|native)
+    storage_check "$PWD" build
     if [ "$mode" = native ]; then run_check ios timeout 180 make -C dm/ios/tests -j4 synthetic; fi
     run_check launcher timeout 300 swift test --package-path dm/launcher --filter CoreTests
     grep 'skipped\.' "$logs/launcher.log" || true

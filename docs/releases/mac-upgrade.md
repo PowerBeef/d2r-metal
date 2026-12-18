@@ -10,9 +10,16 @@ Use a matching, isolated Mac checkout. Follow the [release gates](../CODEX.md#pu
 
 ```sh
 python3 dm/tools/upgrade_manifest.py "$OLD/manifest.json" --candidate "$NEW/manifest.json"
+python3 dm/tools/upgrade_manifest.py "$NEW/manifest.json" --runtime-archive "$NEW/$RUNTIME_NAME"
 ```
 
+Set `RUNTIME_NAME` to the archive filename in the new feed. The release script runs the second command on every newly packed runtime. It checks the file name, size and checksum, then reads the single root manifest directly from the archive. It compares the game product, build, commit, shader chain, minimum macOS, team and asset versions with the feed. A successful comparison still needs separate signature verification.
+
 ## Rehearse with disposable copies
+
+Run `dm/verify/dev.sh storage` before creating a new candidate. Follow the [storage checklist](../CODEX.md#storage-and-duplicate-test-apps).
+For clean-install evidence, set `DM_LAUNCHER_TEST_ROOT` to an empty, dedicated directory under the candidate’s
+`.noindex` folder. The resulting app is `Apps.noindex/D2R Metal.app`. Keep this root through the launch checks.
 
 - Use separate roots for a clean installation and an upgrade. Each gets its own test bundle identifier and application support directory. In the launcher, set `DM_LAUNCHER_ROOT`, `DM_LAUNCHER_BUNDLE_ID` and `DM_LAUNCHER_FEED`. Test Play writes under `<test root>/TestSupport`. The game harness needs its own copied save and explicit test support location.
 - Create an offline character on the old version. Put distinct amounts of gold on the character and in the stash. Open the stash, save explicitly, quit and verify both amounts without overrides on relaunch. Keep this complete save tree read-only as the reference. Use copies for each run.

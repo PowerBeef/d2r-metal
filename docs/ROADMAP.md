@@ -4,9 +4,11 @@
 
 ## Current work
 
-**8. Release decision · hold as of 18 December 2026.** The private Mac rehearsal passed. The public installer and v2.1.0 still use 1.0.34.0. The private 1.0.35.0 candidate is based on `dcbe083` plus local changes. It has no approved public version or release evidence on `origin/main`. See the [upgrade checklist](releases/mac-upgrade.md) and [draft player notes](releases/mac-1.0.35-draft.md).
+**8. Release decision · hold as of 18 December 2026.** The private Mac candidate uses 1.0.35.0 and development branch base `291bf90` plus local changes. The public installer and v2.1.0 still use 1.0.34.0. See the [upgrade checklist](releases/mac-upgrade.md) and [draft player notes](releases/mac-1.0.35-draft.md).
 
-**Next action** — Prepare one reviewed, version-consistent 1.0.35.0 release checkout and a separate matching workspace. Check the host, product, file validation and guides together. Run premerge, then the complete gate on the exact clean main commit. Repeat the package checks with approved distribution artifacts before publishing. Keep signing, notarization and uploads separate from this decision.
+**Current evidence** — The corrected ad-hoc test pack resumed a partial installation, passed two foreground launches and retained the copied character’s gold and stash. The prior update was refused without changing the test install. The 860 to 868 upgrade, self-update, interrupted repair recovery, rollback and return passed. Two foreground checks after returning lost focus and remain unjudged. The two background functional checks passed. The candidate passed the automatic quick and unit checks. Its two extra warm-up entries remain private. Both idle repeats loaded all 624 render pipelines, with substantial variation in background compilation time. Measure fresh starts separately before making performance claims.
+
+**Next action** — Reconcile the private version-specific sources with a reviewed release checkout. Repeat the post-rollback foreground check when the desktop is available. Use the [storage checklist](CODEX.md#storage-and-duplicate-test-apps) for new rehearsals. The private runs do not satisfy the complete release gate on a clean main commit. Distribution builds and publication remain separate decisions.
 
 **Other coverage** — Physical controller handoff, audio route changes and audio interruption recovery still need hardware testing. Keep graphics error [#1](https://github.com/PowerBeef/d2r-metal/issues/1) open. M4 Max remains additional coverage.
 

@@ -50,6 +50,9 @@ check_latest() {
 [ -n "$VERSION" ] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "the version must look like 1.2.3 (it names files and the launcher's folders)"
 OUT=${OUT:-$ROOT/release/$VERSION}; CACHE=$ROOT/release/cache
+for destination in "$OUT" "$CACHE" "${TMPDIR:-/tmp}"; do
+  /usr/bin/python3 -I -B "$HERE/workspace_storage.py" --root "$destination" --plan package
+done
 
 # Every Mach-O in a pack loads only macOS's own libraries or the pack's own files (@rpath / @loader_path resolved; dm/tools/macho_deps.py): players
 # install nothing (no Homebrew, Xcode or runtimes), so a library from the build Mac would fail on theirs. Prints the offenders
@@ -318,6 +321,7 @@ fi
 
 # ---- the release's description, signed, and the in-game notice ----
 write_manifest "$OUT/manifest.json" 1
+/usr/bin/python3 -I "$WT/dm/tools/upgrade_manifest.py" "$OUT/manifest.json" --runtime-archive "$OUT/$RUNTIME_NAME" || die "the packed runtime does not match the release feed"
 if [ -n "$UPLOAD" ]; then
   /usr/bin/python3 -I "$WT/dm/tools/upgrade_manifest.py" "$PRIOR/manifest.json" --candidate "$OUT/manifest.json" || die "unsafe upgrade manifest"
 fi

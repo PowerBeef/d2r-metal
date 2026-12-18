@@ -17,7 +17,7 @@ def run(*args, **kwargs):
 @unittest.skipUnless(sys.platform == 'darwin', 'requires native macOS tools')
 class MacBundleTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='mac bundle ')
+        self.temp = tempfile.TemporaryDirectory(prefix='mac bundle ', suffix='.noindex')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.lib = self.root / 'external libraries'
@@ -111,6 +111,10 @@ class MacBundleTest(unittest.TestCase):
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn('不许有符号链接', rejected.stdout)
         self.lib.rename(self.root/'moved libraries')
+        # Running the fixture can register it even inside a non-indexed directory.
+        register = Path('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister')
+        if register.is_file():
+            self.addCleanup(subprocess.run, [register, '-u', app], capture_output=True, check=False)
         self.assertEqual(run(app/'Contents/MacOS/D2RMobile').strip(), '42')
         run('codesign', '--verify', '--deep', '--strict', app)
         sentinel = res/'keep.txt'

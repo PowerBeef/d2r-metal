@@ -1,9 +1,11 @@
 """Check a Mac release against the game and launcher required by the previous release."""
 
 import argparse
+import hashlib
 import json
 import re
-from pathlib import Path
+import tarfile
+from pathlib import Path, PurePosixPath
 
 
 def number(value, minimum=1):
@@ -72,24 +74,99 @@ def check_upgrade_manifest(previous, candidate):
         )
 
 
+def check_runtime_identity(feed, embedded):
+    """Compare what the launcher reads with what the packaged installer reads."""
+    for manifest in (feed, embedded):
+        if not isinstance(manifest, dict) or number(manifest.get("schema")) != 1:
+            raise ValueError("Invalid release manifest")
+    if number(feed.get("build")) != number(embedded.get("build")):
+        raise ValueError("Runtime build mismatch")
+
+    def match_strings(left, right, fields):
+        for key in fields:
+            value = left.get(key)
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or value != right.get(key)
+            ):
+                raise ValueError(f"Missing or mismatched runtime field {key}")
+
+    match_strings(
+        feed, embedded, ("product", "commit", "version", "chain", "macos_min")
+    )
+    if "team_id" in feed or "team_id" in embedded:
+        match_strings(feed, embedded, ("team_id",))
+    # The embedded manifest precedes archiving. Asset sizes and hashes are placeholders.
+    for section in ("runtime", "tools"):
+        if not all(isinstance(m.get(section), dict) for m in (feed, embedded)):
+            raise ValueError(f"Missing {section} asset")
+        match_strings(feed[section], embedded[section], ("name", "version"))
+    if feed["runtime"]["version"] != feed["version"]:
+        raise ValueError("Runtime version differs from release")
+
+
+def check_runtime_archive(feed, path):
+    """Read the final local archive in place, without unpacking game or installer files."""
+    asset = feed.get("runtime") if isinstance(feed, dict) else None
+    if not isinstance(asset, dict) or asset.get("name") != path.name:
+        raise ValueError("Wrong runtime archive")
+    if number(asset.get("size")) != path.stat().st_size:
+        raise ValueError("Runtime size mismatch")
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+        if digest.hexdigest() != asset.get("sha256"):
+            raise ValueError("Runtime checksum mismatch")
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+            # Differently cased copies collide on the default Mac filesystem.
+            entries = [
+                m
+                for m in archive
+                if str(PurePosixPath(m.name)).casefold() == "manifest.json"
+            ]
+            if (
+                len(entries) != 1
+                or entries[0].name not in ("manifest.json", "./manifest.json")
+                or not entries[0].isfile()
+                or not 0 < entries[0].size <= 2**21
+            ):
+                raise ValueError("Expected one regular runtime manifest up to 2 MiB")
+            manifest = archive.extractfile(entries[0])
+            if manifest is None:
+                raise ValueError("Cannot read runtime manifest")
+            with manifest:
+                check_runtime_identity(feed, json.load(manifest))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("previous", type=Path)
+    parser.add_argument(
+        "manifest",
+        type=Path,
+        help="Previous release, or the new feed for --runtime-archive",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--candidate", type=Path)
+    mode.add_argument("--runtime-archive", type=Path)
     mode.add_argument("--minimum", nargs=2, metavar=("PRODUCT", "BUILD"))
     args = parser.parse_args()
     try:
-        previous = json.loads(args.previous.read_text(encoding="utf-8"))
-        if args.minimum:
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        if args.runtime_archive:
+            check_runtime_archive(manifest, args.runtime_archive)
+            print("Runtime identity OK")
+        elif args.minimum:
             name, build = args.minimum
-            print(minimum_launcher(previous, name, int(build)))
+            print(minimum_launcher(manifest, name, int(build)))
         else:
             check_upgrade_manifest(
-                previous, json.loads(args.candidate.read_text(encoding="utf-8"))
+                manifest, json.loads(args.candidate.read_text(encoding="utf-8"))
             )
             print("Upgrade manifest OK")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, tarfile.TarError, EOFError) as exc:
         parser.exit(1, f"【红】 {exc}\n")
 
 

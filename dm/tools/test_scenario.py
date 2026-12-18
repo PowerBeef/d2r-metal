@@ -76,6 +76,19 @@ class ScenarioTest(unittest.TestCase):
     def scn(self, text, name='t.scn'):
         p = self.dir / name; p.write_text(text, encoding='utf-8'); return str(p)
 
+    def test_low_space_stops_before_launch(self):
+        path = self.scn('name capture\nsave empty\nenv DM_FRAME_REC=1:5:{run}/clip\n\nquit\n')
+        for backend in ('cli', 'mac-app'):
+            out = self.dir / backend
+            runner = scenario.Runner(path, backend, str(out), False)
+            with mock.patch.object(scenario.workspace_storage, 'preflight', side_effect=ValueError('low space')) as check, \
+                 mock.patch.object(runner.backend, 'start') as start:
+                result, rc = runner.go()
+            start.assert_not_called()
+            self.assertEqual(check.call_args.args[0], out)
+            self.assertEqual(rc, 1)
+            self.assertIn('low space', str(result))
+
     def test_parse(self):
         meta, steps, checks = scenario.parse(self.scn('name x\nsave empty\nenv DM_UIMSG=1 DM_WATCH=60\ntimeout 60  # 上限\n\npress PLUS 12\ntap_ui SkillButton3+2,0@SkillsTreePanel\nshot a.png\n'
                                                     'expect panel act=OpenPanel name=X timeout=5\nexpect_state hp>=1 panel!=Y\ncheck no_red allow=abc\ncheck exit 0\n'))

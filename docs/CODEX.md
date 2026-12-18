@@ -39,6 +39,74 @@ Use [the analysis guide](../dm/tools/re/README.md) for the separate Python 3.13 
 - The only [project MCP entry](../.codex/config.toml) is the optional disabled LLDB bridge. Follow [debugging](../dm/verify/debugging.md) for a local session. Keep live-game tooling opt-in and local. Keep signing files, keys, raw captures and generated content outside the checkout. Check new files as well as tracked diffs.
 - Codex references cover [project configuration](https://developers.openai.com/codex/config-basic/), [local environments](https://developers.openai.com/codex/app/local-environments/), [skill discovery](https://developers.openai.com/codex/skills/) and [MCP](https://developers.openai.com/codex/mcp/).
 
+## Storage and duplicate test apps
+
+Before a new package rehearsal, long capture or GPU trace, run `dm/verify/dev.sh storage`. It reads metadata
+under `DM_ROOT` (default `~/dm-work`), leaves files in place and reports free space, the largest groups and
+app names found outside `.noindex` folders. Use `--root "$candidate"` to inspect one candidate or `--json` to
+save an inventory privately. App counts describe folders on disk. They do not query the macOS app registry.
+The **Inspect workspace storage** action opens the same read-only report in Codex.
+
+### Plan a run
+
+Use `dm/verify/dev.sh storage --root "$destination" --gib 6` to check a custom 6 GiB job without scanning or
+creating files. The check uses the nearest existing directory and leaves an 8 GiB reserve on its volume.
+The following estimates are starting points. Increase the budget for large or simultaneous jobs.
+
+| Plan | Estimated output | When the check runs |
+| --- | ---: | --- |
+| `verify` | 1 GiB | Active Mac verification |
+| `build` | 3 GiB | Active incremental build and Mac or native test builds |
+| `audio` | 1 GiB | Audio capture and interactive QA with `--record` |
+| `package` | 8 GiB | Release script checks output, cache and temporary locations |
+| `rehearsal` | 12 GiB | Explicit preparation of an isolated candidate |
+
+Use `--plan build` or another plan name for a manual check. A check only samples available space.
+Full setup, extraction, installation and GPU trace tools retain their own space requirements.
+For CLI and Mac app scenario recordings, the runner checks the raw output before launch using the crop
+or game resolution, four bytes per pixel and the duration. It assumes 3840 × 2160 when dimensions are
+unknown and 120 Hz unless pinned to 30 or 60. Check larger, faster or unbounded sessions separately.
+
+### Prepare one candidate
+
+Set `workspace` to the existing private QA workspace on the intended disk. Choose a stable ID based on
+the product, revision and local patch. Only `--prepare` creates folders. It never launches an app.
+
+```sh
+dm/verify/dev.sh storage --root "$workspace" --plan rehearsal
+dm/verify/dev.sh storage --root "$workspace" --prepare "$candidate_id"
+```
+
+The second command creates or reopens `run/candidates.noindex/<id>.noindex/{clean,upgrade}` and labels
+each root empty or populated. It refuses symlinks and unrelated candidate folders. Use the printed paths
+for the installer tests. Keep the marker and the run evidence together. Reusing a populated root cannot
+prove a fresh install.
+
+- **Read the sizes correctly.** Allocated bytes include blocks shared by APFS clones. Exclusive bytes cover only
+  blocks private to individual files. Unknown bytes have no usable private-size measurement. Hard links are
+  counted once. No column predicts how much deleting a tree would reclaim. The report skips symlinks and
+  other volumes. Check read errors before relying on a total.
+- **Reuse one candidate workspace.** Keep one `<candidate>.noindex` directory for each candidate under test.
+  Give it a matching checkout, caches and two independent install roots (`clean` and `upgrade`). Keep a
+  small record of the source revision, local patch, product, feed hashes, shader chain and command next to
+  each result. Resume interrupted work in the matching root. Successful reruns in a populated root count
+  as repeat installs. Start with an empty root for fresh-install evidence.
+- **Share immutable inputs.** Use same-volume APFS clones for private fixtures and extracted game inputs,
+  and the normal keyed caches for unchanged builds. Keep saves, writable caches, staging and app state
+  isolated. Never hard-link writable test data to the player’s files. Use a distinct test bundle ID.
+- **Keep captures short.** Estimate bytes per second from a short pilot. Compare the planned recording plus
+  build space with available disk space. Keep a short event window, settings, hashes, metrics and verdict
+  for each case. Keep full traces and recordings that reproduce an open issue. Before considering local
+  removal, verify a private archive by checksum and reopen the evidence.
+- **Finish a rehearsal.** Close each test app, unregister its exact QA path and check for duplicate entries.
+  Store retained apps under `.noindex`. If a completed copy keeps reappearing, record its path and rename
+  the inactive test bundle from `.app` to `.app.noindex`. Restore the original name before using it again.
+  Leave the player’s apps, working rollback pair, source files and baselines alone.
+
+Use `python3 dm/tools/workspace_prune.py` only for a preview in a matching workspace. Its size estimate
+includes shared blocks. Put `.keep` in run areas holding release evidence. Review the paths and obtain explicit
+approval before any pruning. Moving a folder to Trash does not immediately free its storage.
+
 ## Active Mac development
 
 The active development target is **1.0.35.0 on macOS**. This checkout keeps its public installer pin separate. Older builds stay available for historical comparison and rollback. Keep the Mac build, analysis and game QA on the selected version.

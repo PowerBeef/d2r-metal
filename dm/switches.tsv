@@ -80,15 +80,15 @@ DM_FG_LEAD_MS	gfx	gfx/nvn/nvn_mtl.m	y
 DM_FG_MINDUR	gfx	gfx/nvn/nvn_mtl.m	-
 DM_FG_SHARP	gfx	gfx/nvn/nvn_fg.inc	-
 DM_FIXED_TIME	host,tools	host/hle_time.c host/main.c tools/replay.py	y
-DM_FPS	gfx	gfx/nvn/nvn_mtl.m	y
+DM_FPS	gfx,tools	gfx/nvn/nvn_mtl.m tools/workspace_storage.py	y
 DM_FRAMES	gfx,host	gfx/tests/nvn_replay.m host/diag.c	y
-DM_FRAME_REC	gfx	gfx/nvn/nvn_framerec.inc gfx/tests/t_framerec.m	y
+DM_FRAME_REC	gfx,tools	gfx/nvn/nvn_framerec.inc gfx/tests/t_framerec.m tools/workspace_storage.py	y
 DM_FREE_ACCOUNT	ios-tools	ios/run.sh	-
 DM_FROM_LAUNCHER	host,other	host/app_mac.m launcher/Sources/D2RMetalLauncher/LauncherModel.swift	-
 DM_FS	host	host/main.c	-
 DM_FSLOG	host	host/hle_fs.c	-
 DM_FSLOG_HASH	host	host/hle_fs.c	-
-DM_GAME_RES	host,ios	host/front_mac.m ios/Sources/front_ios.m	y
+DM_GAME_RES	host,ios,tools	host/front_mac.m ios/Sources/front_ios.m tools/workspace_storage.py	y
 DM_GAME_SEED	host,tools	host/main.c tools/replay.py	y
 DM_GATE_BASE	tools	tools/gate_pick.py	y
 DM_GATE_KEEP_GOING	verify	verify/fork_gate.sh	y

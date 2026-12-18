@@ -182,13 +182,13 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 ### EC-012 Model segment decoding gates
 - **Layer:** binary rule
 - **Engine:** Decodes model data block by block on its streaming paths.
-- **Ours:** The call sites go through the host. Model files the boot prefetch has decoded (EC-006) have their animation segments decoded ahead on two background threads with the game's own decoder; when the game asks for a segment whose compressed bytes match, it gets the finished result. Anything else is forwarded unchanged.
+- **Ours:** The call sites go through the host. Model files the boot prefetch has decoded (EC-006) have their animation segments decoded ahead on two background threads with the game's own decoder; the cached result requires matching compressed bytes, output length and initial decoder state. The initial state is a fixed scalar independent of the versioned function offsets. Anything else is forwarded unchanged.
 - **Why:** Load speed before the main menu.
 - **Setting:** none
 - **Switch:** DM_GRANNY_PRE (0 off), DM_GRANNY_PRE_MB, DM_GRANNY_THREADS, DM_GRANNY_VERIFY
-- **Test:** unit_host, core_bootlist
+- **Test:** unit_host, unit_bootlist, core_bootlist
 - **Commit:** 46578a2, ada1886
-- **Measured:** With the learned boot list, 3,408 of 3,540 segments asked for before the menu were ready (M6, 2026-11-10); its share of the 0.33 s in EC-006 was not measured apart. It did nothing in this port until the boot list was learned on the machine.
+- **Measured:** With the learned boot list, 3,408 of 3,540 segments asked for before the menu were ready (M6, 2026-11-10); its share of the 0.33 s in EC-006 was not measured apart. It did nothing in this port until the boot list was learned on the machine. On the private 1.0.35.0 Mac candidate (M6, 2026-12-18), a changed initial state caused a second-launch crash. Restoring the scalar gave 3,508 matching segments and zero differences in verification mode. Three cold and warm pairs reached the game with cached animations enabled.
 - **Status:** confirmed
 - **Covers:** main+0x11f02dc, main+0x11f0914
 

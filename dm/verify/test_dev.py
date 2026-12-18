@@ -43,7 +43,7 @@ class Workflow(unittest.TestCase):
         self.assertCountEqual(
             actions,
             [["dm/verify/dev.sh", mode] for mode in (
-                "doctor", "bootstrap", "quick", "ci", "mac", "native", "bench", "audio", "analysis",
+                "doctor", "storage", "bootstrap", "quick", "ci", "mac", "native", "bench", "audio", "analysis",
                 "mac-status", "mac-build", "mac-verify", "mac-check", "mac-menus", "mac-repair", "mac-bench", "game-audio", "capture",
             )],
         )
@@ -59,6 +59,10 @@ class Workflow(unittest.TestCase):
             script = repo / "dm/verify/dev.sh"
             script.parent.mkdir(parents=True)
             shutil.copy2(ROOT / "dm/verify/dev.sh", script)
+            # Exercise dispatch independently of available space on the CI host.
+            guard = repo / "dm/tools/workspace_storage.py"
+            guard.parent.mkdir()
+            guard.write_text('import sys\nprint("checked", sys.argv[-1])\n')
             env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "DM_"))}
             env.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
             subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
@@ -102,6 +106,15 @@ class Workflow(unittest.TestCase):
             for action in ("mac-status", "mac-verify", "mac-qa", "mac-menus", "mac-bench", "game-audio", "capture", "analysis"):
                 self.assertIn(f"driver ran {root} {action}", run(0, action))
             self.assertIn("mac-check --item-notes", run(0, "mac-check", "--item-notes", DM_ROOT=str(root)))
+            self.assertIn("checked build", run(0, "mac-build"))
+            self.assertIn("checked verify", run(0, "mac-verify"))
+            self.assertIn("checked audio", run(0, "mac-qa", "--record"))
+            guard.write_text('raise SystemExit(1)\n')
+            for action in ("mac-build", "mac-verify", "capture"):
+                run(1, action)
+            run(1, "mac-qa", "--record")
+            run(0, "mac-status")
+            guard.write_text('raise SystemExit(0)\n')
             original = driver.with_suffix(".orig")
             driver.rename(original)
             driver.symlink_to(original)

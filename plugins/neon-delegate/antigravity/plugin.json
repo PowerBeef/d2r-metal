@@ -1,7 +1,0 @@
-{
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "name": "d2r-release",
-  "version": "0.1.0",
-  "displayName": "D2R Mac Release",
-  "description": "Prepare implementation, regression tests and independent review for one scoped Mac release task."
-}
