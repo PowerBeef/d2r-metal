@@ -21,7 +21,7 @@ DM_ASSET_STALL_MIN	ios	ios/Sources/asset_dl.m	-
 DM_ASSET_STALL_WIN	ios	ios/Sources/asset_dl.m	-
 DM_ASTC_PACK	ios-tools	ios/tools/gen_romfs_overlay.py	y
 DM_ASTC_PACK_BASE	ios,ios-tools	ios/Sources/asset_dl.m ios/Sources/main.m ios/run.sh	-
-DM_AUDIO	host,ios-tools	host/app_mac.m host/hle_audio.c host/tests/t_audio.c host/tests/t_audio_spsc.c …	y
+DM_AUDIO	host,ios-tools,tools	host/app_mac.m host/hle_audio.c host/tests/t_audio.c host/tests/t_audio_spsc.c …	y
 DM_AUDIO_DUMP	host	host/hle_audio.c host/tests/t_audio_spsc.c	y
 DM_AUDIO_NQOS	host	host/hle_audio.c	-
 DM_AUDIO_OUT_DUMP	host	host/hle_audio.c host/tests/t_audio_spsc.c	y
@@ -32,7 +32,7 @@ DM_BOOT_LIST	host	host/dm_bootlist.c host/tests/t_bootlist.c	-
 DM_BREAK_AT_TICK	host	host/diag.c	y
 DM_BRIGHTNESS	ios	ios/Sources/front_ios.m	-
 DM_BUILD_NUMBER	ios-tools	ios/project.yml	-
-DM_BUNDLE_ID	ios-tools	ios/project.yml ios/run.sh ios/tools/bootprof.sh ios/tools/frame_cmp.sh …	y
+DM_BUNDLE_ID	ios-tools,verify	ios/project.yml ios/run.sh ios/tools/bootprof.sh ios/tools/frame_cmp.sh …	y
 DM_C2S_LOG	host,ios-tools	host/diag.c ios/TouchSmokeTests/TouchSmoke.swift	y
 DM_C2S_REPLAY	host	host/diag.c host/dm_townwp.c	y
 DM_CLOUD_REAL	host,ios	host/app_mac.m ios/Sources/cloud_ios.m	-
@@ -55,7 +55,7 @@ DM_DEVBATTERY_INRUN	ios-tools	ios/tools/devbattery.sh	-
 DM_DEVBATTERY_LOCKS	ios-tools	ios/tools/devlock.sh	-
 DM_DEVBATTERY_POLL_S	ios-tools	ios/tools/devlock.sh	-
 DM_DEVBATTERY_WAIT_S	ios-tools	ios/tools/devlock.sh	-
-DM_DEVICE	ios-tools	ios/run.sh ios/tools/bootprof.sh ios/tools/frame_cmp.sh ios/tools/gpu_read.sh …	y
+DM_DEVICE	ios-tools,verify	ios/run.sh ios/tools/bootprof.sh ios/tools/frame_cmp.sh ios/tools/gpu_read.sh …	y
 DM_DEVICE_FAMILY	ios-tools	ios/project.yml ios/run.sh	y
 DM_DEVLOCK_CLASS	ios-tools	ios/tools/devlock.sh	-
 DM_DEVLOCK_DIR	ios-tools	ios/tools/devlock.sh ios/tools/devlock_locale_test.sh ios/tools/devlock_max_test.sh ios/tools/devlock_test.sh …	-
@@ -153,12 +153,12 @@ DM_LIVE_HOOKS	host	host/dm_live.c	y
 DM_LIVE_OUT	host	host/dm_live.c host/tests/t_live.c	y
 DM_LIVE_PATCH	host	host/dm_live.c host/tests/t_live.c	y
 DM_LOADHASH	host	host/loader.c	-
-DM_LOCAL_ENV	ios-tools	ios/tools/local_env.sh	y
+DM_LOCAL_ENV	ios-tools,verify	ios/tools/local_env.sh verify/bench/graphics_stress.sh	y
 DM_LOCAL_ENV_FILE	ios-tools	ios/tools/local_env.sh	-
 DM_LOG_PORT	host,ios	host/diag.c ios/Sources/main.m	y
 DM_LOG_TEE	ios	ios/Sources/main.m	-
 DM_LONGFRAME	gfx	gfx/nvn/hle_nvn.c	-
-DM_MAC_APP	tools	tools/pso_seed.py tools/scenario.py	y
+DM_MAC_APP	tools,verify	tools/pso_seed.py tools/scenario.py verify/bench/graphics_stress.sh	y
 DM_MAC_BUILD	tools	tools/mac_app.sh	-
 DM_MAC_BUNDLE_ID	tools	tools/mac_app.sh	-
 DM_MAC_DEVICE_PROFILE	ios-tools	ios/tools/smoke_mac.sh ios/tools/touch_e2e_mac.sh	y
@@ -314,7 +314,7 @@ DM_ROMFS_TEST_DOC	ios	ios/Sources/asset_dl.m ios/Sources/main.m	-
 DM_ROMFS_TEST_PACK	ios	ios/Sources/main.m	-
 DM_ROOT	gfx,host,ios-tools,tools,verify	gfx/nvn/nvn_mtl.m gfx/tests/nvn_replay.m gfx/tests/t_refl.m gfx/tests/t_refl_lib.m …	y
 DM_RS_PAUSE_PANEL	host	host/dm_cursor.c	-
-DM_RT	gfx,host	gfx/nvn/nvn_mtl.m gfx/tests/nvn_replay_rt.c host/dm_video.c	y
+DM_RT	gfx,host	gfx/tests/nvn_replay_rt.c host/dm_video.c host/tests/t_video_phone.c	y
 DM_RT_AB	gfx	gfx/nvn/nvn_mtl.m	-
 DM_RT_AB_TOGGLE	gfx	gfx/nvn/nvn_mtl.m	-
 DM_RT_AO	gfx	gfx/nvn/nvn_rt.inc	y
@@ -525,7 +525,7 @@ DM_TEST_UPDATE_OPEN	ios	ios/Sources/dm_update.m	-
 DM_TEST_UPDATE_URL	host,ios	host/app_mac.m ios/Sources/dm_update.m	-
 DM_TEST_UP_LEAK	gfx	gfx/nvn/nvn_mtl.m	-
 DM_TEST_UP_LOST	gfx	gfx/nvn/nvn_mtl.m	-
-DM_TEST_VIDEO_FIRSTBOOT	host	host/front_mac.m	y
+DM_TEST_VIDEO_FIRSTBOOT	host,tools	host/front_mac.m tools/graphics_stress.py	y
 DM_TEST_VOICE	host	host/dm_custom.c	-
 DM_TEST_WALK_CAL	host	host/dm_world.c	-
 DM_TEST_WARP_DIAG	host	host/diag.c	-

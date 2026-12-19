@@ -67,13 +67,13 @@ This isn't a Windows game squeezed through a translation layer. It's Diablo II, 
 
 - **Blizzard's code, your chip.** The game runs directly on Apple silicon, with nothing in between to slow it or break it.
 - **Metal 4, and only Metal 4.** The graphics were rebuilt from scratch for Apple's newest graphics API, with no older code path dragging behind.
-- **MetalFX in every frame.** Apple's upscaler rebuilds detail from several frames and creates the frames in between, so the game can spend its time on light instead of pixels. Text and panels stay pin sharp.
-- **Hardware ray tracing** on the M3 and later, the way Apple designed it to be used.
+- **MetalFX Temporal** rebuilds the world at the chosen picture size on supported devices. The interface stays at that size while the game adjusts the resolution of the world.
+- **Hardware ray tracing** adds contact shading, shadows and reflections. Recommended checks the GPU, memory and display before switching it on.
 - **It sets itself up.** The first time it opens, it reads your chip, your screen, your memory and even whether your Mac has a fan, and picks the picture to match. Change screens and it works it out again.
 
 <h2 align="center" id="smooth-by-design"><img src="docs/images/r3-plate-smooth.jpg" width="100%" alt="Smooth by Design"></h2>
 
-Diablo II lives on its rhythm: the click, the swing, the loot hitting the ground. D2R Metal draws 30 frames a second and MetalFX builds the 30 between, so your eye sees a steady 60 while every drawn frame gets twice the time. That's what pays for the rays. Here's what a play session looks like on screen: a flat line is a game that never stutters.
+On a 60 Hz display, the target is **30 rendered frames and 60 displayed frames per second**. MetalFX Frame Generation fills the intervals between rendered frames on supported hardware. The extra rendering time helps pay for shadows and reflections. Watch the spacing between frames in this example. Even spacing makes movement look smoother.
 
 <p align="center">
   <img src="docs/images/r3-chart-smooth.jpg" width="100%" alt="Two line charts of the milliseconds between images on screen, both nearly flat at 16.7. Mac mini with an M6, rays at Full, walking the Cathedral: 3,305 images in 55 seconds, 2 of them late, at 33.3 ms. iPhone 17 Pro, the world at 50%, walking the Far Oasis: 19,518 images in 325 seconds, 3 of them late, at 29.2 ms.">
@@ -130,134 +130,66 @@ Rebinding isn't in yet. Everything else about the Mac version is in [docs/MAC.md
   <img src="docs/images/r3-iphone.jpg" width="100%" alt="The Rogue Encampment on an iPhone 17 Pro, with its touch controls">
 </p>
 
-The whole game, in your pocket, with touch controls made for it or any controller you pair. MetalFX rebuilds the world from half size so your phone stays cool and the frames stay steady, and each iPhone and iPad gets a picture size its chip can carry. It saves the moment you swipe away, and iCloud carries your characters between your devices. For now the iPhone and iPad app is built from source with Xcode ([how](#on-iphone-and-ipad-or-to-develop-build-from-source)).
+Play with touch controls or a paired controller. Recommended balances lighting and detail against the work of drawing a full screen. The game can ease GPU load as your device warms up. You can sync characters through iCloud. For now, [build the app from source with Xcode](#on-iphone-and-ipad-or-to-develop-build-from-source).
 
 <h2 align="center" id="supported-devices"><img src="docs/images/r3-plate-devices.jpg" width="100%" alt="Supported Devices"></h2>
 
-**You need:** a Mac with an M1 or later on macOS 27, or an iPhone or iPad with an A14 or later on iOS / iPadOS 27. **For ray tracing,** an M3 or later. Below is what the game picks for each device the first time it starts; you can change all of it in Options.
+Use Apple silicon with macOS 27 or later, or an A14 or later with iOS or iPadOS 27 or later. A14–A16 devices also need the one-time [Legacy Device Pack](docs/LEGACY_DEVICES.md). Devices with 4 GB of memory have little room to spare.
+
+**D2R Metal 2.2.0 for Mac requires game update 1.0.35.0.** [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) uses the [previous game update](docs/MAC.md#matching-the-game-update). Keep your current installation and game files until you choose to upgrade.
 
 #### Mac
 
-Your picture is always your own screen's resolution, up to 4K. What the chip decides is the **ray tracing level** and **how much of that resolution the 3D world is drawn at** before MetalFX brings it back up. Each cell shows both, for the screen that chip usually comes with: a 13-inch MacBook Air's for Base chips, a 14-inch MacBook Pro's for Pro, a 16-inch for Max, a 4K display for Ultra. Two lines mean the bigger GPU option, then the smaller. A slow chip on a big screen may get a smaller picture enlarged by MetalFX instead ("1920 wide").
+Recommended uses the display where the game opens. On a Mac mini, changing the display or its scaling can change the choice. Our M6 Mac mini drives a 4K panel at 2560 × 1440 backing pixels. It draws the world at 2176 × 1224 with Full ray tracing, High environment detail and Ultra shadows. MetalFX reconstructs the 2560 × 1440 picture. At 3840 × 2160 backing pixels the same chip keeps that picture and scales it to the display. This leaves more time for lighting in crowded scenes. At 3440 × 1440 it uses the full output width with a 75% world scale.
 
-Another screen changes the pick, and the game works it out again when you change screens: the measured M6 (✓), a Mac mini on a 2560 × 1440 display, gets Full at 100%; the same M6 on a 4K display gets Light at 75%, and on a 5K display a 4K picture enlarged, with rays off.
-
-| | Base | Pro | Max | Ultra |
-|---|:---:|:---:|:---:|:---:|
-| **M6** ✓ | **Full**&nbsp;100% | – | – | – |
-| **M5** | **Light**&nbsp;67%<br>Off&nbsp;85% | **Full**&nbsp;100% | **Full**&nbsp;100% | **Full**&nbsp;100% |
-| **M4** | Off&nbsp;85%<br>Off&nbsp;50% | **Full**&nbsp;85% | **Full**&nbsp;100% | – |
-| **M3** | Off&nbsp;67%<br>Off&nbsp;1920&nbsp;wide | **Standard**&nbsp;75%<br>**Light**&nbsp;67% | **Full**&nbsp;100%<br>**Full**&nbsp;85% | **Full**&nbsp;100% |
-| **M2** | Off&nbsp;50%<br>Off&nbsp;1920&nbsp;wide | Off&nbsp;100% | Off&nbsp;100% | Off&nbsp;100% |
-| **M1** | Off&nbsp;1600&nbsp;wide | Off&nbsp;100%<br>Off&nbsp;85% | Off&nbsp;100% | Off&nbsp;100% |
-
-Every Mac also gets MetalFX, frame generation, 16x filtering, true colors, environment shadows and the finest shadow maps, except the 7-core M1 and the MacBook Neo (A18 Pro: no rays, the world at 50%), which get lighter shadows. **✓ marks the one Mac we've measured ourselves.** The rest are our best estimates from public benchmarks, and could be a notch off either way ([how we pick](docs/MAC.md#what-recommended-picks)). If your Mac has room to spare or struggles, nudge the 3D Resolution and Ray Tracing rows, and [tell us](https://github.com/PowerBeef/d2r-metal/issues/new/choose) what you've got.
+See the [Mac display and GPU tables](docs/MAC.md#what-recommended-picks) for other setups. Automatic ray tracing requires hardware support, at least 16 GB of memory, frame generation and enough estimated time per frame. The M6 at 2560 × 1440 is the Mac measured in the current [crowd and lighting tests](dm/verify/bench/README.md#crowds-lighting-and-sustained-play).
 
 <h4 id="iphone-and-ipad">iPhone and iPad</h4>
 
-Every iPhone and iPad gets MetalFX, frame generation, the world at half size, 16x filtering and true colors. What changes from one device to the next is the Picture Size.
+**Mobile testing is ongoing.** On iPhone 17 Pro at 40% brightness with Light rays, the phone reported serious thermal pressure after about 21½ minutes in a crowd stress test. The test stopped there. This update distributes the Mac app only.
 
-| Picture Size | iPhone | iPad |
-|---|---|---|
-| **Full**<br><sub>screen's own</sub> | 18 Pro, 18 Pro Max, 17 Pro ✓, 17 Pro Max, 17 ≈, SE (3rd gen) | Pro 13 M5, Pro 11 M5 M4 M2, Air 11 M4 M3 |
-| **High**<br><sub>75% of rows</sub> | Air, 17e, 16 Pro ≈, 16 Pro Max, 16, 16 Plus, 16e ≈, 15 Pro ≈ | Pro 13 M4, Pro 12.9 M2, Pro 11 M1, Air 13 M4 M3 M2, Air 11 M2, Air M1 |
-| **Medium**<br><sub>62.5%</sub> | 15 Pro Max, 15 ≈, 15 Plus, 14 Pro ≈, 14 Pro Max, 14 ≈, 13 Pro ≈ | Pro 12.9 M1, mini A17 Pro, iPad A16 |
-| **Low**<br><sub>720 rows</sub> | 14 Plus, 13 Pro Max, 13 ≈, 13 mini, 12 Pro Max, 12 Pro ≈, 12 ≈, 12 mini | mini A15, iPad A14, Air A14 |
-
-> **✓** we played it on that very device (only the iPhone 17 Pro so far). **≈** we simulated it on the iPhone 17 Pro, slowing its graphics to match that chip: each one held 60 fps in town, but a real phone's slower processor could still dip in a big fight. **No mark:** an estimate from benchmarks, never run. Own one of these? [Tell us](https://github.com/PowerBeef/d2r-metal/issues/new/choose) how it plays.
-
-iPhones and iPads with an A14 to A16 chip also need a one-time [Legacy Device Pack](docs/LEGACY_DEVICES.md), and the 4 GB models run with little room to spare.
+**Picture Size** sets the resolution of the whole picture. **3D Resolution** sets the resolution of the world inside it. On the tested iPhone 17 Pro, Recommended starts with a 1966 × 904 picture and a 1317 × 606 world. This leaves room for High environment detail, High shadows and Light ray tracing. The device can reduce the render load or suspend rays as it warms up. These adjustments last only for the current session.
 
 <details>
-<summary><b>Every device in detail</b></summary>
+<summary><b>How Recommended varies across iPhones and iPads</b></summary>
 
-| Chip | GPU cores | Usual screen | Picture | World | Ray Tracing | Shadows |
-|---|---|---|---|---|---|---|
-| **M6, measured** | 12 | 2560 × 1440 display | 2560 × 1440 | 2560 × 1440 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M5 Ultra | 64, 80 | 4K display | 3840 × 2160 | 3840 × 2160 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M5 Max | 32, 40 | 16-inch MacBook Pro | 3456 × 2160 | 3456 × 2160 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M5 Pro | 16, 20 | 14-inch MacBook Pro | 3024 × 1890 | 3024 × 1890 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M5 | 8 | 13-inch MacBook Air | 2940 × 1838 | 2500 × 1562 <sub>85%</sub> | Off | Environment, Ultra |
-| M5 | 10 | 13-inch MacBook Air | 2940 × 1838 | 1970 × 1232 <sub>67%</sub> | **Light** | Environment, Ultra |
-| M4 Max | 32, 40 | 16-inch MacBook Pro | 3456 × 2160 | 3456 × 2160 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M4 Pro | 16, 20 | 14-inch MacBook Pro | 3024 × 1890 | 2570 × 1606 <sub>85%</sub> | **Full** | Environment, Ultra |
-| M4 | 8 | 13-inch MacBook Air | 2940 × 1838 | 1470 × 920 <sub>50%</sub> | Off | Environment, Ultra |
-| M4 | 10 | 13-inch MacBook Air | 2940 × 1838 | 2500 × 1562 <sub>85%</sub> | Off | Environment, Ultra |
-| M3 Ultra | 60, 80 | 4K display | 3840 × 2160 | 3840 × 2160 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M3 Max | 30 | 16-inch MacBook Pro | 3456 × 2160 | 2938 × 1836 <sub>85%</sub> | **Full** | Environment, Ultra |
-| M3 Max | 40 | 16-inch MacBook Pro | 3456 × 2160 | 3456 × 2160 <sub>100%</sub> | **Full** | Environment, Ultra |
-| M3 Pro | 14 | 14-inch MacBook Pro | 3024 × 1890 | 2026 × 1266 <sub>67%</sub> | **Light** | Environment, Ultra |
-| M3 Pro | 18 | 14-inch MacBook Pro | 3024 × 1890 | 2268 × 1418 <sub>75%</sub> | **Standard** | Environment, Ultra |
-| M3 | 8 | 13-inch MacBook Air | 1920 × 1200 <sub>enlarged</sub> | 1920 × 1200 <sub>100%</sub> | Off | Environment, Ultra |
-| M3 | 10 | 13-inch MacBook Air | 2940 × 1838 | 1970 × 1232 <sub>67%</sub> | Off | Environment, Ultra |
-| M2 Ultra | 60, 76 | 4K display | 3840 × 2160 | 3840 × 2160 <sub>100%</sub> | Off | Environment, Ultra |
-| M2 Max | 30, 38 | 16-inch MacBook Pro | 3456 × 2160 | 3456 × 2160 <sub>100%</sub> | Off | Environment, Ultra |
-| M2 Pro | 16, 19 | 14-inch MacBook Pro | 3024 × 1890 | 3024 × 1890 <sub>100%</sub> | Off | Environment, Ultra |
-| M2 | 8 | 13-inch MacBook Air | 1920 × 1200 <sub>enlarged</sub> | 1920 × 1200 <sub>100%</sub> | Off | Environment, Ultra |
-| M2 | 10 | 13-inch MacBook Air | 2940 × 1838 | 1470 × 920 <sub>50%</sub> | Off | Environment, Ultra |
-| M1 Ultra | 48, 64 | 4K display | 3840 × 2160 | 3840 × 2160 <sub>100%</sub> | Off | Environment, Ultra |
-| M1 Max | 24, 32 | 16-inch MacBook Pro | 3456 × 2160 | 3456 × 2160 <sub>100%</sub> | Off | Environment, Ultra |
-| M1 Pro | 14 | 14-inch MacBook Pro | 3024 × 1890 | 2570 × 1606 <sub>85%</sub> | Off | Environment, Ultra |
-| M1 Pro | 16 | 14-inch MacBook Pro | 3024 × 1890 | 3024 × 1890 <sub>100%</sub> | Off | Environment, Ultra |
-| M1 | 7 | 13-inch MacBook Air | 1600 × 1000 <sub>enlarged</sub> | 1600 × 1000 <sub>100%</sub> | Off | Standard |
-| M1 | 8 | 13-inch MacBook Air | 1600 × 1000 <sub>enlarged</sub> | 1600 × 1000 <sub>100%</sub> | Off | Environment, Ultra |
-| A18 Pro | 5 | MacBook Neo | 2408 × 1506 | 1204 × 752 <sub>50%</sub> | Off | Standard |
+Each cell lists Picture Size and 3D Resolution. Full uses the screen, High uses 75% of its rows, Medium uses 62.5% and Low keeps the interface legible at a minimum of 720 rows when the screen allows it. **HD** means High environment detail and High shadows. Light, Standard and Full after HD are ray tracing levels. A missing level means rays are off. An arrow repeats the cell to its left.
 
-| Device | Chip | Screen | Picture Size | Picture | World | How we know |
-|---|---|---|---|---|---|---|
-| iPhone 18 Pro | A20 Pro | 2622 × 1206 | Full | 2622 × 1206 | 1311 × 603 | Estimated |
-| iPhone 18 Pro Max | A20 Pro | 2868 × 1320 | Full | 2868 × 1320 | 1434 × 660 | Estimated |
-| iPhone 17 Pro | A19 Pro | 2622 × 1206 | Full | 2622 × 1206 | 1311 × 603 | **Measured** |
-| iPhone 17 Pro Max | A19 Pro | 2868 × 1320 | Full | 2868 × 1320 | 1434 × 660 | Estimated |
-| iPhone 17 | A19 | 2622 × 1206 | Full | 2622 × 1206 | 1311 × 603 | Simulated |
-| iPhone Air | A19 Pro | 2736 × 1260 | High | 2054 × 946 | 1027 × 473 | Estimated |
-| iPhone 17e | A19 | 2532 × 1170 | High | 1900 × 878 | 950 × 439 | Estimated |
-| iPhone 16 Pro | A18 Pro | 2622 × 1206 | High | 1966 × 904 | 983 × 452 | Simulated |
-| iPhone 16 Pro Max | A18 Pro | 2868 × 1320 | High | 2152 × 990 | 1076 × 495 | Estimated |
-| iPhone 16 | A18 | 2556 × 1179 | High | 1916 × 884 | 958 × 442 | Estimated |
-| iPhone 16 Plus | A18 | 2796 × 1290 | High | 2098 × 968 | 1049 × 484 | Estimated |
-| iPhone 16e | A18 | 2532 × 1170 | High | 1900 × 878 | 950 × 439 | Simulated |
-| iPhone 15 Pro | A17 Pro | 2556 × 1179 | High | 1916 × 884 | 958 × 442 | Simulated |
-| iPhone 15 Pro Max | A17 Pro | 2796 × 1290 | Medium | 1746 × 806 | 873 × 403 | Estimated |
-| iPhone 15, iPhone 14 Pro | A16 | 2556 × 1179 | Medium | 1596 × 736 | 798 × 368 | Simulated |
-| iPhone 15 Plus, iPhone 14 Pro Max | A16 | 2796 × 1290 | Medium | 1746 × 806 | 873 × 403 | Estimated |
-| iPhone 14, iPhone 13 Pro | A15 | 2532 × 1170 | Medium | 1584 × 732 | 792 × 366 | Simulated |
-| iPhone 14 Plus, iPhone 13 Pro Max | A15 | 2778 × 1284 | Low | 1558 × 720 | 779 × 360 | Estimated |
-| iPhone 13 | A15 | 2532 × 1170 | Low | 1558 × 720 | 779 × 360 | Simulated |
-| iPhone 13 mini | A15 | 2340 × 1080 | Low | 1560 × 720 | 780 × 360 | Estimated |
-| iPhone SE (3rd gen) | A15 | 1334 × 750 | Full | 1334 × 750 | 667 × 375 | Estimated |
-| iPhone 12 Pro Max | A14 | 2778 × 1284 | Low | 1558 × 720 | 779 × 360 | Estimated |
-| iPhone 12 Pro, iPhone 12 | A14 | 2532 × 1170 | Low | 1558 × 720 | 779 × 360 | Simulated |
-| iPhone 12 mini | A14 | 2340 × 1080 | Low | 1560 × 720 | 780 × 360 | Estimated |
-| iPad Pro 13, M5 | M5 | 2752 × 2064 | Full | 2752 × 2064 | 1376 × 1032 | Estimated |
-| iPad Pro 11, M5 | M5 | 2420 × 1668 | Full | 2420 × 1668 | 1210 × 834 | Estimated |
-| iPad Pro 13, M4 | M4 | 2752 × 2064 | High | 2064 × 1548 | 1032 × 774 | Estimated |
-| iPad Pro 11, M4 | M4 | 2420 × 1668 | Full | 2420 × 1668 | 1210 × 834 | Estimated |
-| iPad Pro 12.9, M2, iPad Air 13, M2 | M2 | 2732 × 2048 | High | 2050 × 1536 | 1025 × 768 | Estimated |
-| iPad Pro 11, M2 | M2 | 2388 × 1668 | Full | 2388 × 1668 | 1194 × 834 | Estimated |
-| iPad Pro 12.9, M1 | M1 | 2732 × 2048 | Medium | 1708 × 1280 | 854 × 640 | Estimated |
-| iPad Pro 11, M1 | M1 | 2388 × 1668 | High | 1792 × 1252 | 896 × 626 | Estimated |
-| iPad Air 13, M4 | M4 | 2732 × 2048 | High | 2050 × 1536 | 1025 × 768 | Estimated |
-| iPad Air 11, M4 | M4 | 2360 × 1640 | Full | 2360 × 1640 | 1180 × 820 | Estimated |
-| iPad Air 13, M3 | M3 | 2732 × 2048 | High | 2050 × 1536 | 1025 × 768 | Estimated |
-| iPad Air 11, M3 | M3 | 2360 × 1640 | Full | 2360 × 1640 | 1180 × 820 | Estimated |
-| iPad Air 11, M2 | M2 | 2360 × 1640 | High | 1770 × 1230 | 885 × 615 | Estimated |
-| iPad Air, M1 | M1 | 2360 × 1640 | High | 1770 × 1230 | 885 × 615 | Estimated |
-| iPad mini, A17 Pro | A17 Pro | 2388 × 1668 | Medium | 1492 × 1042 | 746 × 521 | Estimated |
-| iPad mini, A15 | A15 | 2388 × 1668 | Low | 1280 × 894 | 640 × 447 | Estimated |
-| iPad, A16 | A16 | 2360 × 1640 | Medium | 1476 × 1026 | 738 × 513 | Estimated |
-| iPad, A14, iPad Air, A14 | A14 | 2360 × 1640 | Low | 1280 × 890 | 640 × 445 | Estimated |
+The memory columns are examples from the recommendation tests with the required GPU features enabled. Actual memory and GPU support vary by device. The base column covers lower memory with frame generation available. Without frame generation the app uses a tighter frame budget. Only the iPhone 17 Pro has been measured here. All other devices are estimates.
+
+| Device | Base | 8 GB | 12 GB | 16 GB |
+| --- | --- | --- | --- | --- |
+| iPhone 18 Pro | Full 50% | Full 50% HD | Full 67% HD Light | ← |
+| iPhone 18 Pro Max / 17 Pro | Full 50% | High 50% HD | High 67% HD Light | ← |
+| iPhone 17 Pro Max | Full 50% | High 50% HD | Medium 67% HD Light | ← |
+| iPhone 17 | Full 50% | High 50% HD | ← | ← |
+| iPhone Air | High 50% | Medium 50% HD | ← | ← |
+| iPhone 17e / 16 Pro / 16 Pro Max / 16 / 16 Plus / 16e / 15 Pro | High 50% | ← | ← | ← |
+| iPhone 15 Pro Max / 15 / 15 Plus / 14 Pro / 14 Pro Max / 14 / 13 Pro | Medium 50% | ← | ← | ← |
+| iPhone 14 Plus / 13 Pro Max / 13 / 13 mini / 12 Pro Max / 12 Pro / 12 / 12 mini | Low 50% | ← | ← | ← |
+| iPhone SE (3rd gen) | Full 50% | ← | ← | ← |
+| iPad Pro 13 (M5) | Full 50% | High 50% HD | High 67% HD Standard | High 67% HD Full |
+| iPad Pro 11 (M5) | Full 50% | Full 50% HD | Full 67% HD Standard | Full 67% HD Full |
+| iPad Pro 13 (M4) / Air 13 (M4) | High 50% | High 50% HD | Medium 67% HD Standard | ← |
+| iPad Pro 11 (M4) / Air 11 (M4) / Air 11 (M3) | Full 50% | High 50% HD | High 67% HD Standard | ← |
+| iPad Pro 12.9 (M2) / Air 13 (M2) | High 50% | Medium 50% HD | ← | ← |
+| iPad Pro 11 (M2) | Full 50% | High 50% HD | ← | ← |
+| iPad Pro 12.9 (M1) / mini (A17 Pro) / iPad (A16) | Medium 50% | ← | ← | ← |
+| iPad Pro 11 (M1) / Air (M1) | High 50% | ← | ← | ← |
+| iPad Air 13 (M3) | High 50% | Medium 50% HD | Medium 67% HD Standard | ← |
+| iPad Air 11 (M2) | High 50% | High 50% HD | ← | ← |
+| iPad mini (A15) / iPad (A14) / Air (A14) | Low 50% | ← | ← | ← |
 
 </details>
 
 <h2 align="center" id="getting-started"><img src="docs/images/r3-plate-start.jpg" width="100%" alt="Get Started"></h2>
 
-**First, the game itself.** D2R Metal needs your own copy of the **Nintendo Switch version** of Diablo II: Resurrected with Reign of the Warlock, updated to 1.0.35.0 and dumped from your own console ([how](docs/GAME_FILES.md)). The Switch version is the Arm build of the game, the one that can run natively on Apple silicon; the PC version can't be used. D2R Metal contains none of the game, and we don't distribute or endorse anyone who does.
+**[Check which game update matches your version](docs/MAC.md#matching-the-game-update) before installing.** Use your own Nintendo Switch copy of Diablo II: Resurrected with Reign of the Warlock. Use **1.0.35.0** for v2.2.0 and for builds from this source. Back up your saves before upgrading. [Use your own game files](docs/GAME_FILES.md). This project distributes neither the game nor its updates.
 
 **On a Mac:**
 
 1. **Download** `D2R-Metal-Launcher-<version>.dmg` from the [latest release](https://github.com/PowerBeef/d2r-metal/releases/latest) and drag **D2R Metal Launcher** to Applications.
-2. **Choose your game files:** the game packages (`.nsp` or `.xci`: the base game and the 1.0.35.0 update) with your console's `prod.keys`, or a folder you already extracted.
+2. **Choose your game files.** Select the base game and matching update packages with your console’s `prod.keys`, or choose an extracted folder.
 3. **Press Install,** go make a coffee, then press **Play**. Keep about 30 GB free while it builds. More in [docs/LAUNCHER.md](docs/LAUNCHER.md).
 
 <details id="on-iphone-and-ipad-or-to-develop-build-from-source">
@@ -293,12 +225,12 @@ Run `./setup.sh` again after updating to a new commit. It also rewrites three fi
 <details id="picture-settings">
 <summary><b>Picture settings</b></summary>
 
-Everything lives in the game's own Options screen, on the Video tab. MetalFX and frame generation are always on and have no switch.
+Open **Options → Video**. MetalFX Temporal and Frame Generation run automatically where supported.
 
-- **Mac:** Display Mode, Resolution (1600 × 900 to 2560 × 1440, or Native), Color (Accurate / Vivid), Graphic Presets, 3D Resolution (100 down to 50%), Ray Tracing and Frame Drops (lower the 3D resolution while frames drop, or keep it).
-- **iPhone and iPad:** Picture Size (at the next start), 3D Resolution (50 to 100%), Color and Graphic Presets.
-- **Both:** Anisotropic Filtering (Original up to 16x), Environment Shadows, Shadow Quality (Standard up to Ultra) and Environment Detail (all three at the next start).
-- **Graphic Presets:** Recommended (what the game picked for you), Performance (lighter) and Quality (everything on; rays stay your call on the Mac, and iPhone and iPad get the world at full size).
+- On **Mac**, choose Display Mode and a fixed output width or Native. The height follows the aspect ratio.
+- On **iPhone and iPad**, choose Picture Size. Restart to apply a new size.
+- On **both**, adjust 3D Resolution, Color, filtering, environment shadows, shadow quality, environment detail, ray tracing and how to handle frame drops. Only supported ray tracing choices can be selected. Follow the restart hints on screen.
+- **Recommended** uses the device and display. **Performance** reduces load and turns off rays on mobile. **Quality** asks for more detail and preserves your ray tracing choice. Customized graphics survive recommendation updates.
 
 <p align="center">
   <img src="docs/images/r3-video-top.jpg" width="49%" alt="The Mac Video tab: Display Mode, Resolution, Color, Graphic Presets, 3D Resolution">
@@ -340,7 +272,7 @@ A few quality-of-life switches live on the **Extras** tab of Options, each one o
 
 **Can I play online?** No. D2R Metal is single player, offline, forever yours.
 
-**Will I get ray tracing?** On a Mac with an M3 or later and at least 16 GB, the game turns it on where it estimates you'll hold 60 fps. On any other M3-or-later Mac you can turn it on yourself. iPhone and iPad don't have it yet.
+**Will I get ray tracing?** Check Options → Video. Recommended can enable it on capable Macs, iPhones and iPads. Try comparing the same stone wall, wet floor or torchlit crowd with rays on and off. The difference is more subtle in open sunlight.
 
 **How do updates work?** The launcher watches this project's releases, updates the game and itself, and can roll back. The game's main menu also lets you know when something new is out.
 
@@ -383,7 +315,7 @@ Measured on Apple hardware:
 - **iPhone 17 Pro, what each picture size costs** (3D at 50%, own GPU time under a fixed added load): 2622 × 1206 23.5 ms, 1952 × 900 13.7, 1640 × 754 10.2, 1568 × 720 9.3, 1280 × 590 7.1, which fit 1.4 + 7.0 ms per megapixel. Below 720 rows the HUD loses its orb and belt art.
 - **Slower iPhones, simulated on the iPhone 17 Pro** (each device's picture size, plus added GPU work to reach its estimated time; [debugging.md](dm/verify/debugging.md)): 60 fps in town with at most 2 late images in 30 s on every tier. A crowd of 100: 55 fps at the iPhone 16 Pro's settings, 44 at the iPhone 12's. The CPU isn't slowed.
 - **Mac, the costs behind the settings** (M6, 12 GPU cores, alternating runs, before frame generation): the 3D at 75% takes about the same GPU time as a 1920 × 1080 picture with MetalFX; letting rendering passes overlap saves 0.54 ms (−8.5%); skipping repeated state binds cuts bind records by 57% and the replay thread's instructions by 13%; Ultra shadows take about 0.59 ms more shadow-pass time than Standard. This GPU lowers its clock when it has room, so these are relative sizes on this machine, not costs for slower Macs.
-- Not measured yet: any Mac slower than the M6; any iPhone or iPad other than the iPhone 17 Pro; battery and heat on phones over long sessions; and the shadow settings on a phone.
+- Not measured yet: any Mac slower than the M6; any iPhone or iPad other than the iPhone 17 Pro; long-session battery life and mobile shadow costs.
 
 </details>
 

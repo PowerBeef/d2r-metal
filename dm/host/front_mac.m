@@ -52,9 +52,22 @@ static int bgrun(void) {
 static int g_emul_full, g_mini_emul;   // background runs: emulated full screen / minimize
 static int win_full(void) { return (g_win.styleMask & NSWindowStyleMaskFullScreen) || g_emul_full; }
 static int win_mini(void) { return g_win.miniaturized || g_mini_emul; }
-// The screen the picture is sized for: the main screen (the one with the keyboard focus) in the product; a background run pins the first screen (the one
-// with the menu bar), so neither Recommended nor the emulated full-screen frame follows the user around a multi-display desk
-static NSScreen *dm_screen(void) { return bgrun() ? NSScreen.screens.firstObject : NSScreen.mainScreen; }
+// Size and place the game on the same display. Only the player app remembers a move to another screen.
+// Treat a display ID as a local hint. A disconnected monitor falls back to the current main screen.
+static int use_display_hint(void) {
+    return getenv("DM_APP") && !getenv("DM_APP_SUPPORT") && !getenv("DM_TEST_BGRUN") && !getenv("DM_GAME_RES");
+}
+static NSScreen *preferred_screen(void) {
+    if (use_display_hint()) {
+        CGDirectDisplayID wanted = (CGDirectDisplayID)[NSUserDefaults.standardUserDefaults integerForKey:@"DMGameDisplay"];
+        if (wanted) for (NSScreen *s in NSScreen.screens) if (s.CGDirectDisplayID == wanted) return s;
+    }
+    return nil;
+}
+static NSScreen *dm_screen(void) {
+    if (bgrun()) return NSScreen.screens.firstObject;
+    return g_win.screen ?: preferred_screen() ?: NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+}
 // DM_TEST_SCREEN_PX=<w>x<h>[+<notch>] (tests): the main screen's backing store counts as w x h pixels, so another Mac's screen (a 13-inch Air's 2940x1912,
 // a 4K display) can be tried on this one; <notch> = the pixel rows the camera housing takes at the top, which full-screen content leaves out. Read once;
 // returns 0 when unset, and logs a red line and returns 0 when malformed. It stands in for the launch screen (scr_launch): the picture's shape, Native
@@ -136,8 +149,8 @@ static int native_w(void) { scr_px sp = scr_launch(); return dm_scr_native_w(sp.
 // The in-game picture at Native (Recommended's input, mac_rec): its width, height and aspect, from the launch screen as full_setup and native_w see it
 // (below the notch, in the picture's shape: 3024 x 1890 on a 14-inch MacBook Pro, not the whole 3024 x 1964 backing store), whether or not true full
 // screen is on yet, so it is right whenever dm_video.c loads
-static void native_picture(int *w, int *h, double *aspect) {
-    scr_px sp = scr_launch(); dm_scr_pic p = dm_scr_picture(sp.w, sp.hc);
+static void native_picture(scr_px sp, int *w, int *h, double *aspect) {
+    dm_scr_pic p = dm_scr_picture(sp.w, sp.hc);
     *w = dm_scr_native_w(sp.w, sp.hc, p.aspect); *h = (int)(dm_scr_game_res(*w, p.aspect, p.full, 1) >> 32); *aspect = p.aspect;
 }
 static void render_setup(void) {
@@ -221,6 +234,15 @@ static int g_mac_rec_id = -1;   // dm_picrec_id of the spec mac_rec worked from 
 // on a 144 Hz screen); memory, the Mac's model, the panel size, the thermal state and Low Power Mode are only logged. Worked out once per launch: first in main.c cloud_boot_start
 // (dm_custom's Frame Drops default, on the main thread, after NSApplication exists), then reused by dm_video.c's load
 static int rec_fg(void);
+int mtl_mfx_temporal_supported(void);
+static dm_mac_spec g_launch_spec;
+static void display_spec(dm_mac_spec *s, scr_px sp, double hz) {
+    native_picture(sp, &s->out_w, &s->out_h, &s->aspect);
+    CGSize ds = CGSizeMake(sp.w, sp.hc); test_drawable_px(&ds);
+    double vp[4]; dm_geom_fit(ds.width, ds.height, s->out_w, s->out_h, vp);
+    s->drw_w = (int)lround(vp[2]); s->drw_h = (int)lround(vp[3]);
+    s->pace_hz = dm_pace_hz(hz, 60);
+}
 // A MacBook Air or Neo, from the machine's product name ("MacBook Air (13-inch, M2, 2022)"); DM_TEST_PRODUCT stands in for it (tests)
 static int mac_fanless(void) {
     char name[128] = ""; const char *t = getenv("DM_TEST_PRODUCT");
@@ -236,13 +258,14 @@ static dm_mac_rec mac_rec(void) {
     dispatch_once(&once, ^{
         uint64_t mem = 0; size_t n = sizeof mem; sysctlbyname("hw.memsize", &mem, &n, NULL, 0);
         char model[64] = ""; n = sizeof model; sysctlbyname("hw.model", model, &n, NULL, 0);
-        double px = main_px(), ph = main_px_h(), asp; int w, h; native_picture(&w, &h, &asp);
-        NSString *g = gpu_name(); dm_mac_spec spec = { g.UTF8String, gpu_cores(), w, h, front_video_mfx_ok(), asp }; spec.fg = rec_fg();
-        { scr_px sp = scr_launch(); CGSize ds = CGSizeMake(sp.w, sp.hc); test_drawable_px(&ds); double vp[4]; dm_geom_fit(ds.width, ds.height, w, h, vp);
-          spec.drw_w = (int)lround(vp[2]); spec.drw_h = (int)lround(vp[3]); }
-        double hz = launch_hz(); spec.pace_hz = dm_pace_hz(hz, 60);
+        double px = main_px(), ph = main_px_h(), hz = launch_hz();
+        NSString *g = gpu_name(); static char gpu[128]; strlcpy(gpu, g.UTF8String ?: "", sizeof gpu);
+        dm_mac_spec spec = { .gpu = gpu, .cores = gpu_cores(), .mfx = front_video_mfx_ok(),
+                             .fg = rec_fg(), .temporal = mtl_mfx_temporal_supported() };
+        display_spec(&spec, scr_launch(), hz);
+        int w = spec.out_w, h = spec.out_h;
         { int mtl_rt_supported(void); const char *e = getenv("DM_TEST_RAM_GB"); spec.hw_rt = mtl_rt_supported(); spec.ram_gb = e && *e ? atoi(e) : (int)(mem / 1073741824ull); spec.fanless = mac_fanless(); }
-        dm_mac_recommend(&spec, &r); g_mac_rec_id = dm_picrec_id(&spec);
+        dm_mac_recommend(&spec, &r); g_mac_rec_id = dm_picrec_id(&spec); g_launch_spec = spec;
         int pw, pnh; panel_px(&pw, &pnh); NSProcessInfo *pi = NSProcessInfo.processInfo;
         static const char *const tiers[] = { "iPhone chip", "base", "Pro", "Max", "Ultra" };
         static const int pct[5] = { 100, 85, 75, 67, 50 };
@@ -260,7 +283,7 @@ static dm_mac_rec mac_rec(void) {
 }
 // Recommended native output and 3D resolution (dm_picrec.c); *res = -1 when a fixed resolution is recommended (mac_rec().tier_res)
 static void rec_native(int *res, int *s3d) {
-    dm_mac_rec r = mac_rec(); *res = r.native ? 3 : -1; *s3d = r.native ? r.s3d : 0;
+    dm_mac_rec r = mac_rec(); *res = r.native ? 3 : -1; *s3d = r.s3d;
 }
 // Who gets the real recommendation (dm_picrec_real): the Mac App, and a test copy only with DM_TEST_VIDEO_FIRSTBOOT=1. The CLI host (no DM_APP) and
 // test copies keep the original look for every picture key, so automated runs, golden baselines and benchmarks stay as they were
@@ -270,7 +293,7 @@ static int real_recommendation(void) { return dm_picrec_real(getenv("DM_APP") !=
 // with Native for the 3D upscale pass, with a fixed width when it is smaller than the screen. The older StartFullScreen / RenderScale /
 // MetalFXUpscale preferences carry over once as the current values. The CLI host and test copies (unless DM_TEST_VIDEO_FIRSTBOOT=1) get the
 // original look: windowed, 1600, Standard
-int mtl_mfx_temporal_supported(void), mtl_mfx_fg_supported(void);
+int mtl_mfx_fg_supported(void);
 // The system offers MetalFX Temporal and the frame interpolator: always on, with no row, the game drawing half the frames and the screen showing them all, 30 / 60 on a 60 Hz screen; dm_picrec.c fits the picture to them.
 // A Mac the system offers neither to keeps the conventional picture and the real rate
 static int rec_fg(void) { return mtl_mfx_temporal_supported() && mtl_mfx_fg_supported(); }
@@ -282,7 +305,7 @@ int front_video_firstboot(int rec[3], int cur[3]) {
     }
     double px = main_px(); NSString *gpu = gpu_name();
     int t = mac_rec().tier_res, nres, ns3d; rec_native(&nres, &ns3d);
-    rec[0] = 1; rec[1] = nres >= 0 ? nres : t; rec[2] = mac_rec().fg ? 2 : front_video_mfx_ok() && (nres >= 0 || k_render_w[t] < px) ? 1 : 0;   // 原生时 MetalFX 管 3D 放大趟 | with Native, MetalFX does the 3D upscale pass
+    rec[0] = 1; rec[1] = nres >= 0 ? nres : t; rec[2] = mac_rec().fg || (ns3d > 0 && g_launch_spec.temporal) ? 2 : front_video_mfx_ok() && (nres >= 0 || k_render_w[t] < px) ? 1 : 0;   // 原生时 MetalFX 管 3D 放大趟 | with Native, MetalFX does the 3D upscale pass
     for (int i = 0; i < 3; i++) cur[i] = rec[i];
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults; int legacy = 0;
     if ([ud objectForKey:@"StartFullScreen"]) { cur[0] = [ud boolForKey:@"StartFullScreen"]; legacy = 1; }
@@ -290,7 +313,7 @@ int front_video_firstboot(int rec[3], int cur[3]) {
     if (k > 0 && isfinite(k)) { double w = fmin(fmax(px * fmin(k, 1.0), 1600), 2560); cur[1] = 0; for (int i = 0; i < 3; i++) if (k_render_w[i] <= w) cur[1] = i; legacy = 1; }
     if ([ud objectForKey:@"MetalFXUpscale"]) { cur[2] = [ud boolForKey:@"MetalFXUpscale"] && front_video_mfx_ok(); legacy = 1; }
     LOG("picture settings: Recommended for this Mac: main screen %.0f px wide, GPU %s → full screen / %d%s / %s%s", px, gpu.UTF8String, nres >= 0 ? native_w() : k_render_w[t],
-        nres >= 0 ? " (Native)" : "", rec[2] == 2 ? "MetalFX Temporal, Frame Generation" : rec[2] ? "MetalFX" : "Standard", legacy ? "; values from the older preferences fill missing keys" : "");
+        nres >= 0 ? " (Native)" : "", rec[2] == 2 ? (mac_rec().fg ? "MetalFX Temporal, Frame Generation" : "MetalFX Temporal") : rec[2] ? "MetalFX" : "Standard", legacy ? "; values from the older preferences fill missing keys" : "");
     return 1;
 }
 // Recommendations for the picture keys after the first three (asked by dm_video.c together with front_video_firstboot): SMAA, 16x and Accurate colour,
@@ -611,12 +634,10 @@ static void screen_note(void) {
     g_scr_hz = hz; snprintf(g_scr_name, sizeof g_scr_name, "%s", sc.localizedName.UTF8String ?: "?"); pthread_mutex_unlock(&g_scr_mu);
     if (!same) LOG("屏幕：%s，刷新率 %.2f Hz（最高 %ld 帧）", g_scr_name, hz, (long)sc.maximumFramesPerSecond);
 }
-// COL-5: the picture is set once, from the launch screen; a window moved to another screen (or a dock / undock) keeps it. picture_screen_check compares
-// the window's screen with the launch picture (dm_scr_matches) at window creation, when the window changes screen and when the screens change, logs a
-// line on every change and always emits a `screen` event. The Options page's Resolution row shows "Takes effect after restarting the game" only when
-// a restart would fix it (front_video_screen_stale, dm_video.c hint): the window is on the primary display, where a restart opens it. A window dragged
-// to a secondary display gets the log line only, since a restart would open on the main display again. No live resize: a 16:9 <-> 16:10 switch of
-// dm_uiscreen at run time is untested
+// The drawable and display link follow a move immediately. Recompute the profile for the restart hint,
+// including refresh-only changes and larger Retina viewports above the Native cap. Rebuilding the game's
+// world and interface geometry remains a launch operation. Preserve a manually chosen picture.
+int dm_video_on_recommended(void);
 static int g_test_win_on; static scr_px g_test_win;   // tests (fe screen): the window's screen counts as this
 static scr_px scr_window(void) {
     if (g_test_win_on) return g_test_win;
@@ -629,13 +650,24 @@ static void picture_screen_check(void) {   // main thread
     if (!getenv("DM_APP") || getenv("DM_GAME_RES") || g_render_tier < 0 || !g_win) return;
     scr_px s = scr_window(); dm_scr_pic p = dm_scr_picture(s.w, s.hc); int nw = dm_scr_native_w(s.w, s.hc, p.aspect);
     int ok = dm_scr_matches(g_render_tier, g_render_w, g_full, g_aspect, s.w, s.hc);
-    int fixes = g_test_win_on || g_scr_test || bgrun() || (g_win.screen ?: dm_screen()) == NSScreen.screens.firstObject;
+    NSScreen *screen = g_win.screen ?: dm_screen();
+    int fixes = g_test_win_on || g_scr_test || bgrun() || screen == NSScreen.screens.firstObject || screen == preferred_screen();
+    int changed = 0;
+    if (real_recommendation() && dm_video_on_recommended()) {
+        dm_mac_rec before = mac_rec(), after;
+        dm_mac_spec spec = g_launch_spec;
+        double hz = test_screen_hz();
+        display_spec(&spec, s, hz > 0 ? hz : g_scr_hz);
+        dm_mac_recommend(&spec, &after);
+        changed = dm_picrec_changes_picture(&before, &after);
+        if (changed) ok = 0;
+    }
     atomic_store(&g_screen_stale, !ok && fixes);
     static double last[4] = { -1 }; const double now[4] = { s.w, s.hc, ok, fixes };
     if (memcmp(last, now, sizeof now)) { memcpy(last, now, sizeof now);
         LOG("picture: this window's screen is %.0fx%.0f px (%s, Native %d); the game started at %d wide (%s): %s", s.w, s.hc, p.full ? "true full screen" : "16:9", nw,
             g_render_w, g_full ? "true full screen" : "16:9", ok ? "still suits it" : fixes ? "restart the game to fit it" : "a restart opens on the main display, not this one: no hint"); }
-    DM_EV("screen", "w:u h:u native_w:d render_w:d full:b match:b restart_fixes:b", (unsigned long long)lround(s.w), (unsigned long long)lround(s.hc), nw, g_render_w, p.full, ok, fixes);
+    DM_EV("screen", "w:u h:u native_w:d render_w:d full:b match:b restart_fixes:b profile_changed:b", (unsigned long long)lround(s.w), (unsigned long long)lround(s.hc), nw, g_render_w, p.full, ok, fixes, changed);
 }
 double front_display_refresh(char *name, size_t n) {
     pthread_mutex_lock(&g_scr_mu); double hz = g_scr_hz; if (name && n) snprintf(name, n, "%s", g_scr_name); pthread_mutex_unlock(&g_scr_mu); return hz;
@@ -645,8 +677,17 @@ double front_display_refresh(char *name, size_t n) {
 - (void)windowDidResize:(NSNotification *)n { (void)n; layout_game(); }
 - (void)windowDidEnterFullScreen:(NSNotification *)n { (void)n; if (getenv("DM_APP")) dm_video_fullscreen_note(1); }   // 设置跟着窗口走（菜单 / ⌃⌘F 切的也算） | the setting follows the window (switching from the menu / ⌃⌘F counts too)
 - (void)windowDidExitFullScreen:(NSNotification *)n { (void)n; if (getenv("DM_APP")) dm_video_fullscreen_note(0); }
-- (void)windowDidChangeBackingProperties:(NSNotification *)n { (void)n; layout_game(); }
-- (void)windowDidChangeScreen:(NSNotification *)n { (void)n; screen_note(); picture_screen_check(); }
+- (void)windowDidChangeBackingProperties:(NSNotification *)n { (void)n; layout_game(); screen_note(); picture_screen_check(); }
+- (void)windowDidChangeScreen:(NSNotification *)n {
+    (void)n;
+    NSScreen *screen = g_win.screen;
+    if (use_display_hint() && g_win.visible && screen.CGDirectDisplayID != kCGNullDirectDisplay) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        if (screen == NSScreen.screens.firstObject) [defaults removeObjectForKey:@"DMGameDisplay"];
+        else [defaults setInteger:screen.CGDirectDisplayID forKey:@"DMGameDisplay"];
+    }
+    layout_game(); screen_note(); picture_screen_check();
+}
 - (void)quit:(id)s { (void)s; app_quit("菜单退出"); }
 // 系统来的退出（程序坞「退出」、⌘-Tab 时按 Q、注销 / 重启 / 关机、AppleScript quit）都走 terminate:。没有这个委托方法时 AppKit 直接结束进程，不存盘。
 // app_quit 在后台线程上存完盘自己结束进程（dm_host_shutdown 里 _exit），这里一律答「稍后」：注销 / 关机等着这个进程结束，不会像答「取消」那样把注销取消掉；
@@ -946,7 +987,7 @@ void front_run(void (*guest)(void)) {
         NSRect r = NSMakeRect(0, 0, cw, ch);
         LOG("window: first content %.0fx%.0f pt (the screen's visible area %.0fx%.0f pt below a %.0f pt title bar)", cw, ch, home.visibleFrame.size.width, home.visibleFrame.size.height, tb);
         if (bg) { g_emu_win = r.size = emu_window_size(r, sm); sm = NSWindowStyleMaskBorderless; }   // background: borderless (never key), at the size AppKit gives the titled window
-        NSWindow *win = [[DmWindow alloc] initWithContentRect:r styleMask:sm backing:NSBackingStoreBuffered defer:NO];
+        NSWindow *win = [[DmWindow alloc] initWithContentRect:r styleMask:sm backing:NSBackingStoreBuffered defer:NO screen:home];
         win.title = @"D2R Metal"; win.restorable = NO; g_win = win; g_dm_ctl_app_fn = ctl_app;
         NSView *v = win.contentView; g_view = v;
         v.wantsLayer = YES; v.layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);

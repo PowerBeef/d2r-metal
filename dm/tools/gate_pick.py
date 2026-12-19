@@ -41,6 +41,8 @@ SETUP_FILES = ('dm/gfx/tools/dmsh_chain.lock', 'dm/gfx/nvn/dmsh_chain.h', 'dm/gf
 SCENARIO = 'scenario'   # a curated scenario: core or full by its requires line
 
 # Tools and inputs only the long tier runs: auto never picks long, so it says when a change touches one (test_gate_pick checks no other tier uses them)
+GRAPHICS_STRESS = ('dm/verify/bench/graphics_stress.scn', 'dm/verify/bench/graphics_stress.sh',
+                   'dm/tools/graphics_stress.py', 'dm/tools/test_graphics_stress.py')
 LONG_ONLY = ('dm/tools/bench.py', 'dm/tools/bench_why.py', 'dm/tools/explore.py', 'dm/tools/playbot.py', 'dm/verify/why_gate.py', 'dm/verify/fnfuzz.py',
              'dm/verify/bench/*', 'dm/verify/scenarios/heap/*')
 
@@ -100,6 +102,7 @@ RULES = [
     ('dm/tools/arrdump.py', 'unit', 'the texture array dump reader'),
     ('dm/tools/gate_pick.py', 'unit', 'this picker'),
     ('dm/tools/bench*.py', 'unit', 'benchmarks (long tier, on demand)'),
+    ('dm/verify/bench/graphics_stress.*', 'unit', 'graphics stress (separate foreground check)'),
     ('dm/verify/bench/*', 'unit', 'benchmarks (long tier, on demand)'),
     ('dm/i18n/*', 'unit', 'the string checks (quick)'),
     ('dm/brand/*', 'unit', 'brand art'),
@@ -351,7 +354,9 @@ def main():
             print(f'  at the release, {t:<5} exercises {f}: {why}')
         if len(rows) > 40:
             print(f'  … and {len(rows) - 40} more')
-        long_only = [f for f in files if any(fnmatch.fnmatchcase(f, p) for p in LONG_ONLY)]
+        if any(f in GRAPHICS_STRESS for f in files):
+            print("  Run dm/verify/dev.sh bench. Use dm/verify/bench/graphics_stress.sh separately for live QA.")
+        long_only = [f for f in files if f not in GRAPHICS_STRESS and any(fnmatch.fnmatchcase(f, p) for p in LONG_ONLY)]
         if long_only:
             print(f"  note: only the long tier runs {', '.join(long_only[:6])}{' …' if len(long_only) > 6 else ''}: run dm/verify/fork_gate.sh long to exercise them (auto never picks it)")
     return 0

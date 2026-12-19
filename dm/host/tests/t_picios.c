@@ -7,13 +7,43 @@ static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static void size_is(unsigned w, unsigned h, int t, unsigned ew, unsigned eh) { unsigned o[2]; dm_picios_size(w, h, t, o); CHECK(o[0] == ew && o[1] == eh, "%ux%u tier %d: want %ux%u, got %ux%u", w, h, t, ew, eh, o[0], o[1]); }
 static int tier(const char *m, const char *g, unsigned w, unsigned h) { dm_ios_spec s = { m, g, w, h, 1 }; return dm_picios_tier(&s); }
-static void table(void) {   // t_picios --table: what the README's and docs' tables are made from (device, screen, pick, picture, world at 3D 50%, estimated GPU ms)
+static void table(void) {   // t_picios --table: the original picture budget at 50% world resolution
     static const char *const n[DM_OSZ_N] = { "Full", "High", "Medium", "Low" };
     for (unsigned i = 0; i < sizeof k_dev / sizeof *k_dev; i++) { dm_ios_spec s = { k_dev[i].m, k_dev[i].g, k_dev[i].w, k_dev[i].h, 1 }; unsigned o[2]; int t = dm_picios_tier(&s); dm_picios_size(k_dev[i].w, k_dev[i].h, t, o);
         printf("%s|%s|%ux%u|%s|%ux%u|%ux%u|%.1f\n", k_dev[i].name, k_dev[i].g, k_dev[i].w, k_dev[i].h, n[t], o[0], o[1], o[0] / 2, o[1] / 2, dm_picios_ms(&s, o[0] * (double)o[1] / 1e6)); }
 }
+// Exercise every listed display and GPU across memory and capability bins.
+// --profiles shows conditional estimates, never a claim about a model's installed RAM.
+static void profiles(int print) {
+    static const int ram[] = { 0, 4, 6, 8, 12, 16 };
+    static const char *const size[] = { "Full", "High", "Medium", "Low" };
+    for (unsigned i = 0; i < sizeof k_dev / sizeof *k_dev; i++) {
+        const char *name = k_dev[i].name;
+        for (unsigned j = 0; j < sizeof ram / sizeof *ram; j++) for (int flags = 0; flags < 8; flags++) {
+            dm_ios_spec s = { k_dev[i].m, k_dev[i].g, k_dev[i].w, k_dev[i].h,
+                              !!(flags & 1), !!(flags & 2), ram[j], !!(flags & 4) };
+            dm_ios_rec r = dm_picios_recommend(&s);
+            unsigned o[2]; dm_picios_size(s.w, s.h, r.osz, o);
+            int pad = !strncmp(s.machine, "iPad", 4);
+            CHECK(r.osz >= dm_picios_tier(&s) && r.osz <= DM_OSZ_LOW, "%s: unexpected output tier", name);
+            CHECK(r.detail == r.shadows && r.quality == r.shadows && (r.rt ? r.res == 3 : r.res == 4),
+                  "%s: inconsistent world budget", name);
+            CHECK(!r.rt || (s.fg && s.temporal && s.hw_rt && s.ram_gb >= 10 && r.detail &&
+                             r.rt <= (pad ? 3 : 1)), "%s: unsuitable RT tier", name);
+            CHECK(!r.detail || (s.fg && s.temporal && s.ram_gb >= 7 &&
+                                 dm_picios_ms(&s, o[0] * (double)o[1] / 1e6) <= (r.rt ? 16 : 18)),
+                  "%s: insufficient room for detail", name);
+            if (print && flags == 7 && ram[j] >= 8)
+                printf("%s|%d|%s|%ux%u|%d%%|%d|%d\n", name, ram[j], size[r.osz], o[0], o[1],
+                       r.res == 3 ? 67 : 50, r.detail, r.rt);
+        }
+    }
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); return 0; }
+    int print = argc > 1 && !strcmp(argv[1], "--profiles");
+    profiles(print);
+    if (print) return fails != 0;
     // Sizes on the phone the costs were measured on
     size_is(2622, 1206, DM_OSZ_FULL, 2622, 1206); size_is(2622, 1206, DM_OSZ_HIGH, 1966, 904); size_is(2622, 1206, DM_OSZ_MEDIUM, 1640, 754); size_is(2622, 1206, DM_OSZ_LOW, 1566, 720);
     // Nothing goes below Low: a small screen's Medium would be 675 rows
@@ -55,6 +85,33 @@ int main(int argc, char **argv) {
     CHECK(tier("iPhone14,44", "Apple A15 GPU", 2532, 1170) == DM_OSZ_MEDIUM && tier("iPhone14,4", "Apple A15 GPU", 2532, 1170) == DM_OSZ_LOW, "identifiers match whole");
     // Without Frame Generation a frame has half the time
     { dm_ios_spec s = { "iPhone18,1", "Apple A19 Pro GPU", 2622, 1206, 0 }; CHECK(dm_picios_tier(&s) != DM_OSZ_FULL, "no Frame Generation: Full can't fit"); }
+    // Mobile feature eligibility, orientation, thermal pressure and migration identity.
+    dm_ios_spec phone = { "iPhone18,1", "Apple A19 Pro GPU", 2622, 1206, 1, 1, 12, 1 };
+    dm_ios_rec pick = dm_picios_recommend(&phone);
+    CHECK(pick.osz == DM_OSZ_HIGH && pick.res == 3 && pick.detail && pick.shadows && pick.quality == 1 && pick.rt == 1, "A19 Pro lighting budget");
+    dm_ios_spec other = phone; other.w = phone.h; other.h = phone.w;
+    CHECK(dm_picios_id(&phone) == dm_picios_id(&other) && dm_picios_recommend(&other).osz == pick.osz, "orientation");
+    other = phone; other.hw_rt = 0;
+    CHECK(!dm_picios_recommend(&other).rt && dm_picios_id(&other) != dm_picios_id(&phone), "no hardware RT");
+    other = phone; other.ram_gb = 8;
+    CHECK(!dm_picios_recommend(&other).rt && dm_picios_id(&other) != dm_picios_id(&phone), "8 GiB");
+    other = phone; other.gpu = "unknown";
+    CHECK(!dm_picios_recommend(&other).rt && !dm_picios_recommend(&other).detail, "unidentified chip");
+    other = phone; other.temporal = 0;
+    CHECK(!dm_picios_recommend(&other).rt, "no temporal scaling");
+    other = phone; other.fg = 0;
+    CHECK(!dm_picios_recommend(&other).rt, "no frame generation");
+    other = phone; other.machine = "iPhone18,4";
+    CHECK(!dm_picios_recommend(&other).rt, "lower GPU bin");
+    for (int heat = 0; heat <= 3; ++heat) {
+        for (int tier = 0; tier <= 3; ++tier) {
+            int actual = dm_picios_live_rt(tier, heat);
+            CHECK(actual <= tier && (heat == 0 ? actual == tier : heat == 1 ? actual <= 1 : actual == 0), "heat limit %d, tier %d", heat, tier);
+            CHECK(dm_picios_floor(tier, 3, heat, 0) >= tier, "thermal floor raised quality");
+        }
+    }
+    CHECK(dm_picios_floor(0, 0, 1, 0) == 0 && dm_picios_floor(0, 3, 1, 0) == 1 &&
+          dm_picios_floor(0, 3, 1, 1) == 0 && dm_picios_floor(0, 3, 2, 1) == 3, "mobile drop bounds");
     printf("%s t_picios: %d checks, %d failed\n", fails ? "RED" : "OK", checks, fails);
     return fails != 0;
 }

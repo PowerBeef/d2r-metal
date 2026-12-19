@@ -8,7 +8,9 @@
 #import <UIKit/UIKit.h>
 static double g_dm_brightness = -1;
 double dm_brightness_now(void) { return g_dm_brightness; }
-static volatile int g_dm_thermal = -1;
+static _Atomic int g_dm_thermal = -1;
+static _Atomic int g_dm_pressure;
+int dm_ios_pressure(void) { return g_dm_pressure; }
 int dm_thermal_now(void) { return g_dm_thermal; }   // 最近的温控档位（0 正常 / 1 微热 / 2 严重 / 3 危急；−1 = 未读）   // 最近一次读到的屏幕亮度（−1 = 未读） | Most recent thermal state (0 nominal / 1 fair / 2 serious / 3 critical; −1 = not read)   // Most recently read screen brightness (−1 = not read)
 #import <QuartzCore/CAMetalLayer.h>
 #import <Metal/Metal.h>
@@ -1063,7 +1065,7 @@ void front_video_color(int accurate) { dispatch_async(dispatch_get_main_queue(),
 // Platform hooks for the picture settings (dm_video.c): whether MetalFX is available; recommended values on first boot = 3D resolution 50% + MetalFX Temporal with Frame Generation.
 // It asks nvn_mtl.m's mtl_mfx_supported, the check the renderer itself uses.
 int front_video_mfx_ok(void) { int mtl_mfx_supported(void); return mtl_mfx_supported(); }
-int mtl_mfx_temporal_supported(void), mtl_mfx_fg_supported(void);
+int mtl_mfx_temporal_supported(void), mtl_mfx_fg_supported(void), mtl_rt_supported(void);
 // MetalFX Temporal with Frame Generation on every chip the system offers them to (the game draws 30 frames, the screen shows 60), with no row to turn them off; a chip without both keeps MetalFX's spatial scaler and the Standard path
 static int rec_fg(void) { return mtl_mfx_temporal_supported() && mtl_mfx_fg_supported(); }
 static void res_native(void);
@@ -1077,29 +1079,40 @@ static dm_ios_spec ios_spec(void) {
         else if (NSProcessInfo.processInfo.isiOSAppOnMac) strlcpy(hw, "Mac", sizeof hw);
         else if (sysctlbyname("hw.machine", hw, &n, NULL, 0)) strlcpy(hw, "?", sizeof hw);
         t = getenv("DM_TEST_GPU_NAME"); strlcpy(gpu, t && *t ? t : MTLCreateSystemDefaultDevice().name.UTF8String ?: "", sizeof gpu); }
-    return (dm_ios_spec){ hw, gpu, g_nat_w, g_nat_h, rec_fg() };
+    return (dm_ios_spec){ hw, gpu, g_nat_w, g_nat_h, rec_fg(), mtl_rt_supported(),
+        (int)((NSProcessInfo.processInfo.physicalMemory + (1ULL << 29)) >> 30), mtl_mfx_temporal_supported() };
 }
 int front_video_rec_id(void) { dm_ios_spec s = ios_spec(); return dm_picios_id(&s); }   // a backup restored on another device works its Picture Size out again
 int front_video_firstboot(int rec[3], int cur[3]) {
-    rec[0] = 0; rec[1] = 4; rec[2] = rec_fg() ? 2 : front_video_mfx_ok() ? 1 : 0; for (int i = 0; i < 3; i++) cur[i] = rec[i];
-    // The log names the device, its GPU and screen, so later device runs can be matched to what it got. Never through front_game_res, which asks dm_video.c for Picture Size: this runs inside dm_video.c's load
-    id<MTLDevice> d = MTLCreateSystemDefaultDevice(); dm_ios_spec s = ios_spec(); unsigned o[2]; int t = dm_picios_tier(&s); dm_picios_size(g_nat_w, g_nat_h, t, o);
+    dm_ios_spec s = ios_spec();
+    dm_ios_rec picture = dm_picios_recommend(&s);
+    rec[0] = 0;
+    rec[1] = picture.res;
+    rec[2] = s.temporal ? 2 : front_video_mfx_ok() ? 1 : 0;
+    for (int i = 0; i < 3; i++) cur[i] = rec[i];
+    // This runs during settings load, so do not call front_game_res here.
+    id<MTLDevice> d = MTLCreateSystemDefaultDevice(); unsigned o[2];
+    dm_picios_size(g_nat_w, g_nat_h, picture.osz, o);
     static const char *const nm[DM_OSZ_N] = { "Full", "High", "Medium", "Low" };
-    LOG("picture settings: Recommended for %s (%s, %s), screen %ux%u → Picture Size %s (%ux%u, estimated %.1f ms a drawn frame), 3D 50%%, %s", s.machine, s.gpu,
-        d.supportsBCTextureCompression ? "BC textures" : "no BC textures", g_nat_w, g_nat_h, nm[t], o[0], o[1], dm_picios_ms(&s, o[0] * (double)o[1] / 1e6), rec[2] == 2 ? "MetalFX Temporal, Frame Generation" : rec[2] ? "MetalFX" : "Standard (no MetalFX)");
+    LOG("picture settings: Recommended for %s (%s, %s), screen %ux%u → Picture Size %s (%ux%u), 3D %d%%, %s, detail %d, shadows %d, rays %d",
+        s.machine, s.gpu, d.supportsBCTextureCompression ? "BC textures" : "no BC textures",
+        g_nat_w, g_nat_h, nm[picture.osz], o[0], o[1], picture.res == 3 ? 67 : 50,
+        s.fg ? "MetalFX Temporal, Frame Generation" : s.temporal ? "MetalFX Temporal" : rec[2] ? "MetalFX" : "Standard (no MetalFX)",
+        picture.detail, picture.quality, picture.rt);
     return 1;
 }
-// Recommendations for the picture keys added later (asked when the file lacks the key or holds an older rec_v): SMAA, 16x and Accurate colour on every
-// iPhone and iPad (rec_v 3), and the Picture Size the chip can hold (rec_v 14). The rec_v 3 check on an iPhone 17 Pro (steady 60 fps; frame pacing, CPU and thermal state unchanged) could not see GPU cost:
-// the GPU lowers its clock to fill the frame. A later per-pass reading (DM_NVN_PASSGPU), taken before e070b94 specialised SMAA's shaders on the HDR switch
-// (about half the edge-pass cost on the Mac), put SMAA edge + blend at about 18% of the phone's GPU work. The cost after e070b94 is not measured on a
-// phone. The 3D Resolution step (s3d) only goes with the Mac's Native output, so the phone recommends none
 int front_video_rec(const char *key) {
     if (!strcmp(key, "aa")) return 1;
     if (!strcmp(key, "aniso")) return 3;
     if (!strcmp(key, "color")) return 1;
     if (!strcmp(key, "fg")) return rec_fg();
-    if (!strcmp(key, "osz")) { dm_ios_spec s = ios_spec(); return dm_picios_tier(&s); }
+    dm_ios_spec s = ios_spec();
+    dm_ios_rec picture = dm_picios_recommend(&s);
+    if (!strcmp(key, "osz")) return picture.osz;
+    if (!strcmp(key, "envd")) return picture.detail;
+    if (!strcmp(key, "envsh")) return picture.shadows;
+    if (!strcmp(key, "shq")) return picture.quality;
+    if (!strcmp(key, "rt")) return picture.rt;
     return -1;
 }
 // Docked profile = the screen's native pixels (the UI text native, the 3D scaled separately by the game's own render scale, see hle_oe.c
@@ -1316,7 +1329,7 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
 // Focus (scene lifecycle): sceneWillResignActive → 2; sceneDidEnterBackground → 3 + audio pause + GPU suspend; sceneWillEnterForeground → GPU resume + audio resume + 2; sceneDidBecomeActive → 1.
 //   Measured on a real device with iOS 27: for a legacy App without a scene manifest, applicationState stays 1 (foreground inactive) after launch and activation / deactivation never arrive, hence the switch to UIScene.
 //   On focus 3 the game only sends event 0x2c and does not stop rendering by itself ⇒ on entering background the host blocks the GPU: dm_gfx_suspend(1) returns only after in-flight commands complete (submitting GPU work in background gets killed by the system).
-// Overheating: thermal-state changes are only logged (thermal_apply). The 3D render scale stays as set: phones have no Frame Drops (hle_oe.c dm_3d_scale_feed).
+// The render thread reads thermal pressure without calling UIKit or changing saved options.
 // An earlier version switched to handheld mode on overheating, which lowered the UI too (and the run-time mode switch had a width-mask bug, main+0xe175b8, fixed in r27).
 // Audio session: Playback with MixWithOthers (sound plays with the silent switch on and other apps' audio keeps playing, #77); stopping sound on
 // lock / background / interruption relies on the lifecycle and interruption handling below (entering the background and being interrupted both call
@@ -1353,14 +1366,21 @@ void front_save_failed(int err) {
 #define THERMAL_RESTORE_SEC 60
 
 static void thermal_apply(void) {
-    static unsigned gen;                       // each state change invalidates the 'cooled down' line scheduled before
-    NSProcessInfoThermalState s = NSProcessInfo.processInfo.thermalState;
-    unsigned my = ++gen;
-    if (s >= NSProcessInfoThermalStateSerious) {
-        if (getenv("DM_THERMAL_NOFALLBACK")) { LOG("前端：过热 %ld，DM_THERMAL_NOFALLBACK 不降档（只供功耗测量）", (long)s); return; }
-        LOG("前端：过热 %ld（3D 比例改由实际掉帧驱动，这里只记一行）", (long)s); return; }
+    // Main queue. Escalate immediately and allow a full minute at the lower
+    // state before reintroducing expensive passes. A rebound cancels recovery.
+    static unsigned generation;
+    unsigned mine = ++generation;
+    int state = (int)NSProcessInfo.processInfo.thermalState;
+    if (getenv("DM_THERMAL_NOFALLBACK")) return;
+    if (state >= g_dm_pressure) {
+        if (state > g_dm_pressure) LOG("thermal pressure %d, reducing live graphics cost", state);
+        g_dm_pressure = state;
+        return;
+    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)THERMAL_RESTORE_SEC * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (my == gen && NSProcessInfo.processInfo.thermalState < NSProcessInfoThermalStateSerious) { LOG("前端：温度回落持续 %d 秒", THERMAL_RESTORE_SEC); }
+        if (mine != generation || (int)NSProcessInfo.processInfo.thermalState != state) return;
+        g_dm_pressure = state;
+        LOG("thermal pressure %d after %d s of cooling", state, THERMAL_RESTORE_SEC);
     });
 }
 
@@ -1747,7 +1767,7 @@ void front_ios_lifecycle_install(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(st * 1e9)), dispatch_get_main_queue(), ^{ window_shot(name); });
     }    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter; NSOperationQueue *mq = NSOperationQueue.mainQueue;
     [nc addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil queue:mq usingBlock:^(NSNotification *n) { (void)n; thermal_apply(); }];
-    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) thermal_apply();   // 启动时已经热 | Already hot at launch
+    thermal_apply();   // 启动时已经热 | Already hot at launch
 
     AVAudioSession *as = AVAudioSession.sharedInstance; NSError *e = nil;
     // 类别 Playback：静音开关开着也出声。带 MixWithOthers：Playback 缺省是独占的，激活会话会打断别的 App 的声音——

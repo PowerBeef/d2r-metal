@@ -1,13 +1,13 @@
 // Picture settings: the rows of the Options Video tab (layout touch_layout.py _VIDEO), stored in sw_video.txt beside the custom settings (dm_custom_path).
 // The Mac page has two sections: Display (Display Mode, Resolution, Color) and Graphics (Graphic Presets, 3D Resolution,
 // Anisotropic Filtering, Environment Shadows, Shadow Quality, Environment Detail, Ray Tracing, Frame Drops). The phone page (DM_PHONE, overlay DM_OVERLAY_IOS) has the Graphics
-// section only: no Display Mode, Resolution (phones have Picture Size instead), Ray Tracing or Frame Drops, and its 3D Resolution is the res row.
+// section only: no Display Mode, desktop Resolution (phones have Picture Size instead), and its 3D Resolution is the res row.
 // MetalFX Temporal and Frame Generation have no rows: they are always on wherever the system offers them, the game drawing 30 frames and the screen showing 60 (decided 2026-11-06). Temporal does the antialiasing, so that has no row either.
 // Phones also have Picture Size (osz), which only they use.
 // Keys, saved by name (new keys go at the end); value 0 is always the original look, which the CLI host and Mac test copies
 // (without DM_TEST_VIDEO_FIRSTBOOT=1) keep:
 //   mode   0 windowed / 1 full screen (Mac). Switched at once on Apply; the menu and ⌃⌘F write it back (dm_video_fullscreen_note)
-//   res    Mac: the output width, 0 = 1600 / 1 = 1920 / 2 = 2560 / 3 = Native (the main screen's backing-store width, front_mac.m native_w), at the next
+//   res    Mac: the output width, 0 = 1600 / 1 = 1920 / 2 = 2560 / 3 = Native (the launch screen's backing-store width, front_mac.m native_w), at the next
 //          launch. Phones: the 3D resolution, stored 0..4 = 75 / 85 / 100 / 67 / 50 % (the first three are the oldest values) and listed 50 .. 100 %
 //          through car_of / val_of, live
 //   up     no row, the recommendation whatever the file says: 0 Standard / 1 MetalFX / 2 MetalFX Temporal: the present's enlargement on the Mac, and the game's 3D upscale pass (nvn_mtl.m mfx3d_draw).
@@ -16,18 +16,18 @@
 //   aa     no row, the recommendation whatever the file says: 0 FXAA (the original) / 1 SMAA: the renderer's mode byte, written by hle_oe.c aa_tick (dm_video_aa_mode), which only reads it on a chip without Temporal
 //   aniso  0 the game's own / 4x / 8x / 16x: the sampler override, latched per submission by nvn_mtl.m aniso_latch
 //   color  0 Vivid (the present layer untagged) / 1 Accurate (tagged sRGB, front_video_color), at once
-//   s3d    Mac: the 3D Resolution with Native output, 0 = 100 / 85 / 75 / 67 / 50 %, read every tick by hle_oe.c s3_cfg (dm_video_scale3d)
+//   s3d    Mac: the 3D Resolution for Native and fixed output, 0 = 100 / 85 / 75 / 67 / 50 %, read every tick by hle_oe.c s3_cfg (dm_video_scale3d)
 //   envsh  environment shadows; shq the shadow map, 0 Standard 2100 / 1 High 3072 / 2 Ultra 4096 texels. Both are latched at launch, because every guest
 //          thread gets them through thread.c's KESHADOW and KSHSIZE slots (dm_video_env_shadows / dm_video_shadow_size); a change shows the restart hint
 //          (none while DM_ENV_SHADOWS / DM_SHADOW_SIZE force them; DM_SHADOW_SIZE is clamped to 512..4096 and made even)
 //   envd   Environment Detail, 0 Standard (the Switch's) / 1 High: three of the game's own quality settings, written into the renderer's config as it boots (dm_video_renderer_cfg_obs). Latched at launch, a
 //          change shows the restart hint (none while DM_ENV_DETAIL=0/1 forces it)
-//   rt     Mac: Ray Tracing, 0 Off / 1 Light / 2 Standard / 3 Full: shadows, occlusion and material response traced on the GPU (dm/gfx/nvn/nvn_rt.inc), live. Recommended sets it by chip (dm_picrec.c); both
-//          presets leave it alone. A chip without hardware ray tracing has only Off. DM_RT=0/1/2 forces it (2 = the rays alone, without the game's map)
+//   rt     Live Ray Tracing, 0 Off / 1 Light / 2 Standard / 3 Full. Performance on mobile turns it off.
+//          A chip without hardware ray tracing has only Off. DM_RT=0/1/2 forces it (2 = rays alone, without the game's map).
 //   osz    phones: Picture Size, 0 Full (the screen's own pixels) / 1 High (75% of its rows) / 2 Medium (62.5%) / 3 Low (720 rows of interface): the picture the game draws, enlarged to the screen
-//          (dm_picios.c, front_ios.m front_game_res). Latched at launch, a change shows the restart hint; Recommended goes by the chip (dm_picios_tier). The Mac has no row and stays 0
+//          (dm_picios.c, front_ios.m front_game_res). Latched at launch. Recommended uses dm_picios_recommend. The Mac has no row and stays 0.
 // Recommended: rec_<key> holds the recommendation, rec_v its version (REC_V) and rec_id the machine it was worked out for (front_video_rec_id: the Mac
-// App's GPU and main screen; an iPhone's or iPad's model; none on the CLI host and test copies without DM_TEST_VIDEO_FIRSTBOOT=1). It is worked out (front_video_firstboot for
+// App's GPU and launch display, a mobile device's model and capabilities, none on the CLI host and test copies without DM_TEST_VIDEO_FIRSTBOOT=1). It is worked out (front_video_firstboot for
 // the first three keys, front_video_rec for the others) on first boot, for a missing or out-of-range key (only that key is filled), and when rec_v is
 // older or rec_id differs (a move): a player still on Recommended moves with it, changed settings stay. A file that cannot be read, or that a newer
 // version wrote, is not rewritten at load; lines with a key this build does not know are kept, and lines longer than 62 characters are skipped.
@@ -42,7 +42,7 @@
 // (dm/verify/event_stream.md): 'picture' at load and after an Apply that saved, 'video_row' for each change the player makes.
 // Frame Drops is a custom key (q3d in sw_custom.txt, dm_custom.c): this file only drives its selector, pending values and Apply go through the custom
 // settings, and the presets leave it alone.
-// Phones: Recommended is 50% + MetalFX Temporal + Frame Generation + 16x + Accurate on every device, with the Picture Size its chip can hold (front_ios.m, dm_picios.c); no Display Mode, Native, s3d or Frame Drops.
+// Phones use Picture Size and the mobile res selector. Pressure can temporarily lower live 3D and ray tracing settings without changing the saved values.
 // Selectors are the game's CarouselWidget (read on the host, 3.4.95035): the option count at +0x7e8, the current option at +0x7ec, and from +0x7d8 one byte
 // per option saying whether it can be chosen (0 = skipped). The current option is set through the game's own setter main+0xab6064 (widget, index), which
 // clamps to the count, skips options that cannot be chosen and shows the option's text in the current language: it looks the option's string (from +0x558,
@@ -51,6 +51,7 @@
 #include "hle.h"
 #include "dm_renderer_layout.h"
 #include "dm.h"
+#include "dm_picios.h"
 #include "dm_cursor.h"
 #include "dm_hud.h"
 #include "dm_widget.h"
@@ -69,14 +70,14 @@ int dm_custom_path(const char *name, char *p, size_t n);
 enum { K_MODE, K_RES, K_UP, K_AA, K_ANISO, K_COLOR, K_S3D, K_ESH, K_SHQ, K_FG, K_ED, K_RT, K_OSZ, NV };   // new keys go at the end (saved by name; keys an older file lacks are filled at load)
 static const char *const k_keys[NV] = { "mode", "res", "up", "aa", "aniso", "color", "s3d", "envsh", "shq", "fg", "envd", "rt", "osz" };
 static const int k_n[NV] = { 2, 4, 3, 2, 4, 2, 5, 2, 3, 2, 2, 4, 4 };
-#define REC_V 14   // version of the recommendation: 2 = native output + 3D resolution (Mac); 3 = iOS also recommends SMAA, 16x, accurate colour; 4 = environment shadows (Mac); 5 = Ultra shadows (Mac);, 13 = ray tracing by chip
+#define REC_V 15   // version of the recommendation: 2 = native output + 3D resolution (Mac); 3 = iOS also recommends SMAA, 16x, accurate colour; 4 = environment shadows (Mac); 5 = Ultra shadows (Mac);, 13 = ray tracing by chip
                   // 6 = a Mac on an iPhone chip (MacBook Neo) gets the phone's (front_mac.m); 7 = chosen from the chip's generation, GPU cores and the screen (dm_picrec.c);
                   // 8 = Native's light ladder stops at 67%, an iPhone chip keeps the phone's shadows, A-chip table and smallest-part core counts (dm_picrec.c);
                   // 9 = MetalFX Temporal with Frame Generation wherever the chip has both (front_mac.m, front_ios.m rec_fg);
                   // 10 = Environment Detail High with the Mac's full picture (front_mac.m);
                   // 11 = on the Mac, Frame Generation where the full picture fits with what it costs (dm_picrec.c);
                   // 12 = MetalFX Temporal and Frame Generation on every chip the system offers them to, with no choice; the Mac's picture gives way instead (dm_picrec.c); iOS 3D 50%
-                  // 14 = iPhone and iPad: Picture Size by the chip (dm_picios.c)
+                  // 14 = mobile Picture Size, 15 = display cost, sustained mobile lighting and temporal scaling
 static int kn(int i) { return i == K_RES && DM_PHONE ? 5 : k_n[i]; }   // on phones res is the five 3D-resolution tiers; on the Mac res has the extra "Native" tier
 // Display preferences: the Mac's Display section (Display Mode, Color). First launch and Default set them from the recommendation, but they never decide
 // whether the picture is on Recommended, the Graphic Presets row leaves them alone (as Performance and Quality always did), and a rec_v or screen move
@@ -278,15 +279,27 @@ float dm_env_wetness(void) {
     for (size_t i = 0; i < sizeof k_wet / sizeof *k_wet; i++) if (h.area >= k_wet[i].from && h.area <= k_wet[i].to) return k_wet[i].wet / 100.0f;
     return 0;
 }
-int dm_video_rt(void) {   // read at the start of each submission (nvn_rt.inc)
-    static int env = -2; if (env == -2) { const char *e = getenv("DM_RT"); env = e && *e ? atoi(e) : -1; }
-    if (!mtl_rt_supported()) return 0;
-    return env >= 0 ? env : dm_video_get("rt") > 0;
+// The replay thread reads both values at submission boundaries. Diagnostic
+// modes still control the shader mode. The saved row is never rewritten by heat.
+static int rt_override(void) {
+    static int env = -2;
+    if (env == -2) { const char *e = getenv("DM_RT"); env = e && *e ? atoi(e) : -1; }
+    return env;
 }
-// Which rays: 1 Light, 2 Standard, 3 Full (the row's value; DM_RT forcing them on means Full). Read with dm_video_rt, nvn_rt.inc
 int dm_video_rt_level(void) {
-    static int env = -2; if (env == -2) { const char *e = getenv("DM_RT"); env = e && *e ? atoi(e) : -1; }
-    return env >= 0 ? (env ? 3 : 0) : dm_video_get("rt");
+    int env = rt_override();
+    int level = env >= 0 ? (env ? 3 : 0) : dm_video_get("rt");
+#if DM_PHONE
+    int pressure = dm_ios_pressure();
+    // An explicit profiling override fixes the tier at Fair, never at Serious.
+    if (env < 0 || pressure >= 2) level = dm_picios_live_rt(level, pressure);
+#endif
+    return level;
+}
+int dm_video_rt(void) {
+    if (!mtl_rt_supported()) return 0;
+    int env = rt_override();
+    return env >= 0 ? env : dm_video_get("rt") > 0;
 }
 // Picture Size (phones): front_ios.m asks once, before the game's window exists, and the answer holds for the session; a change shows the restart hint. Never asked with DM_GAME_RES set: no hint then
 static _Atomic int g_osz_launch = -1;
@@ -342,19 +355,19 @@ void dm_video_fullscreen_note(int on) {   // the player switched full screen fro
 }
 static int shown(int k) { int p = atomic_load(&g_pend[k]); return p >= 0 ? p : atomic_load(&g_val[k]); }
 // Each key's value in the Performance / Quality presets (t 0 = Performance, 1 = Quality); -1 = the preset leaves this key alone. Anisotropic
-// Filtering follows the same tiers on both platforms (the phone page has the row too: touch_layout.py _VIDEO, iOS list): Performance leaves it alone, Quality = 16x. On phones the presets leave Environment Shadows and Shadow Quality alone until their phone
-// cost is measured, and the phone Recommended already gives 16x (front_ios.m front_video_rec)
+// Performance must offer a way back to low-cost mobile lighting. Quality
+// keeps the player's RT choice and depends on the hardware checks for rays.
 static int tier_of(int k, int t) {
     switch (k) {
     case K_OSZ: return DM_PHONE ? (t ? 0 : 3) : -1;   // phones: Quality = Full, Performance = Low; the Mac has no such row
-    case K_RT: return -1;   // a first version: the player's own choice, whatever the preset
+    case K_RT: return DM_PHONE && !t ? 0 : -1;
     case K_RES: return t ? (DM_PHONE ? 2 : 3) : DM_PHONE ? 4 : 0;   // Quality: 100% 3D on phones, Native output on the Mac; Performance: 50% 3D on phones (stored 4), 1600 output on the Mac
     case K_UP: case K_FG: case K_AA: return -1;   // nobody's choice: load_once
     case K_ANISO: return t ? 3 : -1;
     case K_S3D: return DM_PHONE ? -1 : 0;   // Mac: both Performance (1600 output) and Quality (Native) draw the 3D at 100%
-    case K_ESH: return DM_PHONE ? -1 : t;   // Mac: Performance = the Switch look, Quality = environment shadows; phone presets leave it alone (cost not measured there yet)
-    case K_SHQ: return DM_PHONE ? -1 : t ? 2 : 0;   // Mac: Performance = Standard (the Switch's map), Quality = Ultra; phone presets leave it alone
-    case K_ED: return DM_PHONE ? -1 : t;   // Mac: Performance = the Switch's, Quality = High; phone presets leave it alone (cost not measured there yet)
+    case K_ESH: return t;
+    case K_SHQ: return t ? (DM_PHONE ? 1 : 2) : 0;
+    case K_ED: return t;
     default: return -1;
     }
 }
@@ -368,6 +381,18 @@ static int matches(int p) {   // the values shown match preset p: Recommended ov
     }
     return 1;
 }
+// Display changes may suggest restarting only for the applied Recommended settings.
+// Pending edits belong to the Options screen and must not affect an active session.
+int dm_video_on_recommended(void) {
+    if (!atomic_load(&g_loaded)) return 0;
+    for (int k = 0; k < NV; ++k) {
+        if (pref_key(k) || fixed_key(k)) continue;
+        int rec = atomic_load(&g_rec[k]);
+        if (rec >= 0 && rec != atomic_load(&g_val[k])) return 0;
+    }
+    return 1;
+}
+
 static int preset_of(void) {   // the Graphic Presets row: the player's pick while it matches, else the first match of Recommended, Performance, Quality; else Custom
     int p = atomic_load(&g_pick_pend); if (p < 0) p = atomic_load(&g_pick);
     if (p >= 0 && p != P_CUSTOM && matches(p)) return p;

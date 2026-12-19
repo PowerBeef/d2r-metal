@@ -49,11 +49,16 @@ elif [ "$KIND" = device ]; then
   local_env_need DM_DEVICE && { local_env_udid; local_env_need DM_IOS_UDID; } || exit 2
   D=$DM_DEVICE; UDID=$DM_IOS_UDID; IPX=""
   export DM_DEVLOCK_DIR=${DM_ROOT:-$HOME/dm-work}/run/ios/device.lock
-  dev_pids() { local j; j=$(mktemp); xcrun devicectl device info processes --device "$D" --json-output "$j" >/dev/null 2>&1 || { rm -f "$j"; return 1; }
-      python3 - "$j" <<'PY'
+  # A second build can use the same executable name. Only manage the process this session launched.
+  LAUNCHED_PID=""
+  dev_pids() { local j; [ -n "$LAUNCHED_PID" ] || return 0
+      j=$(mktemp) || return 1
+      xcrun devicectl device info processes --device "$D" --json-output "$j" >/dev/null 2>&1 || { rm -f "$j"; return 1; }
+      python3 - "$j" "$LAUNCHED_PID" <<'PY'
 import json, sys
 for p in json.load(open(sys.argv[1])).get('result', {}).get('runningProcesses', []):
-    if p.get('executable', '').endswith('/DmIOS'): print(p['processIdentifier'])
+    if p.get('processIdentifier') == int(sys.argv[2]) and p.get('executable', '').endswith('/DmIOS'):
+        print(p['processIdentifier'])
 PY
       rm -f "$j"; }
   do_start() {
@@ -62,7 +67,24 @@ PY
     local dport=$(( 40000 + RANDOM % 20000 )) lport; lport=$(freeport)
     local envs=(DEVICECTL_CHILD_DM_SAVE_FRESH="${SCN_SAVE:-warlock}" DEVICECTL_CHILD_DM_EVENTS=log DEVICECTL_CHILD_DM_LOG_PORT="$dport")
     for kv in ${SCN_ENV:-}; do envs+=("DEVICECTL_CHILD_$kv"); done
-    env "${envs[@]}" xcrun devicectl device process launch --device "$D" "$B" -mode boot > "$RUN/launch.txt" 2>&1 || { echo "【红】devicectl 拉起失败：$(tail -1 "$RUN/launch.txt")"; return 2; }
+    # A prewarmed app can reuse an old process without the requested test port.
+    # Only the explicit QA workflow may replace an existing instance of its own bundle.
+    local args=(--device "$D")
+    if [[ -n ${SCN_FRESH_QA_ID:-} ]]; then
+      [[ $B == "$SCN_FRESH_QA_ID" ]] || { echo "【红】QA launch profile changed"; return 2; }
+      args+=(--terminate-existing --timeout 150)
+    fi
+    local launch; launch=$(mktemp) || return 2
+    env "${envs[@]}" xcrun devicectl device process launch "${args[@]}" --json-output "$launch" "$B" -mode boot > "$RUN/launch.txt" 2>&1 || { rm -f "$launch"; echo "【红】devicectl 拉起失败：$(tail -1 "$RUN/launch.txt")"; return 2; }
+    LAUNCHED_PID=$(python3 - "$launch" <<'PY'
+import json, sys
+pid = json.load(open(sys.argv[1])).get('result', {}).get('process', {}).get('processIdentifier')
+if type(pid) is int and pid > 0:
+    print(pid)
+PY
+    )
+    rm -f "$launch"
+    [ -n "$LAUNCHED_PID" ] || { echo "【红】No iOS launch PID. Leaving device processes alone."; return 2; }
     local net; net=$(local_env_iproxy_net "$UDID"); iproxy $net -u "$UDID" "$lport" "$dport" > "$RUN/iproxy.log" 2>&1 & IPX=$!
     sleep 1; echo "PORT $lport"
   }

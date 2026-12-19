@@ -24,7 +24,7 @@
 #error "t_video_phone needs -DDM_PHONE=1"
 #endif
 extern char g_dir[512];
-extern int g_fb_calls, g_color_calls, g_color_last, g_mfx, g_fgok, g_osz;
+extern int g_fb_calls, g_color_calls, g_color_last, g_mfx, g_fgok, g_osz, g_lighting, g_pressure;
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -47,13 +47,13 @@ static result child_run(const char *txt, void (*more)(result *)) {
 #define S3(s, rs) "s3d=" #s "\nrec_s3d=" #rs "\n"
 #define ES(e, re) "envsh=" #e "\nrec_envsh=" #re "\n"
 #define SQ(q, rq) "shq=" #q "\nrec_shq=" #rq "\nfg=1\nrec_fg=1\nenvd=0\nrec_envd=0\nrt=0\nrec_rt=0\nosz=0\nrec_osz=0\n"
-#define RV "rec_v=14\n"   // REC_V in dm_video.c: a bump changes this line and the cases below in the same commit
+#define RV "rec_v=15\n"   // REC_V in dm_video.c: a bump changes this line and the cases below in the same commit
 // The phone's first-boot file (front_ios.m: 50% + MetalFX Temporal + Frame Generation; SMAA, 16x, Accurate; no s3d / envsh / shq recommendation), with res as given
 #define CUR(s) FULL(0, 0, s, 4, 2, 2) TAIL(1, 1, 3, 3, 1, 1) S3(0, 0) ES(0, 0) SQ(0, 0) RV
 
 // (5) in the child, right after the first-boot load (every pending value -1)
 static void presets(result *x) {
-    int n = 0, other = 0; static const int ks[] = { K_MODE, K_AA, K_ANISO, K_COLOR, K_S3D, K_ESH, K_SHQ };
+    int n = 0, other = 0; static const int ks[] = { K_MODE, K_AA, K_ANISO, K_COLOR, K_S3D, K_ESH, K_SHQ, K_ED, K_RT };
     x->x[n++] = preset_of();                                                                    // 0
     x->x[n++] = tier_of(K_RES, 0); x->x[n++] = tier_of(K_RES, 1);                               // 1, 2
     x->x[n++] = tier_of(K_UP, 0); x->x[n++] = tier_of(K_FG, 1);                                 // 3, 4
@@ -82,6 +82,16 @@ static void phone_tiers(result *x) {
     x->x[13] = preset_of();
 }
 static void act_preset_of(result *x) { x->x[0] = preset_of(); }
+static void thermal_cycle(result *x) {
+    unsetenv("DM_RT");
+    x->x[0] = preset_of();
+    static const int states[] = { 0, 1, 2, 3, 0 };
+    for (int i = 0; i < 5; i++) {
+        g_pressure = states[i];
+        x->x[i + 1] = dm_video_rt_level();
+    }
+    x->x[6] = !strcmp(x->file, file_get());
+}
 static void perf_only(result *x) { x->x[0] = preset_of(); apply_preset(P_PERF); x->x[1] = preset_of(); }
 static void vivid(result *x) { x->x[0] = preset_of(); apply_preset(P_REC); x->x[1] = atomic_load(&g_pend[K_COLOR]); x->x[2] = preset_of(); }
 
@@ -123,9 +133,9 @@ int main(void) {
     r = child_run(NULL, presets);
     CHECK(r.x[0] == P_REC, "(5) first boot shows Recommended, got %d", r.x[0]);
     CHECK(r.x[1] == 4 && r.x[2] == 2 && r.x[3] == -1 && r.x[4] == -1, "(5) tiers: res 4 / 2 (50 / 100%%), Upscaling and Frame Generation left alone; got res %d / %d, up %d, fg %d", r.x[1], r.x[2], r.x[3], r.x[4]);
-    CHECK(r.x[5] == 1, "(5) beyond res the phone presets set only aniso (Quality), leaving mode, color, s3d, envsh and shq alone: %d tiers set, expected 1", r.x[5]);
+    CHECK(r.x[5] == 8, "(5) both tiers set detail and shadows, Quality sets aniso, Performance turns RT off: %d settings, expected 8", r.x[5]);
     CHECK(r.x[6] == -1, "(5) Performance leaves Frame Generation alone, got %d", r.x[6]);
-    CHECK(r.x[7] == 4 && r.x[8] == -1 && r.x[9] == 0 && r.x[10] == P_PERF && r.x[11] == 1,
+    CHECK(r.x[7] == 4 && r.x[8] == -1 && r.x[9] == 4 && r.x[10] == P_PERF && r.x[11] == 1,
           "(5) Performance: pending res 4, which Recommended already is, and Picture Size Low, which it isn't: shown as Performance, with something to apply; got res %d up %d, %d others, preset %d, dirty %d", r.x[7], r.x[8], r.x[9], r.x[10], r.x[11]);
     CHECK(r.x[12] == 2 && r.x[13] == -1 && r.x[14] == P_QUAL, "(5) Quality: pending res 2, up untouched, shown as Quality; got res %d up %d, preset %d", r.x[12], r.x[13], r.x[14]);
     CHECK(r.x[15] == P_CUSTOM, "(5) res 85%% matches no preset: Custom, got %d", r.x[15]);
@@ -150,10 +160,10 @@ int main(void) {
     r = child_run(FULL(0, 0, 0, 0, 1, 1) TAIL(1, 1, 3, 3, 1, 1) S3(4, 0) ES(0, 0) SQ(0, 0) RV, NULL);
     CHECK(r.v[K_S3D] == 4 && r.s3 == 0.75f, "(8) s3d=4 stored, res 0: 3D scale 0.75 (not the Mac's 0.5), got s3d %d scale %g", r.v[K_S3D], r.s3);
 
-    // (20e) Performance: res 4 (50%); anisotropy and the shadow rows left alone. Quality: res 2 (100%), 16x
+    // (20e) Performance: res 4 (50%); anisotropy unchanged, standard shadows. Quality: res 2 (100%), 16x
     r = child_run(NULL, phone_tiers);
-    CHECK(r.x[0] == 4 && r.x[1] == -1 && r.x[2] == -1 && r.x[3] == -1 && r.x[4] == -1 && r.x[5] == -1 && r.x[6] == -1 && r.x[7] == P_PERF && r.x[8] == 1,
-          "(20e) Performance pending: res 4, up / aa / aniso / s3d / envsh / shq untouched, shown as Performance, with Picture Size Low to apply; got %d %d %d, %d %d %d %d, preset %d, dirty %d",
+    CHECK(r.x[0] == 4 && r.x[1] == -1 && r.x[2] == -1 && r.x[3] == -1 && r.x[4] == -1 && r.x[5] == 0 && r.x[6] == 0 && r.x[7] == P_PERF && r.x[8] == 1,
+          "(20e) Performance pending: res 4, up / aa / aniso / s3d untouched, standard shadows, shown as Performance, with Picture Size Low to apply; got %d %d %d, %d %d %d %d, preset %d, dirty %d",
           r.x[0], r.x[1], r.x[2], r.x[3], r.x[4], r.x[5], r.x[6], r.x[7], r.x[8]);
     CHECK(r.x[9] == 2 && r.x[10] == -1 && r.x[11] == -1 && r.x[12] == 3 && r.x[13] == P_QUAL, "(20e) Quality pending: res 2 aniso 3, up / aa untouched, shown as Quality; got %d %d %d %d, preset %d",
           r.x[9], r.x[10], r.x[11], r.x[12], r.x[13]);
@@ -173,7 +183,7 @@ int main(void) {
     // (21b) an older version's file with the player on Recommended moves to the pick
     #define OLD13 "shq=0\nrec_shq=0\nfg=1\nrec_fg=1\nenvd=0\nrec_envd=0\nrt=0\nrec_rt=0\nrec_v=13\n"
     r = child_run(FULL(0, 0, 4, 4, 2, 2) TAIL(1, 1, 3, 3, 1, 1) S3(0, 0) ES(0, 0) OLD13, NULL);
-    CHECK(r.v[K_OSZ] == 2 && strstr(r.file, "osz=2\nrec_osz=2\nrec_v=14\n"), "(21b) older file on Recommended: moved to Medium, got %d\n%s", r.v[K_OSZ], r.file);
+    CHECK(r.v[K_OSZ] == 2 && strstr(r.file, "osz=2\nrec_osz=2\nrec_v=15\n"), "(21b) older file on Recommended: moved to Medium, got %d\n%s", r.v[K_OSZ], r.file);
     // (21c) a player's own 3D resolution stays; the new key still comes from the pick
     r = child_run(FULL(0, 0, 2, 4, 2, 2) TAIL(1, 1, 3, 3, 1, 1) S3(0, 0) ES(0, 0) OLD13, NULL);
     CHECK(r.v[K_RES] == 2 && r.v[K_OSZ] == 2, "(21c) own 3D 100%% kept, Picture Size from the pick; got res %d, osz %d", r.v[K_RES], r.v[K_OSZ]);
@@ -189,6 +199,22 @@ int main(void) {
     g_osz = 0;
     // (21f) the presets' Picture Size: Performance Low, Quality Full
     CHECK(tier_of(K_OSZ, 0) == 3 && tier_of(K_OSZ, 1) == 0, "(21f) presets: Low / Full, got %d / %d", tier_of(K_OSZ, 0), tier_of(K_OSZ, 1));
+
+    // v14 has no device lighting recommendation. Refresh Recommended, keep a custom
+    // profile together, and verify that live thermal limits never rewrite settings.
+    g_lighting = 1; g_osz = 1;
+    #define PHONE14(r) FULL(0, 0, r, 4, 2, 2) TAIL(1, 1, 3, 3, 1, 1) S3(0, 0) ES(0, 0) \
+        "shq=0\nrec_shq=0\nfg=1\nrec_fg=1\nenvd=0\nrec_envd=0\nrt=0\nrec_rt=0\nosz=0\nrec_osz=0\nrec_v=14\n"
+    r = child_run(PHONE14(4), thermal_cycle);
+    CHECK(r.x[0] == P_REC && r.v[K_RES] == 3 && r.v[K_OSZ] == 1 && r.v[K_RT] == 1 &&
+          r.v[K_ESH] && r.v[K_ED] && r.v[K_SHQ] == 1 && strstr(r.file, "rec_v=15\n"),
+          "v14 Recommended adopts the new lighting budget\n%s", r.file);
+    CHECK(r.x[1] && r.x[2] && !r.x[3] && !r.x[4] && r.x[5] && r.x[6],
+          "serious and critical pressure suspend RT without changing the saved tier");
+    r = child_run(PHONE14(2), thermal_cycle);
+    CHECK(r.x[0] == P_CUSTOM && r.v[K_RES] == 2 && !r.v[K_RT] && !r.v[K_ED] && !r.v[K_ESH] &&
+          !r.v[K_SHQ] && !r.x[1] && !r.x[5] && r.x[6] && strstr(r.file, "rec_rt=1\n"),
+          "custom v14 fidelity stays put, including RT off\n%s", r.file);
 
     file_put(NULL); rmdir(g_dir);
     printf("t_video_phone: %d checks, %d failed\n", checks, fails);

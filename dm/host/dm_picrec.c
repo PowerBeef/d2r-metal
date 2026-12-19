@@ -35,12 +35,11 @@
 //    Only the M6 has been measured; elsewhere this is the same estimate from public benchmark speeds as the rest. A Mac the system offers neither to (none Apple lists since the M1) keeps the conventional choice below.
 // No MetalFX: a fixed resolution, the picture by its load. A fixed resolution has the game picture's shape (s->aspect: 1920 x 1200 on a 16:10 screen,
 // as front_mac.m front_game_res renders it), not 16:9.
-// 8. Ray tracing: on where a drawn frame's estimated GPU time stays under 85% of the 33.3 ms it has, with hardware rays (M3 and later), Frame Generation and at least 16 GB (no 8 GB Mac has
-//    been measured, so this is caution). Full at 3D 100, 85 and 75%, then Standard at the same steps, then Light down to 67%; the first that fits wins. On a fixed resolution, at that resolution
-//    with the 3D at 100%. Costs were measured on the M6 at full clock on a Cathedral walk, 2026-11-06 (RT_* below); they scale by public benchmarks, not by the speeds at the top of this file:
-//    the picture by Geekbench 7 Metal and the rays by Blender Open Data 4.5 Metal (k_rt_chip), so every chip but the M6 is an estimate, good to about one step of 3D Resolution. A MacBook Air
-//    or Neo runs at FANLESS of that under a sustained load, which is a guess. So with rays on Frame Drops is always Lower: on a chip the estimate was kind to, the 3D dips for a while instead of
-//    frames dropping, and on one it wasn't, nothing happens. docs/MAC.md lists every chip's result
+// 8. Hardware rays need Frame Generation, at least 16 GB and time for moving crowds. Try Full, Standard then Light. Within each tier
+//    try the current output and then smaller fixed outputs down to 1920. Keep at least two thirds of the Native UI width for Full and
+//    Standard, and at least half the Native world width for every tier. Only Light can use the 67% input step.
+//    The Cathedral model uses Geekbench 7 Metal for raster and Blender Open Data 4.5 Metal for rays. The measured M6 is the reference.
+//    Other chips and fanless cooling are estimates. Frame Drops can lower the world resolution during play without changing the UI.
 // Memory is otherwise not an input: rays add about 0.3 GB and the GPU heap is a fixed 768 MiB.
 #include "dm_picrec.h"
 #include <math.h>
@@ -73,7 +72,9 @@ static const float k_scale[5] = { 1.0f, 0.85f, 0.75f, 0.67f, 0.5f };   // the 3D
 static const int k_fixed_w[3] = { 1600, 1920, 2560 };                   // the Resolution row's fixed widths
 
 // Ray tracing's costs (ms of the M6's GPU at full clock, a drawn frame), 8. above: mp output megapixels, s the 3D scale
-#define RT_BUDGET (33.33 * 0.85)
+// On the M6 the Den with crowds took about 7 ms more at p95 than the Cathedral estimate.
+// Reserve a third of the real frame interval for that work and uneven pacing across scenes.
+#define RT_BUDGET_SHARE (2.0 / 3.0)
 #define RT_LIGHT_K 1.9
 #define RT_LIGHT_MP 1.07
 #define FANLESS 0.85
@@ -101,20 +102,50 @@ static void rt_speeds(int gen, int tier, int cores, double *sr, double *st) {
     }
     *sr = *st = cores / 12.0;
 }
-// Rays on top of the picture chosen: w x h is what it draws, full whether the 3D Resolution may change (Native)
-static void rt_choose(const dm_mac_spec *s, dm_mac_rec *r, int cores, int w, int h, int native, double pres_ms) {
+// The temporal pass already enlarged the world. The final blit to a larger viewport runs once per displayed frame.
+static double fg_present(const dm_mac_spec *s, int w, int h) {
+    double vw = s->drw_w > 0 ? s->drw_w : s->out_w, vh = s->drw_h > 0 ? s->drw_h : s->out_h;
+    return vw > w * 1.05 && vh > h * 1.05 ? PRES_BIL * (vw * vh - (double)w * h) / 1e6 : 0;
+}
+
+static int fixed_h(const dm_mac_spec *s, int w) {
+    return s->aspect > 0 ? (int)(w / s->aspect / 2 + 0.5) * 2 : w * 9 / 16;
+}
+
+// Keep the raster selection intact unless a complete ray-traced picture fits.
+static void rt_choose(const dm_mac_spec *s, dm_mac_rec *r, int cores) {
     if (!s->hw_rt || !r->fg || s->ram_gb < 16) return;
     double sr, st; rt_speeds(r->gen, r->tier, cores, &sr, &st);
     if (st <= 0) return;
     if (s->fanless) { sr *= FANLESS; st *= FANLESS; }
-    double mp = (double)w * h / 1e6, budget = RT_BUDGET * (s->pace_hz > 0 ? 60 / s->pace_hz : 1);
-    for (int lv = 3; lv >= 1; lv--)
-        for (int i = 0; i < (native ? k_rt_level[lv - 1].steps : 1); i++) {
-            double sc = k_scale[i], ms = (rt_pic_ms(mp, sc) + pres_ms) / sr + (k_rt_level[lv - 1].k + k_rt_level[lv - 1].per_mp * mp * sc * sc) / st;
-            if (ms > budget) continue;
-            r->rt = lv; r->rt_ms = ms; r->s3d = i; r->envsh = 1; r->shq = 2; r->q3d = 0; r->load = ms / 33.33;
-            return;
+    double period = 2000.0 / (s->pace_hz > 0 ? s->pace_hz : 60);
+    int first = r->native ? 3 : r->tier_res;
+    for (int lv = 3; lv >= 1; lv--) {
+        for (int t = first; t >= 0; --t) {
+            int w = t == 3 ? s->out_w : k_fixed_w[t];
+            if (t != first && (t == 0 || w >= s->out_w)) continue;
+            if (lv > 1 && 3 * w < 2 * s->out_w) continue;
+            int h = t == 3 ? s->out_h : fixed_h(s, w);
+            double mp = (double)w * h / 1e6, pres_ms = 2 * fg_present(s, w, h);
+            for (int i = 0; i < k_rt_level[lv - 1].steps; i++) {
+                double sc = k_scale[i];
+                if (w * sc < 0.5 * s->out_w) break;
+                double rays = k_rt_level[lv - 1].k + k_rt_level[lv - 1].per_mp * mp * sc * sc;
+                double ms = (rt_pic_ms(mp, sc) + pres_ms) / sr + rays / st;
+                if (ms > period * RT_BUDGET_SHARE) continue;
+                r->native = t == 3; r->tier_res = r->native ? 0 : t;
+                r->rt = lv; r->rt_ms = ms; r->s3d = i; r->envsh = 1; r->shq = 2; r->q3d = 0;
+                r->load = ms / period; r->pres = pres_ms / (sr * period);
+                return;
+            }
         }
+    }
+}
+
+int dm_picrec_changes_picture(const dm_mac_rec *a, const dm_mac_rec *b) {
+    return a->native != b->native || (!a->native && a->tier_res != b->tier_res) ||
+           a->s3d != b->s3d || a->envsh != b->envsh || a->shq != b->shq ||
+           a->q3d != b->q3d || a->fg != b->fg || a->rt != b->rt;
 }
 
 static double core_speed(int iphone, int gen) {
@@ -133,8 +164,11 @@ int dm_picrec_real(int app, int app_support, int test_firstboot) { return app &&
 int dm_picrec_id(const dm_mac_spec *s) {
     uint32_t h = 2166136261u;
     for (const unsigned char *g = (const unsigned char *)(s->gpu ? s->gpu : ""); *g; g++) h = (h ^ *g) * 16777619u;
-    int v[8] = { s->cores, s->out_w, s->out_h, s->mfx }, n = 4;
-    if (s->fg) v[n++] = 1;
+    int v[10] = { s->cores, s->out_w, s->out_h, s->mfx }, n = 4;
+    if (s->fg) v[n++] = 1 | (!!s->hw_rt << 1) | ((s->ram_gb >= 16) << 2) | (!!s->fanless << 3);
+    else if (s->temporal) v[n++] = 16;
+    // A fixed output inherits the game aspect, including a clamped ultrawide or portrait screen.
+    if (s->aspect > 0 && s->aspect != 16.0 / 9) v[n++] = (int)lround(s->aspect * 100000);
     long hz = s->pace_hz > 0 ? lround(s->pace_hz * 100) : 6000;
     if (dm_picrec_enlarges(s)) { v[n++] = s->drw_w; v[n++] = s->drw_h; }   // only an input that changes the model: a plain 60 Hz machine keeps its id
     if (hz != 6000) v[n++] = (int)hz;
@@ -183,21 +217,21 @@ void dm_mac_recommend(const dm_mac_spec *s, dm_mac_rec *r) {
         r->fg = 1;
         for (int light = lo; light < 2 && !in; light++)
             for (int i = 0; i <= FG_MIN && !in; i++) {
-                double pr = pres_load(s, i == 0), l = (fg_load(s->out_w, s->out_h, k_scale[i], light) + pr) * rate;
+                // Temporal already scaled the world (even 100% uses 99% input). The present never stacks MetalFX.
+                double pr = fg_present(s, s->out_w, s->out_h), l = (fg_load(s->out_w, s->out_h, k_scale[i], light) + pr) * rate;
                 if (l > cap) continue;
                 r->native = 1; r->s3d = i; r->envsh = !light; r->shq = light ? 0 : 2; r->load = l / cap; r->pres = pr * rate / cap; r->q3d = !(light || r->load > CLOSE); in = 1;
             }
-        if (in) { rt_choose(s, r, cores, s->out_w, s->out_h, 1, 2 * pres_load(s, 1)); return; }
+        if (in) { rt_choose(s, r, cores); return; }
         // Not at Native: the widest fixed resolution up to 3/4 of the screen (the 2560 one from half the M6's speed) that fits with its enlargement into the screen, the 3D at 100%. The smallest and the light picture when nothing fits
         int top = 0; for (int i = 0; i < 3; i++) if (k_fixed_w[i] <= (s->out_w * 3 / 4 > 1600 ? s->out_w * 3 / 4 : 1600) && (i < 2 || r->speed >= 0.5)) top = i;
         for (int t = top; t >= 0 && !in; t--)
             for (int light = lo; light < 2 && !in; light++) {
-                int w = k_fixed_w[t], h = s->aspect > 0 ? (int)(w / s->aspect / 2 + 0.5) * 2 : w * 9 / 16;
-                double vw = s->drw_w > 0 ? s->drw_w : s->out_w, vh = s->drw_h > 0 ? s->drw_h : s->out_h, vp = vw * vh / 1e6, fp = (double)w * h / 1e6;
-                double l = fg_load(w, h, 1, light) * rate, pr = vw > w * 1.05 && vh > h * 1.05 ? (PRES_MFX * vp - PRES_ONE * fp) * rate : 0;
+                int w = k_fixed_w[t], h = fixed_h(s, w);
+                double l = fg_load(w, h, 1, light) * rate, pr = fg_present(s, w, h) * rate;
                 if (l + pr > cap && (t || !light)) continue;
                 r->native = 0; r->tier_res = t; r->s3d = 0; r->envsh = !light; r->shq = light ? 0 : 2; r->pres = pr / cap; r->load = (l + pr) / cap; r->q3d = !(light || r->load > CLOSE); in = 1;
-                rt_choose(s, r, cores, w, h, 0, 2 * pr / rate);
+                rt_choose(s, r, cores);
             }
         return;
     }
@@ -212,7 +246,7 @@ void dm_mac_recommend(const dm_mac_spec *s, dm_mac_rec *r) {
             }
     // a fixed resolution: the highest width up to 3/4 of the screen (the 2560 one from half the M6's speed), the 3D at 100%, the picture by its load
     for (int i = 0; i < 3; i++) if (k_fixed_w[i] <= (s->out_w * 3 / 4 > 1600 ? s->out_w * 3 / 4 : 1600) && (i < 2 || r->speed >= 0.5)) r->tier_res = i;
-    int w = k_fixed_w[r->tier_res], h = s->aspect > 0 ? (int)(w / s->aspect / 2 + 0.5) * 2 : w * 9 / 16;   // the game renders the fixed width at the picture's shape
+    int w = k_fixed_w[r->tier_res], h = fixed_h(s, w);   // the game renders the fixed width at the picture's shape
     double scene = load(w, h, 1), full = scene * rate, light = full / LIGHT_GAIN;
     // the present's enlargement of the fixed picture into its viewport (the Native picture's viewport, or the screen's own size when that is not
     // past the cap): MetalFX, or bilinear filtering on a Mac without it; above the 1:1 present the output weight already carries

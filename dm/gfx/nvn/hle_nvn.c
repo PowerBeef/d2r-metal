@@ -1256,6 +1256,27 @@ static void x_submit(const uint64_t *h, int n, uint64_t sub, uint64_t host) {
     atomic_fetch_add(&g_sub_cpu_ns, dc); atomic_fetch_add(&g_cum_sub_cpu_ns, dc);
     atomic_fetch_add(&g_sub_instr, di); atomic_fetch_add(&g_cum_sub_instr, di);
 }
+// Sample the replay thread's own counters at the ordered frame boundary.
+// Sampling from the game thread at enqueue could split one frame across two
+// intervals and report zero draws followed by twice the normal workload.
+// The producer cannot wrap this ring until the game enqueues 32 more frames.
+enum { REPLAY_COUNTS = 32 };
+static struct { _Atomic uint64_t next; uint64_t passes, draws; } g_replay_counts[REPLAY_COUNTS];
+static _Atomic uint64_t g_replay_draw_total;
+static void replay_frame_counts(uint64_t next) {
+    static uint64_t last_passes, last_draws;
+    uint64_t passes, draws;
+    mtl_stats(&passes, &draws);
+    if (next) {
+        unsigned index = (next - 1) % REPLAY_COUNTS;
+        g_replay_counts[index].passes = passes - last_passes;
+        g_replay_counts[index].draws = draws - last_draws;
+        atomic_store_explicit(&g_replay_counts[index].next, next, memory_order_release);
+    }
+    last_passes = passes;
+    last_draws = draws;
+    atomic_store_explicit(&g_replay_draw_total, draws, memory_order_relaxed);
+}
 static void x_run(const xjob *j, uint64_t job) {
     XTRACE_COUNT("dm-x-run-job", job); XTRACE_COUNT("dm-x-run-sub", j->sub); XTRACE_COUNT("dm-x-run-frame", j->frame);
     if (j->kind == XJ_SUBMIT) { XTRACE_BEGIN("dm-x-submit"); x_submit(j->h, j->n, j->sub, j->host); free(j->h); XTRACE_END(); }
@@ -1272,6 +1293,7 @@ static void x_run(const xjob *j, uint64_t job) {
             if (!cpu || cpu < sample.previous) atomic_store(&g_pa_xcpu_ms, -1);   // 读钟失败/重置后不沿用旧负载 | Do not retain stale load after clock failure/reset
             if (nvn_frame_cpu_sample(&sample, cpu, &ms)) atomic_store(&g_pa_xcpu_ms, ms);
         }
+        replay_frame_counts(j->frame);
         mtl_set_frame(j->frame);
         // 翻译线程与游戏主线程同级：时间约束（实时）线程，周期 = 出图周期，计算量按本线程每帧 CPU 的 p90 自动声明（同取图处的主线程；确定性时钟下不声明）
         // The translation thread has the same standing as the game main thread: a time-constraint (real-time) thread, period = present period, computation declared automatically from the p90 of this thread's per-frame CPU (same as the main thread at acquire; not declared under the deterministic clock)
@@ -1598,7 +1620,7 @@ static void tsummary(uint64_t frame) {
       if (k) { qsort(v, k, sizeof *v, dcmp); LOG("[nvn] 上屏 至帧 %llu：%u 帧，掉帧 %u（丢弃 %u），间隔 p5 %.2f / p50 %.2f / p95 %.2f，p99 %.2f ms；footprint %.0f MiB；亮度 %.2f；温控 %d", frame, k + discard, drop, discard,
           v[(k * 5) / 100], v[k / 2], v[(k * 95) / 100 < k ? (k * 95) / 100 : k - 1], v[(k * 99) / 100 < k ? (k * 99) / 100 : k - 1], fp, br, dm_thermal_now()); }
       g_presn = 0; }
-    { static uint64_t pi, pc, pd, pf; uint64_t ci = atomic_load(&g_cum_sub_instr), cc = atomic_load(&g_cum_sub_cpu_ns), ps_, dr_; mtl_stats(&ps_, &dr_);   // 翻译层 | translation layer
+    { static uint64_t pi, pc, pd, pf; uint64_t ci = atomic_load(&g_cum_sub_instr), cc = atomic_load(&g_cum_sub_cpu_ns), dr_ = atomic_load_explicit(&g_replay_draw_total, memory_order_relaxed);   // 翻译层 | translation layer
       if (pf && frame > pf && dr_ > pd) LOG("[nvn] 翻译 至帧 %llu：每次绘制 %.0f 条指令，每帧提交 %.2f M 条 / CPU %.3f ms，每帧绘制 %.0f", frame,
           (double)(ci - pi) / (double)(dr_ - pd), (ci - pi) / 1e6 / (double)(frame - pf), (cc - pc) / 1e6 / (double)(frame - pf), (double)(dr_ - pd) / (double)(frame - pf));
       { static uint64_t py, pk, pw; uint64_t cy = atomic_load(&g_cum_sub_cyc), ck = atomic_load(&g_cum_sub_sys_ns), cw = atomic_load(&g_cum_sub_wall_ns);
@@ -1811,7 +1833,7 @@ static uint64_t present_period(const win_t *o) {
 int (*g_nvn_loadscreen_up)(void);   // 宿主登记：读取画面此刻是否开着（diag.c 订阅界面消息时填；图形单测里为空 = 不设闸） | host registration: whether the loading screen is up right now (filled in when diag.c subscribes to UI messages; null in graphics unit tests = no gate)
 NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     (void)q; win_t *o = (win_t *)w; o->presents++;
-    static uint64_t prev_in, prev_out, prev_pass, prev_draw;
+    static uint64_t prev_in, prev_out;
     // A long first-load pause on Mac can return the session to the menu.
     // Give foreground pipelines a short head start. Workers continue after the deadline.
     static int gate;
@@ -1832,7 +1854,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     g_pjob[o->presents % PJN] = (pjob_ent){o->presents, job};
     gfx_leave();
     atomic_fetch_add(&g_nvn_ns, now_ns() - t0);
-    uint64_t f = g_frame, ps, dr; mtl_stats(&ps, &dr);
+    uint64_t f = g_frame;
     if (nvn_real[0] || nvn_real[1]) {   // DM_NVN_PROF：录制期 = 除提交外全部已实现函数耗时；提交期 = QueueSubmitCommands | DM_NVN_PROF: record phase = time of all implemented functions except submit; submit phase = QueueSubmitCommands
         static unsigned isub = ~0u; static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb);
         if (isub == ~0u) for (isub = 0; isub < NVN_NFUNC && strcmp(nvn_names[isub], "nvnQueueSubmitCommands"); isub++) {}
@@ -1876,7 +1898,15 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
 #endif
             trow(f, "@call_ms", (t0 - g_t0_ns) / 1e6);
         }
-        trow(f, "@passes", (double)(ps - prev_pass)); trow(f, "@draws", (double)(dr - prev_draw));
+        // As with GPU completion below, attribute data eight frames later
+        // to its original frame. Never substitute zero for a missing sample.
+        if (f >= 8) {
+            unsigned index = (f - 8) % REPLAY_COUNTS;
+            if (atomic_load_explicit(&g_replay_counts[index].next, memory_order_acquire) == f - 7) {
+                trow(f - 8, "@passes", (double)g_replay_counts[index].passes);
+                trow(f - 8, "@draws", (double)g_replay_counts[index].draws);
+            }
+        }
         { static uint64_t pb, pc, ps; uint64_t b_ = atomic_load(&g_bind_n), c_ = atomic_load(&g_cmdcb_n), s_ = atomic_load(&g_bindskip_n); trow(f, "@binds", (double)(b_ - pb)); trow(f, "@cmdmem_cb", (double)(c_ - pc)); trow(f, "@bindskip", (double)(s_ - ps)); pb = b_; pc = c_; ps = s_; }
         static uint64_t pl, pst, pf, pudc; uint64_t l, st, fu; mtl_bw(&l, &st, &fu);
         trow(f, "@rt_load_mb", (l - pl) / 1048576.0); trow(f, "@rt_store_mb", (st - pst) / 1048576.0); trow(f, "@pass_full_rw", (double)(fu - pf));
@@ -1943,7 +1973,7 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
               if (hidden) strlcat(b, "；接读取画面，不可见", sizeof b);
               dm_longframe_note(b); } }
         uint64_t g0, g1; if (frame_rec() && mtl_gpu_span(f - 8, &g0, &g1)) { trow(f - 8, "@gpu_beg_ms", (g0 - g_t0_ns) / 1e6); trow(f - 8, "@gpu_end_ms", (g1 - g_t0_ns) / 1e6); } }
-    prev_in = t0; prev_pass = ps; prev_draw = dr;
+    prev_in = t0;
     dump_frame();
     if (g_frame % TWIN == 0) tsummary(g_frame);
     { static uint64_t pc, py, pf; uint64_t i_, y_, c_ = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); thr_counts(&i_, &y_);   // 主线程（游戏线程）的每帧 CPU 与平均主频：与「翻译细项」行的翻译线程对照，分「整机降频」还是「翻译线程被放小核」 | Per-frame CPU and average clock of the main (game) thread: compared with the translation thread on the "translation detail" line, to tell "whole-chip downclocking" from "translation thread placed on an efficiency core"

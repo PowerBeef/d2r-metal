@@ -20,9 +20,9 @@ Doctor reports tools and delegates to `setup.sh check`. Missing game files are e
 | `quick` | Source registries, strings, scenario parsing, gate lint, Git checks and whitespace |
 | `tools` | Python test files with a five-minute timeout per file |
 | `ci` | Quick, shell syntax, ShellCheck and tools, also used by [GitHub Actions](../.github/workflows/tests.yml) |
-| `mac` | Mac host build, Swift launcher core, Metal formats, graphics, controls and video tests |
+| `mac` | Mac host build, Swift launcher core, Metal formats, graphics, controls, display geometry, Mac and phone profiles and saved video settings |
 | `native` | All `mac` checks plus the synthetic iOS tests |
-| `bench` | Analysis, attribution, boot history, picture tests and route parsing |
+| `bench` | Analysis, attribution, boot history, picture tests, display callbacks, graphics stress scoring and route parsing |
 | `audio` | Synthetic PCM, routing, queue, ThreadSanitizer, suspend and resume with real CoreAudio callbacks |
 
 These checks use an empty per-run `DM_ROOT`. Look under the printed `artifacts/<mode>.<suffix>` for logs. The quick gate also writes `work/run/gate/latest/summary.json` and per-step logs, JSON and JUnit. Record unavailable coverage even with exit 0. HUD generation needs resources and address checking needs private symbols. Some tests need loopback sockets. SwiftPM, Metal and CoreAudio may need access to the host outside a restricted sandbox. Request just the access the command needs. Keep network, feed and game installation tests opt-in.
@@ -173,6 +173,8 @@ Use Skydive computer use when a change affects what a player sees or clicks. Ann
 Use disposable QA sessions only. Keep timed benchmarks and audio callback checks separate from these interactions. Use the test harness for repeatable regression, CI, timing and sample comparisons.
 
 ### Benchmark and audio evidence
+
+For graphics defaults use the [crowd and thermal test](../dm/verify/bench/README.md#crowds-lighting-and-sustained-play). Run `dm/verify/bench/graphics_stress.sh mac-app` with the isolated Mac build, then use 40 rounds for a sustained comparison. The physical-device variant needs the approved QA bundle and its own local profile. Run it separately. Never infer a phone's sustained performance from the Mac, a simulator or a short run. Keep the per-run reports private.
 
 1. Choose a fixed save, route, picture, backend and primary metric. Run an A/A control, then an interleaved A/B with six runs per side. Record revision, dirty state, hardware, OS, toolchain, thermal conditions and focus changes. Use `--keep` on cited comparisons. Inspect segment medians, B minus A, confidence intervals and the corrected regression verdict. Do not renew baselines automatically.
 2. Use a separate run for profiling, GPU capture or validation. See [benchmarks](../dm/verify/bench/README.md). Invalid arguments exit 2. An unjudged run exits 3. Incomplete comparisons and disturbed attempts must stay out of the benchmark ledger.

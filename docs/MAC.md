@@ -8,6 +8,17 @@ On an Apple silicon Mac D2R Metal is a native macOS App, `D2R Metal.app`, with k
 
 Apple silicon and **macOS 27 or later** (Intel Macs are not supported; see "[Supported devices](../README.md#supported-devices)" in the README for every device). D2R Metal draws only through Metal 4 and uses what macOS 27 adds, without fallbacks for older systems; on an earlier system the App does not open (the system says it cannot be used with this version of macOS).
 
+## Matching the game update
+
+Check the D2R Metal version you plan to run before choosing the update for your Switch copy of Diablo II: Resurrected with Reign of the Warlock.
+
+| D2R Metal version | Required game update |
+| --- | --- |
+| [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) | **1.0.34.0** |
+| [v2.2.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.2.0) | **1.0.35.0** |
+
+You can keep playing v2.1.0 until you have the matching files for the new build. Keep the older files separate, and back up your characters and shared stash before opening them in a newer game. If you return to the older game, use the backup made before upgrading. Compatibility of newer saves with the older game is unverified.
+
 ## Install with the launcher
 
 Download **D2R Metal Launcher** from the [latest release](https://github.com/PowerBeef/d2r-metal/releases/latest), choose your game packages and `prod.keys` (or an extracted folder) and press **Install**. It builds the App on your Mac from your own files and keeps it up to date from this project's releases, with no Xcode, Homebrew or developer account; open the game from the launcher from then on. An app it installs compiles the game's shaders with macOS's own compiler: once at install (a few minutes), and once more after each macOS update, with a progress window. Everything about it is in [LAUNCHER.md](LAUNCHER.md).
@@ -96,104 +107,78 @@ When the game asks for text — a character name, an amount of gold to drop or m
 The menu bar has View → Full Screen (⌃⌘F), Window → Minimize (⌘M), Quit (⌘Q) and, under Help, the key reference. The window can be resized freely and keeps the picture's shape. In game the picture takes the main screen's shape and fills the window or screen: on a 16:10 MacBook both windowed and full screen are filled, with the interface along the bottom; on a 21:9 screen the game fills the whole width and lays its interface out across it. A screen wider than 2.4:1 gets a 2.4:1 picture with bars at the sides, and one narrower than 4:3 a 4:3 picture with bars. The front-end pages such as the main menu and character select are drawn at 16:9 on a narrower screen (bars above and below) and at most about 2.2:1 on a wider one (bars at the sides). The shape is set from the main screen when the App starts; moving the window to another screen keeps it until the next start.
 
 Options has five tabs: **Video**, **Audio**, **Gameplay**, **Settings** and **Extras**. **Picture settings** are on the **Video** tab, in the **Display** and **Graphics** sections; the features this port adds (language, light beams and the rest) are on **Extras**. **Default** resets only the tab you are on. The Options pages have the same roomy rows as on iPhone, with **Apply**, **Default** and **Discard** buttons at the bottom. Click them; with a controller, press the button shown under each one (on an Xbox controller X = Apply, Y = Default, B = Discard; the Switch and PlayStation controllers get their own). Back (B, or Esc) on this page is Discard: unapplied changes are dropped and the page closes, without the "apply or discard?" prompt.
-**MetalFX Temporal and Frame Generation are always on,** with no rows: the game draws 30 frames a second, MetalFX builds detail from several frames (which also smooths the edges) and creates the frames between, and you see 60. The game runs at an even fraction of the screen's refresh rate so that every frame stays on screen for the same time, so a 144 Hz screen shows 72 with 36 drawn, and a 100 Hz one 100 with 50. Generated frames are made from the world alone and the interface is drawn over them unchanged, so text stays crisp. Controls respond slightly later (about 23 ms on an M6); when a scene is too heavy for that, frames start up to two refreshes earlier on their own until it gets lighter, so an image is held at most once in a while rather than lost. Screens the game draws with colour-blind correction or HDR get real frames. If macOS doesn't offer both on a chip (Apple lists them from the M1 on), the App uses MetalFX's spatial upscaler and real frames, with SMAA.
+**MetalFX Temporal and Frame Generation** run automatically where supported. On a 60 or 120 Hz display the target is 30 rendered and 60 displayed frames per second. To keep intervals even on fixed-refresh screens the game can pick another divisor, such as 36 to 72 on a 144 Hz display. Generated frames use the world image with the interface drawn over it. Colour correction or HDR can require real frames. The app checks upscaling and interpolation support independently. A device can keep temporal upscaling without interpolation. Spatial upscaling is the fallback when temporal scaling is unavailable.
 
 - **Display Mode** (Windowed / Fullscreen) switches as soon as you press Apply, and the App opens that way next time. Switching with View → Full Screen (⌃⌘F) updates the setting too.
-- **Resolution** (1600 × 900 / 1920 × 1080 / 2560 × 1440 / Native) is the size the game renders at; on a screen that isn't 16:9 the height follows the screen's shape (1920 × 1200 on a 16:10 screen). *Native* is the size macOS draws your main screen at, in pixels (below the notch, in the picture's shape): the interface and text are then drawn at that resolution, and on a 21:9 screen the picture is the screen's own width. With a scaled display setting macOS draws the screen at another size than the panel and resizes it to fit: the 13-inch MacBook Air's default setting draws about 30% more pixels than its panel has, and Native draws all of them. Native stops at 3840 pixels wide and at as many pixels as 4K (3840 × 2160; 3642 × 2276 on a 16:10 screen), what the game's graphics memory has room for: a screen macOS draws larger (a 5K or 6K display, or a 4K display set to look like 2560 × 1440) gets the picture drawn at that limit and enlarged to the screen. It takes effect the next time the App starts, and the page says so until then. It also says so when the screen has changed since the App started (another display setting, or another main screen) and a restart would fit the picture to it.
+- **Resolution** chooses a fixed width of 1600, 1920 or 2560 pixels, or Native. The height follows the game aspect ratio. Native uses the launch display’s macOS backing dimensions, excluding the notch, up to 3840 pixels wide and a total budget of 3840 × 2160 pixels. A scaled display can draw at a different size than its physical panel. A 5K or 6K monitor may enlarge the final picture. Resolution takes effect at the next launch. A restart hint appears when the current display needs a different size or Recommended profile.
 - **Color** (Vivid / Accurate): *Accurate* tags the picture as sRGB, the color space the game was made in, so macOS maps it to your display; on the wide-gamut (P3) screens of recent Macs *Vivid* shows the same values stretched to the display's wider primaries, which is how the App looked before. The picture itself (and every screenshot) is the same either way. It changes as soon as you press Apply.
 - **Anisotropic Filtering** (Original / 4x / 8x / 16x) keeps ground textures sharp as they recede from the camera. *Original* uses the filtering the game asks for; the other settings raise it on the game's trilinear textures only (never on shadows or the interface). 16x costs about 0.2 ms of GPU time per frame on an M6 (at a lowered clock, as above: a relative size).
 - **Environment Shadows** (Off / On): on the Switch almost all scenery (trees, walls, fences, buildings) casts no shadow; only characters do. *On* lets the scenery cast shadows too, as on PC. On an M6 (12-core GPU) its shadow passes take about 0.70 ms more GPU time per frame in town with Ultra shadows (0.55 ms with Standard), measured at that GPU's own clock, which it lowers when it has room; it is part of the full picture in Recommended. Models take it when they load, so it takes effect the next time the App starts, and the page says so until then.
 - **Shadow Quality** (Standard / High / Ultra) sets how fine shadows are, on characters (their self-shadowing) and on the ground. *Standard* is the Switch's own shadow map (2100 pixels a side); *High* (3072) and *Ultra* (4096) are the sizes the game uses on PC. Ultra is part of the full picture in Recommended: on an M6 its shadow passes take about 0.59 ms more GPU time per frame than Standard's, and at Recommended the town route runs at 59–60 fps. It takes effect the next time the App starts, and the page says so until then.
 - **Environment Detail** (Standard / High): how much of the game's own world detail is drawn. *Standard* is the Switch's. *High* uses the top values of two settings the game already has: terrain detail (the full ground textures, such as the grass of the Monastery's lawns) and light from torches and effects, which then light the walls and floors around them. It goes with the full Recommended picture. On an M6 at 2560 × 1440 it costs no measurable graphics time. It takes effect at the next start.
-- **Ray Tracing** (Off / Light / Standard / Full): traces rays on the GPU for the shadows of the sun, for the soft shade where things meet, and for what each surface reflects of its surroundings, by its own material: polished stone, ice and metal catch the light, and damp places such as sewers and catacombs more than dry ones such as the desert and the Tombs. *Standard* adds the shadows of characters, and *Full* the shadows of fire and other nearby lights. All of it shows only on what is already lit, so the dark stays as dark as it was. It changes at once, with no restart. Recommended turns it on where this Mac can hold it ([What Recommended picks](#what-recommended-picks)); the presets leave it alone. *Full* takes about 5 to 11 ms more GPU time per drawn frame at 2560 x 1440 on an M6, measured with Frame Generation and Temporal at full clock (town +6.4, the wild +5.3, the Cathedral +11.3, one run each), *Standard* about 7 ms and *Light* about 5.6 in the Cathedral. It needs a chip with hardware ray tracing (M3 and later): on any other, only Off can be chosen.
-- **Frame Drops** (Lower 3D Res / Keep 3D Res): with *Lower*, the game lowers its 3D resolution on its own when frames drop, by up to three steps (at most to about 75–80% of the 3D Resolution set, and never below 50%), and brings it back up afterwards; *Keep* always renders at the 3D Resolution set. On a Mac its default comes with Recommended: *Lower* when the Recommended picture is the light one or is close to what the Mac's graphics chip is estimated to carry (above 85% of the estimate), otherwise *Keep* (with headroom, the rare drops are short stutters that a lower 3D resolution doesn't fix). Frame Drops follows that default until you pick the other value. iPhone and iPad have no such row: the 3D resolution stays where it is set.
-- **3D Resolution** (100% / 85% / 75% / 67% / 50%) lowers only the 3D world; the interface and text stay at the Resolution above. MetalFX Temporal brings the world back to full size. It works with every Resolution, and Recommended uses it with Native: at 75% on a 2560-wide screen the world is drawn at 1920 while the interface stays at 2560. At 100% the world is drawn at 99%, so that Temporal has a step to work in. MetalFX enlarges the world once: when the 3D Resolution is below 100% and the picture is also enlarged at the last step (a fixed Resolution smaller than the screen, or a screen past Native's limit), that last step is a plain stretch. It changes as soon as you press Apply.
-- **Graphic Presets**: *Recommended* is what the App works out for this Mac: at its first launch, and again at a launch after the main screen, its display setting or its frame rate changed, or on another Mac. It reads the graphics chip (the M or A generation and tier in the GPU's name, and the GPU's core count), the picture at Native, how much the picture is enlarged into the screen and the screen's frame rate; the App's log has a line beginning `[dm] picture:` with what it read and why it chose. Every Mac gets 16x filtering. Temporal and Frame Generation stay on, so the picture is what gives way: the App takes Native with the highest 3D Resolution, down to 50%, at which the chip's estimated GPU speed carries the full picture (Environment Shadows, Ultra shadows) with what they cost; else the light picture (no environment shadows, Standard shadows) at Native; else, when even that is too heavy for the screen, the widest fixed resolution that fits, with the 3D at 100% and the present enlarging it with MetalFX (1600, 1920 or 2560, up to three quarters of the screen's width, 2560 only for a chip at least half as fast as an M6), with the full picture if it fits and the light one if not. The estimate counts the enlargement into the screen, and the frame rate: a 144 Hz screen runs the game at 72 fps, so it gets a lighter picture than a 60 Hz one. A Mac with an iPhone chip (the MacBook Neo) keeps the iPhone's shadows (no environment shadows, Standard shadows) whatever its speed, until one is measured. Frame Drops' default is chosen with it (see Frame Drops). [What Recommended picks](#what-recommended-picks) has examples. The estimate rests on public GPU benchmarks per chip, anchored on an M6; nothing slower than an M6 has been measured. When Recommended is worked out again (a new version of the App, another screen or another Mac), you move to the new one if your graphics settings were still on the old one; settings you changed stay. Display Mode and Color aren't part of Recommended: the first launch and Default set full screen and Accurate color, but choosing a preset leaves them alone, and a window or Vivid color still counts as Recommended. *Performance* is 1600 × 900 with the 3D at 100%, no environment shadows, Standard shadows and Standard environment detail, and *Quality* Native with the 3D at 100%, 16x filtering, environment shadows, Ultra shadows and High environment detail. Choosing a preset fills in the rows; changing a row shows which preset matches, or *Custom*.
+- **Ray Tracing** takes effect when you apply the change. Light adds directional shadows, contact shading and material reflections. Standard adds character shadows. Full adds shadows from nearby lights, including fire, and traces an extra occlusion ray on Mac. Compare a stone wall, a wet floor or a group of characters around a torch. Open daylight can look much closer to the original. The Mac Performance and Quality presets preserve your ray tracing choice.
+- **Frame Drops** offers Lower 3D Res and Keep 3D Res. Lower lets the game reduce the world resolution during sustained frame drops and bring it back up after recovery. The interface keeps the same resolution. On Mac, Recommended selects Lower when rays are on or the estimated budget is tight. An explicit choice takes priority. Mobile devices can also respond to serious thermal pressure.
+- **3D Resolution** changes the world alone. The choices are 100%, 85%, 75%, 67% and 50%. For example, 75% at 2560 pixels wide draws a 1920-pixel world. The temporal scaler reconstructs detail at the chosen output size. At 100%, the renderer can use a slightly smaller input to stay inside the scaler’s supported range. If the output still needs enlargement, the final stretch uses bilinear filtering. Apply changes while playing.
+- **Graphic Presets** include Recommended, Performance and Quality. Performance uses a fixed 1600-pixel output with standard shadows and detail. Quality requests Native, Ultra shadows and High environment detail. Changes that no longer match a preset appear as Custom.
 - **Default** at the bottom of the panel puts the Display rows and the Graphics rows back to Recommended and Frame Drops to the default that comes with this Mac's Recommended (see Frame Drops); press Apply to keep it.
-- The settings live in `sw_video.txt` next to the App's saves (Frame Drops with the Extras options in `sw_custom.txt`). The App works out Recommended again when the main screen or the Mac changes, and moves you to it if you were on Recommended; delete `sw_video.txt` to start over from Recommended.
+- The settings live in `sw_video.txt` next to the App's saves (Frame Drops with the Extras options in `sw_custom.txt`). The App works out Recommended again when the launch display or the Mac changes, and moves you to it if you were on Recommended; delete `sw_video.txt` to start over from Recommended.
 
 ### What Recommended picks
 
-Temporal and Frame Generation cost more graphics time than they save at most sizes (on an M6 at full speed: 11.8 ms per drawn frame at 2560 × 1440, 23.9 ms at 3840 × 2160, out of 33.3), and most of it follows the size of the screen rather than the 3D Resolution, so on a slower Mac the picture gets smaller to make room. Only an M6 has been measured; every other Mac's line is an estimate from its benchmark speed. 8 GB Macs haven't been tried at all.
+Recommended starts with the display that opens the game. The app remembers a move to a different monitor and falls back to the main display if that monitor is unavailable. A change of display mode, aspect ratio or refresh rate can change the recommendation even when the Mac stays the same. To try the new recommendation after choosing Custom, select Recommended on the Video tab and apply it.
 
-**Ray Tracing** goes on where a drawn frame's estimated GPU time stays under 28.3 of its 33.3 ms, on a chip with hardware rays, with at least 16 GB (a precaution: nothing with less has been tried). The order is Full at 3D 100, 85 and 75%, then Standard at the same steps, then Light down to 67%, and the first that fits wins; on a fixed resolution, only at that resolution with the 3D at 100%. Costs were measured on the M6 and scale by Geekbench 7 Metal for the picture and Blender Open Data 4.5 Metal for the rays; a MacBook Air or Neo counts as 85% of that (a guess, for having no fan). With rays on, Frame Drops is set to lower the 3D for a while, in case the estimate is too kind to a Mac.
+Automatic ray tracing requires hardware support, at least 16 GB of memory and frame generation. At 60 displayed fps, each real frame has 33.3 ms. Recommended sets aside a third of that time for crowds, effects and uneven frame times. It tries Full rays first, then Standard and Light. Within each tier it favours the widest output that fits. Fanless Macs receive a lower estimated sustained budget. Frame Drops can lower 3D resolution during play while keeping the interface at the chosen output resolution.
 
-<details id="which-chips-get-ray-tracing"><summary>What each chip gets on its usual screen</summary>
+On a large display, producing and interpolating every pixel can cost more than the lighting. Recommended can choose a smaller output and scale it to the display. Full and Standard keep the interface at least two thirds as wide as the game's Native setting. Every automatic ray tier starts with a 3D scale that keeps at least half the Native width before temporal reconstruction.
 
-| Chip | GPU cores | Usual screen | Ray Tracing | 3D Resolution |
-|---|---|---|---|---|
-| M6 | 12 | 1440p display | Full | 100% |
-| M5 Ultra | 64 | 4K display | Full | 100% |
-| M5 Ultra | 80 | 4K display | Full | 100% |
-| M5 Max | 32 | 16-inch Pro | Full | 100% |
-| M5 Max | 40 | 16-inch Pro | Full | 100% |
-| M5 Pro | 16 | 14-inch Pro | Full | 100% |
-| M5 Pro | 20 | 14-inch Pro | Full | 100% |
-| M5 | 8 | 13-inch Air | Off | – |
-| M5 | 10 | 13-inch Air | Light | 67% |
-| M4 Max | 32 | 16-inch Pro | Full | 100% |
-| M4 Max | 40 | 16-inch Pro | Full | 100% |
-| M4 Pro | 16 | 14-inch Pro | Full | 85% |
-| M4 Pro | 20 | 14-inch Pro | Full | 85% |
-| M4 | 8 | 13-inch Air | Off | – |
-| M4 | 10 | 13-inch Air | Off | – |
-| M3 Ultra | 60 | 4K display | Full | 100% |
-| M3 Ultra | 80 | 4K display | Full | 100% |
-| M3 Max | 30 | 16-inch Pro | Full | 85% |
-| M3 Max | 40 | 16-inch Pro | Full | 100% |
-| M3 Pro | 14 | 14-inch Pro | Light | 67% |
-| M3 Pro | 18 | 14-inch Pro | Standard | 75% |
-| M3 | 8 | 13-inch Air | Off | – |
-| M3 | 10 | 13-inch Air | Off | – |
-| M2 Ultra | 60 | 4K display | Off (no hardware rays) | – |
-| M2 Ultra | 76 | 4K display | Off (no hardware rays) | – |
-| M2 Max | 30 | 16-inch Pro | Off (no hardware rays) | – |
-| M2 Max | 38 | 16-inch Pro | Off (no hardware rays) | – |
-| M2 Pro | 16 | 14-inch Pro | Off (no hardware rays) | – |
-| M2 Pro | 19 | 14-inch Pro | Off (no hardware rays) | – |
-| M2 | 8 | 13-inch Air | Off (no hardware rays) | – |
-| M2 | 10 | 13-inch Air | Off (no hardware rays) | – |
-| M1 Ultra | 48 | 4K display | Off (no hardware rays) | – |
-| M1 Ultra | 64 | 4K display | Off (no hardware rays) | – |
-| M1 Max | 24 | 16-inch Pro | Off (no hardware rays) | – |
-| M1 Max | 32 | 16-inch Pro | Off (no hardware rays) | – |
-| M1 Pro | 14 | 14-inch Pro | Off (no hardware rays) | – |
-| M1 Pro | 16 | 14-inch Pro | Off (no hardware rays) | – |
-| M1 | 7 | 13-inch Air | Off (no hardware rays) | – |
-| M1 | 8 | 13-inch Air | Off (no hardware rays) | – |
-| A18 Pro (MacBook Neo) | 5 | MacBook Neo | Off | – |
+#### External displays and Mac mini
 
-A MacBook Air's screen at its default setting counts for the base chips, a 14- or 16-inch MacBook Pro's for Pro and Max, and a 4K display for Ultra; the M6 is the measured Mac mini on a 2560 × 1440 display. Another screen gives another result. M1 and M2 chips have no hardware rays: only Off can be chosen.
+Read each cell as **output width · 3D scale · ray tracing**. The column labels are macOS backing pixels at 60 Hz, including any system scaling. A 4K panel that currently draws at 2560 × 1440 uses the second column of results. The 100% setting can use a slightly smaller input for the temporal pass. The profile assumes at least 16 GB and support for temporal upscaling and interpolation.
+
+| GPU and cores | 1920 × 1080 | 2560 × 1440 | 3440 × 1440 | 3840 × 2160 | 5120 × 2880 | 6016 × 3384 |
+| --- | --- | --- | --- | --- | --- | --- |
+| M1 (8) | 1920 · 100% · Off | 2560 · 50% · Off | 1920 · 100% · Off | 1920 · 100% · Off | 1920 · 100% · Off | 1920 · 100% · Off |
+| M2 (10) | 1920 · 100% · Off | 2560 · 100% · Off | 3440 · 67% · Off | 1920 · 100% · Off | 1920 · 100% · Off | 1920 · 100% · Off |
+| M2 Pro (16) | 1920 · 100% · Off | 2560 · 100% · Off | 3440 · 100% · Off | 3840 · 75% · Off | 3840 · 75% · Off | 3840 · 75% · Off |
+| M4 (10) | 1920 · 85% · Standard | 1920 · 85% · Standard | 2560 · 75% · Light | 1920 · 100% · Light | 2560 · 100% · Off | 2560 · 100% · Off |
+| M4 Pro (16) | 1920 · 100% · Full | 2560 · 85% · Full | 3440 · 75% · Full | 2560 · 85% · Full | 2560 · 85% · Full | 2560 · 85% · Full |
+| M4 Pro (20) | 1920 · 100% · Full | 2560 · 100% · Full | 3440 · 85% · Full | 2560 · 100% · Full | 2560 · 100% · Full | 2560 · 100% · Full |
+| M5 (10) | 1920 · 100% · Full | 1920 · 100% · Full | 2560 · 85% · Full | 2560 · 85% · Standard | 2560 · 85% · Standard | 2560 · 75% · Standard |
+| M6 (12) | 1920 · 100% · Full | 2560 · 85% · Full | 3440 · 75% · Full | 2560 · 85% · Full | 2560 · 85% · Full | 2560 · 85% · Full |
+
+The M6 Mac mini completed a half-hour [crowd test](../dm/verify/bench/README.md#crowds-lighting-and-sustained-play) with a 2560 × 1440 game surface. Short trials on that Mac also used different simulated display sizes with matching Metal drawables. These exercise GPU cost on one physical display. The other chips are estimates. Tests of the selection logic also cover 720p, 8K, 32∶9 and portrait geometry and refresh rates up to 240 Hz.
+
+<details id="which-chips-get-ray-tracing"><summary>Ray tracing estimates for typical displays</summary>
+
+| Chip | GPU cores | Backing pixels | Output pixels | 3D scale | Ray tracing |
+| --- | --- | --- | --- | --- | --- |
+| M6 | 12 | 2560 × 1440 | 2560 × 1440 | 85% | Full |
+| M5 Ultra | 64 | 3840 × 2160 | 3840 × 2160 | 100% | Full |
+| M5 Ultra | 80 | 3840 × 2160 | 3840 × 2160 | 100% | Full |
+| M5 Max | 32 | 3456 × 2160 | 3456 × 2160 | 100% | Full |
+| M5 Max | 40 | 3456 × 2160 | 3456 × 2160 | 100% | Full |
+| M5 Pro | 16 | 3024 × 1890 | 3024 × 1890 | 85% | Full |
+| M5 Pro | 20 | 3024 × 1890 | 3024 × 1890 | 100% | Full |
+| M5 | 8 | 2940 × 1838 | 1920 × 1200 | 85% | Light |
+| M5 | 10 | 2940 × 1838 | 2560 × 1600 | 67% | Light |
+| M4 Max | 32 | 3456 × 2160 | 3456 × 2160 | 85% | Full |
+| M4 Max | 40 | 3456 × 2160 | 3456 × 2160 | 100% | Full |
+| M4 Pro | 16 | 3024 × 1890 | 2560 × 1600 | 85% | Full |
+| M4 Pro | 20 | 3024 × 1890 | 3024 × 1890 | 75% | Full |
+| M4 | 8 | 2940 × 1838 | 2940 × 1838 | 50% | Off |
+| M4 | 10 | 2940 × 1838 | 2940 × 1838 | 85% | Off |
+| M3 Ultra | 60 | 3840 × 2160 | 3840 × 2160 | 100% | Full |
+| M3 Ultra | 80 | 3840 × 2160 | 3840 × 2160 | 100% | Full |
+| M3 Max | 30 | 3456 × 2160 | 2560 × 1600 | 100% | Full |
+| M3 Max | 40 | 3456 × 2160 | 3456 × 2160 | 85% | Full |
+| M3 Pro | 14 | 3024 × 1890 | 2560 × 1600 | 67% | Light |
+| M3 Pro | 18 | 3024 × 1890 | 2560 × 1600 | 85% | Standard |
+| M3 | 8 | 2940 × 1838 | 1920 × 1200 | 100% | Off |
+| M3 | 10 | 2940 × 1838 | 2940 × 1838 | 67% | Off |
+
+The base chips use a typical fanless panel size, Pro and Max use a MacBook Pro panel, and Ultra uses a 4K display. The M6 row is the Mac mini. M1 and M2 families keep ray tracing off. GPU and display overrides in automated tests exercise the recommendation code only. See the [stress test](../dm/verify/bench/README.md#crowds-lighting-and-sustained-play) for the separate gameplay checks.
 
 </details>
-
-Examples from the App's own model (the unit tests check it against `dm/host/tests/t_picrec_rt_cases.h`, every chip with hardware rays on its usual screen). Each row is at 16 GB or more. Built-in screens are at macOS's default display setting (a 13-inch MacBook Air looks like 1470 × 956, the M1 one 1440 × 900); external displays at the setting named, at 60 Hz unless the row says otherwise. Only the first row has been measured with rays, and only the first two without; the others are the model's estimate. *Full* is the full picture (Environment Shadows on, Ultra shadows); *light* has no environment shadows and Standard shadows. Every Mac also gets 16x filtering, and starts in full screen with Accurate color.
-
-| Mac | Screen | Picture | Ray Tracing |
-|---|---|---|---|
-| Mac mini, M6 (12-core GPU) | 2560 × 1440 display | Native, 3D 100%, full | Full |
-| Mac mini, M6 (12-core GPU) | 4K display, looks like 1920 × 1080 | Native, 3D 75%, full | Light |
-| Mac mini, M6 (12-core GPU) | 5K display, looks like 2560 × 1440 | Native (3840 × 2160, enlarged to the screen), 3D 100%, full | Off |
-| MacBook Pro 14-inch, M6 (12-core GPU) | built-in | Native, 3D 85%, full | Full |
-| MacBook Air 13-inch, M5 (10-core GPU) | built-in | Native, 3D 67%, full | Light |
-| MacBook Air 13-inch, M5 (8-core GPU) | built-in | Native, 3D 85%, full | Off |
-| Mac mini, M5 (10-core GPU) | 4K display, looks like 1920 × 1080 | Native, 3D 67%, full | Off |
-| MacBook Pro 14-inch, M4 Pro (20-core GPU) | built-in | Native, 3D 85%, full | Full |
-| Mac mini, M4 Pro (16-core GPU) | 4K display, looks like 1920 × 1080 | Native, 3D 75%, full | Standard |
-| MacBook Air 13-inch, M4 (10-core GPU) | built-in | Native, 3D 85%, full | Off |
-| MacBook Air 13-inch, M4 (8-core GPU) | built-in | Native, 3D 50%, full | Off |
-| MacBook Air 15-inch, M4 (10-core GPU) | built-in | Native, 3D 50%, full | Off |
-| iMac 24-inch, M4 (10-core GPU) | built-in 4.5K, looks like 2240 × 1260 | 2560 wide, enlarged by MetalFX, 3D 100%, light | Off |
-| MacBook Pro 14-inch, M3 Pro (14-core GPU) | built-in | Native, 3D 67%, full | Light |
-| MacBook Air 13-inch, M3 (8-core GPU) | built-in | 1920 wide, enlarged by MetalFX, 3D 100%, full | Off |
-| MacBook Air 13-inch, M3 (10-core GPU) | built-in | Native, 3D 67%, full | Off |
-| MacBook Air 13-inch, M2 (8-core GPU) | built-in | 1920 wide, enlarged by MetalFX, 3D 100%, full | Off |
-| MacBook Pro 14-inch, M1 Pro (14-core GPU) | built-in | Native, 3D 85%, full | Off |
-| MacBook Pro 14-inch, M1 Pro (16-core GPU) | built-in | Native, 3D 100%, full | Off |
-| MacBook Air 13-inch, M1 (8-core GPU) | built-in | 1600 wide, enlarged by MetalFX, 3D 100%, full | Off |
-| MacBook Air 13-inch, M1 (7-core GPU) | built-in | 1600 wide, enlarged by MetalFX, 3D 100%, light | Off |
-| Mac mini, M1 (8-core GPU) | 4K display, looks like 1920 × 1080 | 1600 wide, enlarged by MetalFX, 3D 100%, full | Off |
-| MacBook Neo | built-in | Native, 3D 50%, light | Off |
 
 ## Saves, logs and iCloud
 

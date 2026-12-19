@@ -1,0 +1,23 @@
+# Simulate the display inputs to an M4 mini. The choice must reach the actual
+# target and scaler even for a fixed output smaller than the backing store.
+name pic_mac_firstboot_mini_4k
+requires mac-app
+save warlock
+timeout 300
+env DM_TEST_VIDEO_FIRSTBOOT=1 "DM_TEST_GPU_NAME=Apple M4" DM_TEST_GPU_CORES=10 DM_TEST_RAM_GB=16 DM_TEST_SCREEN_PX=3840x2160 DM_TEST_DRAWABLE_PX=3840x2160 DM_TEST_SCREEN_HZ=60 "DM_TEST_PRODUCT=Mac mini" DM_GAME_SEED=305419896
+
+expect main_menu timeout=120
+enter_game
+sleep 12
+system_quit
+check no_red
+check no_red_log
+check event picture how=first res=1 up=2 s3d=0 fg=1 envd=1 envsh=1 shq=2 rt=1
+check event scale3d pct=99 tw=1901 th=1069 ow=1920 oh=1080
+check event mfx who=temporal op=build iw=1901 ih=1069 ow=1920 oh=1080
+check event rt_lighting level=1 ao=1 characters=0 local=0 reflections=1
+# The menu can use a spatial scaler before the first 3D frame. Require the
+# actual 4K canvas and the bypass at present once world scaling is active.
+check log_has "DM_TEST_DRAWABLE_PX: the canvas is 3840x2160 px"
+check log_has re="present: the 3D pass already used MetalFX" last="present: (the 3D pass already used MetalFX|MetalFX at the present)"
+check log_has "frame generation: interpolator .* built in"

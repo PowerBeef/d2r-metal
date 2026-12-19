@@ -27,9 +27,12 @@ For complete ABBA groups, `mean_ab` and `mean_ba` both express B minus A. One av
 
 ## Picture
 
-Runs default to **this Mac's Recommended picture in full screen** (`--picture rec`), the picture players get here; `--picture orig` keeps the host's own defaults in a window, as runs had before. The sets live in `dm/tools/picture.py`, which says how each key is pinned and how the sets differ:
-- `rec` on the `cli` backend pins every picture key through its forcing switch (Native `DM_GAME_RES=2560x1440`, 3D 100%, MetalFX Temporal `DM_MFXT` with `DM_AA_MODE=0`, Frame Generation `DM_FG`, 16x, Accurate colour, environment shadows, Ultra shadows, Frame Drops keep with `DM_3D_SCALE_DYN=0`) and adds `DM_TEST_FULLSCREEN_AT=1`. On `mac-app` it is `DM_TEST_VIDEO_FIRSTBOOT=1`: the test copy works out its own Recommended and starts full screen. Benchmarks run in front, so this is real full screen (the Space switch included); a background caller of the same set (a scenario, a golden shot) gets the emulated full screen of the same size.
-- `rec75` (the base M chips' 3D 75% with MetalFX) and `phone` (the iPhone 17 Pro's picture at 2622 × 1206) pin their sets the same way.
+The meaning of `--picture rec` depends on the backend. Always compare the same backend, output size and graphics configuration. The sets live in `dm/tools/picture.py`.
+
+- On `mac-app` the test app computes the current hardware and display recommendation on first boot and starts full screen.
+- On `cli` the same flag selects the historical 2560 × 1440 reference with a fixed 100% world setting (`DM_3D_SCALE_DYN=0`), temporal upscaling, frame generation, 16x filtering, accurate colour and Ultra shadows. Fixed fixtures stay comparable across changes to Recommended.
+- `rec75` and `phone` pin older reference images. The phone fixture renders on the Mac at 2622 × 1206 with a 50% world setting. Test current mobile settings on the physical device.
+- `--picture orig` keeps the host's defaults in a window.
 - `--env`, `--a-env` and `--b-env` win over the picture; a run that sets `DM_TEST_WINSIZE` or `DM_TEST_FULLSCREEN_AT` itself gets no full-screen switch.
 
 `{dir}` in an env value becomes the run's own folder, e.g. `DM_NVN_PASSGPU={dir}/passgpu.tsv`: one file per run and variant, beside its `host.log` and `nvn.tsv`.
@@ -65,6 +68,37 @@ python3 dm/tools/shown.py "$run/pace.shown" --hz 60
 The checker restores ticket order and expects a generated frame followed by a real frame for every source frame from the town marker up to the end marker. Only actual positive presentation times count toward FPS. Zero means a discard. Both frames must reach the screen to count toward `displayed_pairs`. A gap over 1.5 refreshes is late. The whole walk includes the gap at the field marker.
 
 A missing pair of records, repeated ticket, non-increasing display time, disturbed run or missing marker makes the trace unjudged. Each segment needs at least one fully displayed pair to measure interpolation. Inspect discards and the longest gaps even if the trace is complete. Never use this traced run in the untraced comparison.
+
+### Crowds, lighting and sustained play
+
+[graphics_stress.scn](graphics_stress.scn) starts with an isolated Warlock save, a fixed seed, first-boot graphics and real audio. The Den of Evil stresses indoor shadows. The Chaos Sanctuary combines fire, local lights and a dense group of enemies. The Throne of Destruction adds a different mix of geometry and characters. The QA character survives incoming attacks so the same short movement can repeat. Never use this fixture in a player's game.
+
+Use the versioned 1.0.35.0 checkout, its Python environment and an existing private QA build. Check storage on the output volume. Bring the game to the foreground and leave it there. Run one platform at a time. Keep screen capture, interactive input, Metal validation, profiling and other benchmarks out of the timed session.
+
+```sh
+dm/verify/bench/graphics_stress.sh mac-app
+dm/verify/bench/graphics_stress.sh mac-app 40
+dm/verify/bench/graphics_stress.sh mac-app 1 3840x2160
+```
+
+For a Mac mini or an external display, the optional size changes both the backing pixels used by Recommended and the size of the Metal drawable. Try 1920x1080, 2560x1440, 3440x1440, 3840x2160 and 5120x2880. Check `graphics.display_override_px` for the two matching measurements. The physical display and refresh rate stay unchanged. Report these as simulated display modes on the actual GPU.
+
+For a physical phone use a dedicated development bundle with cloud and app groups disabled. Confirm the user authorized the test, the test container has its own fixtures and the device is unlocked on USB. Set `DM_LOCAL_ENV` to the private QA profile with `DM_BUNDLE_ID`, `DM_DEVICE` and `DM_IOS_UDID`. Pass the expected QA bundle identifier separately. The launcher checks the match, takes the device lock, replaces any existing process of that QA bundle to pick up test controls, then copies the two measurement files from its container. The script never signs, installs or uninstalls an app.
+
+```sh
+dm/verify/bench/graphics_stress.sh device 1 "$QA_BUNDLE_ID"
+dm/verify/bench/graphics_stress.sh device 40 "$QA_BUNDLE_ID"
+```
+
+One round measures roughly 46 seconds across three areas. Forty rounds give about half an hour of gameplay. The runner checks area, life, pause state, monster records, lights and dropped events at each boundary. Monster records include NPCs and enemies outside the camera. Travel and spawning stay in the traces and outside the steady intervals. The device guard checks thermal readings before each short step. Serious or critical pressure, lost foreground or stale readings invalidate the run. Let the phone cool before retrying. Record power source, case, ambient conditions and whether iOS granted the sustained performance profile. iOS reports pressure levels without a temperature reading.
+
+During a phone session, `python3 dm/tools/graphics_stress.py thermal "$run"` reads the local log without interacting with the device. The snapshot includes the peak pressure, the first Fair sample, the number of Fair samples, the brightness range and power conditions. It remains unjudged even after a session stops. Compare runs at similar brightness and power. A missing reading, a brightness change above 2.5 percentage points, Low Power Mode or an unknown or changing battery state flags the completed run for review. Check `battery_states` for a transition between full and unplugged. Both states have zero charging samples.
+
+The continuous totals for each area include the interval between rounds. Use them for frame counts, long gaps and full-area cadence. The individual windows reveal short bursts and drift within the same scene. Real and generated frames count only after a display callback. Compare how many were discarded separately.
+
+Read `stress.json` under the printed private run folder. To rescore the same data, run `python3 dm/tools/graphics_stress.py report "$run"`. The default target is 30 rendered and 60 displayed frames per second. For a display with a different actual presentation cadence, record it and pass `--hz` explicitly. Keep those results separate. The report includes first and last windows per scene, actual MetalFX dimensions, jitter evidence, lighting tiers, power state where available and any instrumented load. A generated frame counts only when the presentation callback confirms it appeared. No completed trace means no performance verdict.
+
+The report exits 0 within budget, 1 for review, 2 for a command-line error and 3 for unjudged evidence. A window needs both rates within 1.5% of target or faster, no discarded frames, at most 0.5% late intervals and a 99th percentile interval no greater than 1.5 refreshes. A zero draw count or GPU p95 beyond 85% of the real frame budget also calls for review. Dynamic GPU clocks can lengthen GPU time even when cadence holds. Use the [headroom controls](#real-headroom) separately. Keep experiments with overrides or added load separate from default runs. Repeat short runs and compare cold and warm sessions before recommending a setting.
 
 ### First scene change
 

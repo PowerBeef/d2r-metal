@@ -17,6 +17,8 @@ int dm_scr_native_w(double w_px, double h_px, double aspect) {
     if (h_px > 0 && fit < pw) pw = fit;   // the picture's width on this screen: a screen wider than the picture shows it with side bars
     if (cap < pw) pw = cap;
     int w = (int)pw & ~1;
+    // Height rounds to the nearest even row. At the cap that last row can exceed the ray mask allocation.
+    if (w > 1600 && w * (round(w / aspect / 2) * 2) > DM_SCR_MAX_PX) w -= 2;
     return w < 1600 ? 1600 : w > 3840 ? 3840 : w;
 }
 

@@ -4,6 +4,8 @@ The launcher installs D2R Metal on your Mac from your own game files and keeps i
 
 ## What you need
 
+These instructions cover D2R Metal 2.2.0 for Mac. If you downloaded v2.1.0, [check the game update for that release](MAC.md#matching-the-game-update) before selecting files.
+
 - **A Mac with Apple silicon and macOS 27 or later.**
 - **Your own copy of the game:** the Nintendo Switch release of Diablo II: Resurrected with the Reign of the Warlock expansion, updated to **1.0.35.0**, dumped from your own console ([Getting your game files](GAME_FILES.md)).
 - **One of these:**

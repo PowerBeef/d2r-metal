@@ -68,10 +68,10 @@ for flag in ('DM_OVERLAY_MAC', 'DM_OVERLAY_IOS'):
     os.environ[flag] = '1'; layout = importlib.reload(layout)
     video = page_nodes(layout._custom_page(FAKE, 'video')[0]); extras = page_nodes(layout._custom_page(FAKE, 'extras')[0])
     assert not {'TouchVideo_upscale', 'TouchVideo_fps', 'TouchVideo_fg', 'TouchVideo_aa'} & set(video), flag   # Temporal and Frame Generation are always on, the game draws 30 and shows 60, and Temporal does the antialiasing
-    if flag == 'DM_OVERLAY_MAC':
-        w = video['TouchVideo_drops']
-        assert w['type'] == 'CarouselWidget' and w['fields']['states'] == ['dmVideoDropsLower', 'dmVideoDropsKeep'], (flag, w)
-    else: assert 'TouchVideo_drops' not in video, flag
+    w = video['TouchVideo_drops']
+    assert w['type'] == 'CarouselWidget' and w['fields']['states'] == ['dmVideoDropsLower', 'dmVideoDropsKeep'], (flag, w)
+    assert video['TouchVideo_rt']['fields']['states'] == ['dmVideoRtOff', 'dmVideoRtLight', 'dmVideoRtStandard', 'dmVideoRtFull'], flag
+
     assert not {'TouchCustom_q3d', 'TouchCustom_q3d_smooth'} & set(extras), flag
     assert [k for k, _ in layout._CUSTOM_ALL][1:] == [k for k in all_keys if k != 'q3d'], flag
     page_rows[flag] = [r[0] for r in layout._VIDEO if r[0] != 'hdr']
@@ -85,6 +85,7 @@ ckey = re.findall(r'(0|"\w+")', re.search(r'k_row_ckey\[NR\] = \{([^}]*)\}', vid
 assert len(ckey) == len(k_rows) and dict(zip(k_rows, ckey))['drops'] == '"q3d"', (k_rows, ckey)
 for flag, rows in page_rows.items():
     it = iter(k_rows); assert all(r in it for r in rows), (flag, rows, k_rows)
+assert page_rows['DM_OVERLAY_IOS'] == [r for r in k_rows if r not in ('mode', 's3d')], page_rows['DM_OVERLAY_IOS']
 assert page_rows['DM_OVERLAY_MAC'] == [r for r in k_rows if r != 'osz'], page_rows['DM_OVERLAY_MAC']   # Mac 页上全有 | the Mac page has every row but Picture Size, which is the phones'
 # Each selector has as many options as the host expects (dm_video.c car_ok refuses a selector whose count differs, and the row then does nothing):
 # a key's tiers (k_n, by k_keys; the phone's res has the five 3D-resolution tiers, kn), Graphic Presets 4, Frame Drops 2

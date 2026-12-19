@@ -860,7 +860,9 @@ _VIDEO = ((('mode', '@OptionsMenuDisplayMode', ('Windowed', 'Fullscreen'), 'dmVi
            ('aniso', '@AnisotropicFiltering', ('dmVideoAnisoGame', 'Anisotropy4', 'Anisotropy8', 'Anisotropy16'), None),
            ('envsh', '@dmVideoEnvShadows', ('dmVideoEnvShadowsOff', 'dmVideoEnvShadowsOn'), None),
            ('shq', '@dmVideoShadowQ', ('dmVideoShadowStd', 'dmVideoShadowHigh', 'dmVideoShadowUltra'), None),
-           ('envd', '@dmVideoEnvDetail', ('dmVideoShadowStd', 'dmVideoShadowHigh'), None)) if _VIDEO_IOS else ())
+           ('envd', '@dmVideoEnvDetail', ('dmVideoShadowStd', 'dmVideoShadowHigh'), None),
+           ('rt', '@dmVideoRt', ('dmVideoRtOff', 'dmVideoRtLight', 'dmVideoRtStandard', 'dmVideoRtFull'), 'dmVideoRtTip'),
+           ('drops', '@dmVideoDrops', ('dmVideoDropsLower', 'dmVideoDropsKeep'), 'dmVideoDropsTip')) if _VIDEO_IOS else ())
 _VIDEO_H = _CUSTOM_LINE_H * len(_VIDEO)
 _VIDEO_RESTART = {'res': 'TouchVideoResHint', 'osz': 'TouchVideoOszHint', 'envsh': 'TouchVideoEnvshHint', 'shq': 'TouchVideoShqHint', 'envd': 'TouchVideoEnvdHint'}   # rows applied at the next launch -> the name of their hint (dm_video.c hint)
 _CUSTOM_Y = [_CUSTOM_TITLE_H + sum(_CUSTOM_ROW_H[:i]) for i in range(len(_CUSTOM_ROW_H))]

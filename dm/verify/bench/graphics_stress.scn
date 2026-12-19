@@ -1,0 +1,57 @@
+# Exercise lighting, crowds and effects on the disposable Warlock fixture.
+# Exclude travel, spawning and shader warmup from the three steady windows.
+# Assert the resulting load. A successful spawn request alone proves nothing.
+name graphics_stress
+requires mac-app device
+save warlock
+timeout 270
+env DM_GAME_SEED=305419896 DM_TEST_KEEP_LIFE=1 DM_TEST_VIDEO_FIRSTBOOT=1 DM_AUDIO=1
+
+enter_game
+sleep 3
+goto a1_den settle=4
+spawn cls=19 count=14 dx=5 dy=4
+sleep 4
+expect_state area=8 monsters>=14 lights_point>=6 lights_unit>=2 hp>=1 timeout=8
+mark den
+stick 0.6 -0.2 frames=60
+stick -0.6 0.2 frames=60
+sleep 5
+sleep 5
+expect_state area=8 monsters>=14 lights_point>=6 lights_unit>=2 hp>=1 ev_dropped=0 timeout=3
+mark travel_chaos
+
+goto a4_chaos settle=4
+spawn cls=19 count=24 dx=5 dy=4
+spawn cls=5 count=18 dx=-6 dy=3
+sleep 4
+expect_state area=108 monsters>=80 lights_point>=20 lights_unit>=48 hp>=1 timeout=8
+mark chaos
+sleep 5
+stick 0.6 -0.2 frames=60
+stick -0.6 0.2 frames=60
+sleep 4
+sleep 4
+expect_state area=108 monsters>=80 lights_point>=20 lights_unit>=48 hp>=1 ev_dropped=0 timeout=3
+mark travel_throne
+
+goto a5_throne settle=4
+spawn cls=19 count=18 dx=-5 dy=-3
+spawn cls=5 count=12 dx=6 dy=3
+sleep 4
+expect_state area=131 monsters>=70 lights_point>=15 hp>=1 timeout=8
+mark throne
+stick -0.6 0.2 frames=60
+stick 0.6 -0.2 frames=60
+sleep 5
+sleep 5
+expect_state area=131 monsters>=70 lights_point>=15 hp>=1 ev_dropped=0 timeout=3
+mark end
+sleep 3
+quit
+check no_event game_leave
+check no_event panel name=FatalErrorPanel
+check event mfx who=temporal op=build
+check no_event mfx op=fail
+check no_red
+check no_red_log

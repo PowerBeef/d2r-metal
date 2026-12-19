@@ -17,6 +17,7 @@ typedef struct {
     int hw_rt;            // this GPU traces rays in hardware (nvn_rt.inc mtl_rt_supported)
     int ram_gb;           // the Mac's memory
     int fanless;          // a MacBook Air or Neo: a sustained load runs slower (front_mac.m)
+    int temporal;         // temporal scaler available independently of interpolation
 } dm_mac_spec;
 
 typedef struct {
@@ -36,6 +37,9 @@ typedef struct {
                           // load above 1, Frame Drops lowers the 3D for a while
 } dm_mac_rec;
 
+// Screen changes only need a restart when the effective settings would change.
+int dm_picrec_changes_picture(const dm_mac_rec *a, const dm_mac_rec *b);
+
 void dm_mac_recommend(const dm_mac_spec *s, dm_mac_rec *r);
 
 // Whether a run gets the real recommendation (dm_mac_recommend, front_mac.m): only the Mac App (app = DM_APP set), and a test copy
@@ -45,7 +49,7 @@ void dm_mac_recommend(const dm_mac_spec *s, dm_mac_rec *r);
 int dm_picrec_real(int app, int app_support, int test_firstboot);
 
 // rec_id: which machine a recommendation was worked out for, a hash of everything dm_mac_recommend reads (the GPU name, its cores, the Native size,
-// MetalFX, the present's enlargement, the frame rate). dm_video.c stores it with the recommendation and works Recommended out again at launch when it
+// MetalFX modes, aspect, hardware rays, memory eligibility, cooling, viewport enlargement and frame rate). dm_video.c stores it with the recommendation and works Recommended out again at launch when it
 // changes (another main screen, another display mode or refresh rate, another Mac). 32-bit FNV-1a over the name's bytes (NULL = ""), then cores,
 // out_w, out_h and mfx as 4 little-endian bytes each; then, only where they change the model's input, drw_w and drw_h (when the present enlarges
 // the picture, dm_picrec_enlarges) and the frame rate in hundredths (when it is not 60), 4 bytes each, so a plain 60 Hz machine keeps its id; the

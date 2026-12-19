@@ -21,12 +21,8 @@ Each Video-tab key and the switch that pins it:
   Display Mode (mode)                             FULLSCREEN below, kept apart because headless shots have no window
 
 The sets:
-  REC    this Mac's Recommended (a Mac mini M6 with a 12-core GPU on a 2560 x 1440 screen): the t_picrec row "Mac mini M6, 2560 display (measured)"
-         (Native 2560 x 1440, 3D 100%, environment shadows on, Ultra shadows, Frame Drops keep) plus what front_mac.m front_video_firstboot /
-         front_video_rec give every Mac (full screen, 16x, Accurate) and every chip with both (MetalFX Temporal, Frame Generation; the Anti-Aliasing
-         row reads SMAA, which Temporal replaces, so the mode byte is 0). The Mac App picks exactly this on this Mac: its log line reads
-         "picture: Apple M6 ..., 12 GPU cores ..., screen 2560x1440 ... -> Recommended Native 2560, 3D 100%, environment shadows on, shadows Ultra,
-         Frame Drops keep".
+  REC    pinned CLI reference from the original 2560 x 1440 M6 run. The 3D scale, Ultra shadows, temporal pass and frame generation
+         stay fixed for comparison with kept baselines. Use MAC_APP_REC for the live display and lighting recommendation.
   RECT   REC at the real frame rate (DM_FG off; players have no such choice). Frame generation changes nothing the game draws, only what the screen shows between: golden pictures use RECT
          (each frame is drawn the same) and dm/verify/motion_gate.py judges the frames in between.
   CONV   the conventional picture of a chip the system offers neither to, on this Mac: MetalFX's spatial scaler for the 3D pass, SMAA, the real frame rate.
@@ -35,16 +31,14 @@ The sets:
          the notch). Two deliberate differences: those Airs are 16:10 (2560 x 1600 below the notch), and REC75 keeps 2560 x 1440 so it compares
          with CONV; and their Frame Drops default is lower (q3d 0),
          while REC75 keeps the 3D scale fixed (DM_3D_SCALE_DYN=0), because a scale that moves can have no picture baseline.
-  PHONE  the iPhone 17 Pro's Recommended, drawn by the Mac host: its native 2622 x 1206, 3D 50% with MetalFX Temporal and Frame Generation (front_ios.m front_video_firstboot, front_video_rec),
-         16x and Accurate, and no environment-shadow or shadow-quality recommendation, so environment shadows off and the Switch's 2100 map. Frame Drops is off, as phones have none. It is the phone's
-         picture chain, not a phone capture: the Mac host lays out the interface for that size itself. golden.py shoots it at the real frame rate, as RECT.
+  PHONE  fixed Mac-rendered reference based on the earlier iPhone 17 Pro image. It pins 2622 x 1206 output, a 50% world, standard
+         shadows and a fixed 3D scale. Device performance and the current automatic settings require a real device session.
   MAC_APP_REC   the Mac App test copy takes this Mac's real Recommended at first boot and starts full screen by itself
   FULLSCREEN    the command-line host goes full screen one second after its window opens: real full screen in a front run (bench.py), emulated in
                 a background run (scenario.py's default for windowed runs: the off-screen window takes the screen's full-screen size, no Space switch)
 
-A change to Recommended (dm/host/dm_picrec.c, its cases in dm/host/tests/t_picrec_cases.h, front_video_firstboot or front_video_rec in front_mac.m
-or front_ios.m, dm_video.c's 3D-scale tables) updates this file in the same commit; test_picture.py ties them together.
-Standard library only.
+For a recommendation change, review test_picture.py and the live first-boot scenarios. Preserve fixed references unless deliberately
+renewing their baselines.
 """
 
 CONV = {

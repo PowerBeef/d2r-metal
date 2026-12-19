@@ -151,6 +151,7 @@ HLE_FORCE("_ZN2nn2oe20SetFocusHandlingModeENS0_17FocusHandlingModeE", "前后台
 // unless DM_TEST_Q3D=1 says so (s3_qmode), so an injection run steps on the Mac too.
 #include <TargetConditionals.h>
 #include "dm_s3lv.h"
+#include "dm_picios.h"
 // The scale of level lv and the deepest level for a configured value (dm_s3lv.h); floor_env = DM_3D_SCALE_FLOOR, 0 when unset
 static float s3_level_scale(float cfg, int lv) { return dm_s3_level_scale(cfg, lv); }
 static int s3_max_level(float cfg, float floor_env) { return dm_s3_max_level(cfg, floor_env); }
@@ -313,7 +314,7 @@ __attribute__((weak)) int mtl_fg_active(void) { return 0; }
 __attribute__((weak)) int mtl_link_active(void) { return 0; }
 void dm_3d_scale_feed(double iv_ms) {   // 出图线程每帧调（diag.c dm_perf_present 转来）：实际上屏间隔 ms，−1 = 被丢弃，0 = 无读数 | called by the present thread every frame (forwarded from diag.c dm_perf_present): actual present interval in ms, −1 = dropped, 0 = no reading
     s3_feed_state *f = &g_s3f; scale3d_ctl *c = &f->c;
-    if (f->on < 0) { const char *e = getenv("DM_3D_SCALE_DYN"), *j = getenv("DM_3D_SCALE_DYN_INJECT"); f->on = !(e && !strcmp(e, "0")) && !getenv("DM_THERMAL_NOFALLBACK") && (!DM_PHONE || j);
+    if (f->on < 0) { const char *e = getenv("DM_3D_SCALE_DYN"), *j = getenv("DM_3D_SCALE_DYN_INJECT"); f->on = !(e && !strcmp(e, "0")) && !getenv("DM_THERMAL_NOFALLBACK");
         if (j) f->inj_rel = s3_inject_parse(j, &f->inj0, &f->inj1);
         const char *fe = getenv("DM_3D_SCALE_FLOOR"); f->fl = fe ? strtof(fe, NULL) : 0;   // a deeper floor for device sweeps (dm_s3_max_level); 0 = the levels of dm_s3lv.h
         f->cfg_at = s3_cfg(); c->max_level = s3_max_level(f->cfg_at, f->fl);
@@ -359,7 +360,17 @@ static void scale3d_tick(void) {
     if (!main) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i];
     float want_cfg = s3_cfg();   // 每拍读：手机选项页改了 3D 清晰度，下一拍就按新值重建 3D 目标 | read every tick: when the phone options page changes the 3D resolution, the 3D targets are rebuilt at the new value on the next tick
     // The Frame Drops level: 0 = the configured value, k = its k-th level below it (dm_s3lv.h)
-    int lv = atomic_load(&g_scale3d_level); float dyn = s3_level_scale(want_cfg, lv);
+    int lv = atomic_load(&g_scale3d_level);
+#if DM_PHONE
+    // Keep the drop controller's history independent of a temporary heat limit.
+    // Read on the game thread so the lower bound takes effect even during holds.
+    int pressure = dm_ios_pressure();
+    if (pressure && (!g_s3_env || pressure >= 2)) {
+        int floor = dm_picios_floor(lv, s3_max_level(want_cfg, 0), pressure, s3_qmode() == 1);
+        lv = floor;
+    }
+#endif
+    float dyn = s3_level_scale(want_cfg, lv);
     float want = dm_nvn_ruler_truth() ? 1.0f : dyn;
     // At 100% the game has no upscale pass, and the temporal scaler (nvn_mv.inc) takes that pass's place: 99% is too small a step to see, and the scaler then antialiases
     if (want >= 1.0f && !dm_nvn_ruler_truth() && dm_video_temporal_active()) want = 0.99f;

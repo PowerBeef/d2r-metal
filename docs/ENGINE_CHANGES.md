@@ -808,6 +808,20 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Status:** confirmed
 - **Covers:** none
 
+### EC-060 Display and thermal budgets for temporal lighting
+
+- **Layer:** replay layer
+- **Engine:** The original scene supplies depth, camera transforms, surfaces and light lists. Display pacing and Apple hardware capabilities are host concerns.
+- **Ours:** Validate reflection hits against current depth in the current camera and sample the previous colour target in its own camera. Reject discontinuous history, fade boundary hits and check the allocated mask capacity. Full on Mac uses two occlusion rays with stronger contact shadows and reflections. Mobile Light limits animated occluders to the centre. MetalFX validates both content axes against device limits and restarts temporal history after fallback. The initial picture accounts for viewport, cadence, GPU, cooling and memory. The mobile thermal controller limits live cost without changing saved settings.
+- **Why:** Reduce edge artefacts, bound writes to the lighting buffer and leave room for dense scenes at a 30 to 60 fps target.
+- **Setting:** Recommended, 3D Resolution, Picture Size, Frame Drops, Ray Tracing
+- **Switch:** DM_RT, DM_RT_AO, DM_RT_AO_CHARS, DM_RT_AO_R, DM_RT_AO_P, DM_RT_REFL_K, DM_THERMAL_NOFALLBACK
+- **Test:** t_picrec, t_picios, t_video_phone, t_screen_mac, graphics_stress, dm/tools/test_graphics_stress.py, mac_firstboot_mini_4k
+- **Commit:** the commit that adds this row
+- **Measured:** On 19 December 2026 the M6 Mac mini drew 2176 × 1224 into 2560 × 1440 with Full lighting. Matched classic and traced runs reported zero Metal API validation messages. Two movement samples covered 240 frames with no white-patch candidates outside the HUD. On the iPhone 17 Pro an earlier full-size 67% RT trial reached serious thermal pressure after about 12½ minutes. See [the roadmap](ROADMAP.md#current-work) for sustained results and limits. Other hardware profiles are estimates.
+- **Status:** confirmed
+- **Covers:** none
+
 ## Metal 4
 
 The port runs only on Metal 4 (macOS and iOS 27 and later, decided 2026-10-27). The encoder macros at the top of `nvn_mtl.m` name the Metal 4 types.
@@ -819,7 +833,7 @@ The port runs only on Metal 4 (macOS and iOS 27 and later, decided 2026-10-27). 
 - **Tile work:** load, store and pass merging (EC-049). There are no heaps, memoryless targets, indirect command buffers, mesh or tile shaders.
 - **Pipelines:** still built through the device path, warmed in the background (EC-050); an effect's missing pipeline is built off the frame while its draws wait (EC-057). `MTL4Compiler` is used only for MetalFX.
 - **MetalFX:** the spatial and temporal scalers and the frame interpolator, using the 27 systems' matrices, which suit the orthographic world camera (EC-039 to EC-042).
-- **Ray tracing:** Mac only. Acceleration structures built with Metal 4 commands, compute kernels for the traces, and no ray tracing code in fragment shaders (EC-034 to EC-038).
+- Metal 4 builds the ray tracing acceleration structures on supported Macs and mobile devices. Compute kernels trace the rays and fragment shaders sample the lighting masks (EC-034 to EC-038 and EC-060).
 - **Timing:** `MTL4CounterHeap` for per-pass timestamps. Whole-frame GPU time can't rank costs on a fast Mac, so compare pass sums, energy and slow frames.
 
 ## Tried and rejected

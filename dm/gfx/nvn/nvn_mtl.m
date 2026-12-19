@@ -3947,15 +3947,23 @@ static void bind_args(__unsafe_unretained id en, int nvn_stage, int metal_vertex
 // viewport_inverse f4, viewport_size f4, frag_scale_count i32, render_scale f32[73]..., each field aligned to 16 bytes) and the all-0 driver constant segment (64 KB = the upper bound declared by shaders)
 // Past the part Ryujinx's layout uses, what ray tracing hands every forward shader (nvn_rt.inc, dmsh_rules.py rt_shadow_hook): at 2048 {on, width, height}, at 4096 the mask, one byte a pixel
 int rtx_want(void);
-#if TARGET_OS_IPHONE
-static size_t rtx_mask_bytes(void) { return getenv("DM_RT") ? 4096 + (size_t)2868 * 2064 * 5 : 65536; }   // no Ray Tracing row there yet: measuring only
-#else
 int mtl_rt_supported(void);
-static size_t rtx_mask_bytes(void) { return mtl_rt_supported() ? 4096 + (size_t)3840 * 2160 * 5 : 65536; }   // the widest picture: the mask, the occlusion, the local lights and the reflections (four channels at half the size each way) and the characters' mask. Pages nothing writes to cost nothing
-#endif
+// The shared buffer may be bound before the player enables RT. Both platforms
+// need room for the live setting, even without a diagnostic override. Match
+// the four planes, full-resolution key and alignment gap checked by rtx_frame.
+static size_t rtx_mask_bytes(void) {
+    return mtl_rt_supported() ? 4096 + 256 + (size_t)3840 * 2160 * 5 : 65536;
+}
 static id<MTLBuffer> support_buf(void) {
     static __strong id<MTLBuffer> b; if (b) return b;
-    b = [g_dev newBufferWithLength:rtx_mask_bytes() options:MTLResourceStorageModeShared]; res_add(b);   // 新建即全 0 | All 0 when newly created
+    size_t size = rtx_mask_bytes();
+    b = [g_dev newBufferWithLength:size options:MTLResourceStorageModeShared];
+    if (!b && size > 65536) {
+        MLOG("【红】ray tracing: lighting buffer unavailable, keeping the base shader constants");
+        b = [g_dev newBufferWithLength:65536 options:MTLResourceStorageModeShared];
+    }
+    if (!b) { MLOG("【红】cannot allocate shader constants"); return nil; }
+    res_add(b);
     const int render_scale_off = 192;   // MSL 布局实测：alpha_test 0、is_bgra[8] 16、viewport_inverse 144、viewport_size 160、frag_scale_count 176、render_scale float4[73] 192（取 .x） | Measured MSL layout: alpha_test 0, is_bgra[8] 16, viewport_inverse 144, viewport_size 160, frag_scale_count 176, render_scale float4[73] 192 (take .x)
     for (int i = 0; i < 73; i++) *(float *)((uint8_t *)b.contents + render_scale_off + 16 * i) = 1.0f;
     return b;
@@ -7771,7 +7779,8 @@ static int mfx3d_encode(id<MTLTexture> src, NSUInteger cw, NSUInteger ch, NSUInt
     RPD *rp = [RPD new]; attach(rp.colorAttachments[0], R.rt.color[0], &R.rt.cview[0], R.rt.has_cview[0], 1);
     id<MTLTexture> dst = rp.colorAttachments[0].texture; if (!dst) return 0;   // a format view has its base's size
     NSUInteger ow = (NSUInteger)llround(vp.width), oh = (NSUInteger)llround(vp.height);
-    int temporal = mt_ready(src, dst.pixelFormat, ow, oh, cw);
+    int temporal = mt_ready(src, dst.pixelFormat, ow, oh, cw, ch);
+    if (!temporal) g_mt.reset = 1;   // never resume from colour older than the velocity field
     if (!temporal && !mfx3d_ready(aw, ah, ow, oh, cfg)) return 0;
     id<MTLRenderPipelineState> pso = temporal ? g_mt.wb : mfx3d_pso(dst.pixelFormat); if (!pso) return 0;
     rp_end();
@@ -8005,10 +8014,19 @@ static double fgp_plan(uint64_t frame, int real) {   // when this frame's genera
 static double fg_mindur(void) { static double v; if (!v) { const char *e = getenv("DM_FG_MINDUR"); int p = e ? atoi(e) : 90; v = (p > 0 && p <= 100 ? p : 90) / 100.0; } return v; }
 // DM_LINK_TRACE's <file>.shown: for each present, whether it was a generated frame, the time the link asked for and the time it really reached the screen (0 = the system discarded it). Presented handlers run one at a time
 static void link_shown(uint64_t ticket, int gen, double target, double shown, uint64_t frame) {
-    static FILE *f; static int tried; if (!tried) { tried = 1; const char *e = getenv("DM_LINK_TRACE"); if (e && *e) { char p[1024]; snprintf(p, sizeof p, "%s.shown", e); f = fopen(p, "w"); } }
+    // A test app can exit with _exit. Keep its final presentation record intact even between flush intervals.
+    static FILE *f; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *e = getenv("DM_LINK_TRACE");
+        if (e && *e) {
+            char p[1024];
+            int n = snprintf(p, sizeof p, "%s.shown", e);
+            if (n > 0 && (size_t)n < sizeof p) f = fopen(p, "w");
+            if (!f || setvbuf(f, NULL, _IOLBF, 0)) MLOG("【红】could not open a line-buffered presentation trace");
+        }
+    });
     if (!f) return;
     fprintf(f, "%llu\t%d\t%.6f\t%.6f\t%llu\n", (unsigned long long)ticket, gen, target, shown, (unsigned long long)frame);
-    if (ticket % 120 == 0) fflush(f);
 }
 // The hang recorder's present marks (heap and slots defined before present_encode_m4, which writes the mark): one timestamp per present slot
 // (ticket % 3), written once the present's draw has run, so only once the queue's wait for its drawable was over. The slot's last command buffer has

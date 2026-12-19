@@ -1,4 +1,4 @@
-// The iPhone's and iPad's Recommended Picture Size, from the chip. The 3D is at 50% on every device; what gives way on a slower chip is the size of the picture,
+// The iPhone's and iPad's Recommended Picture Size, from the chip. The reference model uses 50% 3D. On a slower chip first reduce the size of the picture,
 // since the upscaler, the frame interpolator and the interface work at that size.
 // 1. Cost: measured on an iPhone 17 Pro at 3D 50% (2026-11-06; own GPU time by the DM_TEST_LOAD method, as the GPU otherwise fills whatever time it has):
 //    2622 x 1206 23.5 ms, 1952 x 900 13.7, 1640 x 754 10.2, 1568 x 720 9.3, 1280 x 590 7.1. They fit 1.4 + 7.0 ms per megapixel.
@@ -67,7 +67,41 @@ int dm_picios_tier(const dm_ios_spec *s) {
     for (int t = DM_OSZ_FULL; t < DM_OSZ_LOW; t++) { dm_picios_size(w, h, t, o); if (dm_picios_ms(s, o[0] * (double)o[1] / 1e6) <= budget) return t; }
     return DM_OSZ_LOW;
 }
+// Budget the output stages separately. High (75% per axis) at 67% 3D keeps
+// roughly the same world pixels as Full at 50% with 44% fewer output pixels.
+// A phone charging over USB reached serious under sustained Full / 67% / RT.
+// Other devices are estimates. Missing capability or memory data cannot opt in.
+dm_ios_rec dm_picios_recommend(const dm_ios_spec *s) {
+    dm_ios_rec r = { .osz = dm_picios_tier(s), .res = 4 };
+    int score = dm_picios_score(s);
+    if (!s->fg || !s->temporal || !score || s->ram_gb < 7 || score < 34000) return r;
+    unsigned w = s->w > s->h ? s->w : s->h, h = s->w > s->h ? s->h : s->w;
+    if (!w || !h) return r;
+    // Leave room for effects, larger shadow textures and the higher detail scene.
+    int rays = s->hw_rt && s->ram_gb >= 10 && score >= REF_SCORE;
+    double budget = rays ? 16.0 : 18.0;
+    for (int t = r.osz; t <= DM_OSZ_LOW; ++t) {
+        unsigned o[2]; dm_picios_size(w, h, t, o);
+        double ms = dm_picios_ms(s, o[0] * (double)o[1] / 1e6);
+        if (ms > budget) continue;
+        r.osz = t;
+        r.detail = r.shadows = r.quality = 1;
+        if (rays) {
+            // Phones have less room for sustained animated geometry than tablets.
+            r.rt = !pad(s) ? 1 : score >= 60000 && s->ram_gb >= 15 ? 3 : 2;
+            r.res = 3;
+        }
+        break;
+    }
+    return r;
+}
 int dm_picios_id(const dm_ios_spec *s) {
     unsigned x = 2166136261u; for (const char *p = s->machine ? s->machine : ""; *p; p++) x = (x ^ (unsigned char)*p) * 16777619u;
+    const unsigned parts[] = {
+        s->w > s->h ? s->w : s->h, s->w > s->h ? s->h : s->w,
+        (unsigned)dm_picios_score(s), !!s->fg, !!s->temporal, !!s->hw_rt,
+        s->ram_gb >= 7, s->ram_gb >= 10, s->ram_gb >= 15
+    };
+    for (unsigned i = 0; i < sizeof parts / sizeof *parts; ++i) x = (x ^ parts[i]) * 16777619u;
     return (int)(x & 0xffffff);
 }

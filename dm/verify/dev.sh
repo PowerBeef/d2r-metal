@@ -153,7 +153,8 @@ if [ "$mode" = ci ] || [ "$mode" = quick ]; then
   fi
   git diff --check
   if [ "$mode" = quick ]; then exit; fi
-  scripts=(dm/verify/{dev,fork_gate,premerge}.sh dm/tools/re/re.sh dm/tools/{release_mac,launcher_app,extract_game,product}.sh)
+  scripts=(dm/verify/{dev,fork_gate,premerge}.sh dm/tools/re/re.sh dm/tools/{release_mac,launcher_app,extract_game,product}.sh
+           dm/verify/bench/graphics_stress.sh dm/ios/tools/scenario_launch.sh)
   for f in "${scripts[@]}"; do bash -n "$f"; done
   shellcheck -S warning "${scripts[@]}"
 fi
@@ -165,7 +166,7 @@ case "$mode" in
     done
     exit "$failed" ;;
   bench)
-    for t in dm/tools/test_{bench,bench_why,boothist,picture,shown}.py; do run_check "$(basename "$t")" python3 "$t"; done
+    for t in dm/tools/test_{bench,bench_why,boothist,picture,shown,graphics_stress}.py; do run_check "$(basename "$t")" python3 "$t"; done
     python3 dm/tools/scenario.py check dm/verify/bench/*.scn ;;
   mac|native)
     storage_check "$PWD" build
@@ -184,7 +185,8 @@ case "$mode" in
       run_check "t_framerec-$case_name" timeout 90 env MTL_DEBUG_LAYER=1 dm/gfx/tests/t_framerec "$case_name"
     done
     for t in dm/gfx/tests/test_*.py; do run_check "$(basename "$t")" timeout 90 python3 "$t"; done
-    for test in t_loader_weak t_events t_padmap t_map_guard t_aim_cone t_ctl t_oe t_video; do
+    for test in t_loader_weak t_events t_padmap t_map_guard t_aim_cone t_ctl t_oe \
+                t_screen_mac t_picrec t_picios t_video t_video_phone; do
       run_check "$test-build" make -C dm/host/tests "build/$test"
       run_check "$test" timeout 60 "dm/host/tests/build/$test"
     done

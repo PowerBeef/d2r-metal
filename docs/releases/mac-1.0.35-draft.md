@@ -2,6 +2,8 @@
 
 **This release needs the 1.0.35.0 Switch game update with Reign of the Warlock.** Still on 1.0.34.0? Choose **Play** to keep using your installed v2.1.0 game. You can update later. Updating the launcher itself leaves your installed game in place.
 
+This update is for Apple silicon Macs running macOS 27 or later. Download **D2R-Metal-Launcher-2.2.0.dmg** for a new installation.
+
 ## Before you switch
 
 Save and quit. Copy `~/Library/Application Support/D2R Mobile/` to a safe location before opening a character in the new version. Keep the copy until you are confident everything carried over. Your characters, stash and settings use the same location as before.
@@ -10,11 +12,15 @@ Save and quit. Copy `~/Library/Application Support/D2R Mobile/` to a safe locati
 
 - The launcher tells you which game files you need and lets you return to the installed game. An interrupted installation can reuse a completed import.
 - Startup handles a long graphics compilation queue more gracefully. The Mac renderer also starts compiling the ray tracing library earlier and fixes a synchronization problem during scene changes.
+- Recommended now chooses a rendering resolution using your GPU, available memory and display size. On high-resolution external screens, it can reduce the output resolution to leave time for lighting and frame generation. Reapply Recommended in Options → Video to try the new settings.
+- Full ray tracing adds stronger contact shadows and reflections. Compare wet stone, walls and torchlit interiors. The difference in open daylight is more subtle. Changes to depth sampling and screen edges help keep the lighting stable while you move.
 - Both PC repair buttons were checked with a saved character. Item durability and the remaining gold survived a restart.
 
 ## What we measured
 
-On an M6 at 2560 × 1440, the longest cold frame in three development runs fell from 458–493 ms to 152–179 ms after moving ray tracing setup work off the main path. A first-use hitch remains. These were sequential tests. In a separate matched town and field comparison, the 95th percentile stayed at 33.334 ms per rendered frame. A short windowed trace measured 59.87 displayed frames per second, half of them generated. These measurements describe the tested Mac and routes.
+On a 16 GB M6 Mac mini, Recommended rendered the world at 2176 × 1224 with Full ray tracing and used MetalFX temporal upscaling to produce a 2560 × 1440 picture. Across 30 minutes of measured combat scenes, we counted 54,719 rendered frames and 54,719 generated frames, about 60 displayed frames per second. There were 20 late intervals and no discarded frames. Other chip and display combinations are estimates.
+
+On the same Mac at 2560 × 1440, the longest cold frame in three development runs fell from 458–493 ms to 152–179 ms after moving ray tracing setup work off the main path. A first-use hitch remains. These were sequential tests. In a separate matched town and field comparison, the 95th percentile stayed at 33.334 ms per rendered frame. A short windowed trace measured 59.87 displayed frames per second, half of them generated. These measurements describe the tested Mac and routes.
 
 We could not reproduce the reported whole-texture flashes in the short visual checks. [Graphics error #1](https://github.com/PowerBeef/d2r-metal/issues/1) remains open.
 

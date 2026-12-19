@@ -217,16 +217,17 @@ $(B)/t_geom: t_geom.c ../dm_geom.h | $(B)
 $(B)/t_picios: t_picios.c t_picios_devices.h ../dm_picios.c ../dm_picios.h | $(B)
 	clang -O1 -Wall -Werror -I.. -o $@ t_picios.c ../dm_picios.c -lm
 
-$(B)/t_picrec: t_picrec.c t_picrec_cases.h t_picrec_fg_cases.h t_picrec_rt_cases.h ../dm_picrec.c ../dm_picrec.h ../dm_s3lv.h | $(B)
-	clang -O1 -Wall -Werror -I.. -o $@ t_picrec.c ../dm_picrec.c -lm
+$(B)/t_picrec: t_picrec.c t_picrec_cases.h t_picrec_fg_cases.h t_picrec_rt_cases.h ../dm_picrec.c ../dm_picrec.h ../dm_s3lv.h \
+              ../dm_geom.h ../dm_screen_mac.c ../dm_screen_mac.h ../../gfx/nvn/nvn_mfx_limits.h ../../gfx/nvn/nvn_pace.h | $(B)
+	clang -O1 -Wall -Werror -I.. -o $@ t_picrec.c ../dm_picrec.c ../dm_screen_mac.c -lm
 # the Mac build of dm_video.c (t_video.c includes dm_video.c; t_video_fe.c holds the front-end stubs: generic and front_mac.m on this M6)
-$(B)/t_video: t_video.c t_video_fe.c ../dm_video.c ../hle.h ../dm_renderer_layout.h ../dm.h | $(B)
+$(B)/t_video: t_video.c t_video_fe.c ../dm_video.c ../dm_picios.h ../hle.h ../dm_renderer_layout.h ../dm.h | $(B)
 	clang -O1 -Wall -Werror -Wno-unused-function -I.. -Wl,-dead_strip -o $@ t_video.c t_video_fe.c
 # dm_custom.c: Frame Drops follows its default unless the player picked the other value (custom_v 2), the Extras key bright
 $(B)/t_custom: t_custom.c ../dm_custom.c ../dm_custom.h ../hle.h ../dm.h | $(B)
 	clang -O1 -Wall -Werror -Wno-unused-function -I.. -Wl,-dead_strip -o $@ t_custom.c ../dm_custom.c
 # the phone build of dm_video.c (DM_PHONE=1 on the Mac; t_video_phone.c includes dm_video.c, the stubs mirror front_ios.m)
-$(B)/t_video_phone: t_video_phone.c t_video_phone_stubs.c ../dm_video.c ../hle.h ../dm_renderer_layout.h ../dm.h | $(B)
+$(B)/t_video_phone: t_video_phone.c t_video_phone_stubs.c ../dm_video.c ../dm_picios.h ../hle.h ../dm_renderer_layout.h ../dm.h | $(B)
 	clang -O1 -Wall -Werror -Wno-unused-function -DDM_PHONE=1 -I.. -Wl,-dead_strip -o $@ t_video_phone.c t_video_phone_stubs.c
 $(B)/t_widget: t_widget.c ../dm_widget.h | $(B)
 	clang -O1 -Wall -Werror -I.. -o $@ t_widget.c
@@ -316,7 +317,7 @@ $(B)/t_romfs_validate: t_romfs_validate.c ../romfs_validate.c ../romfs_validate.
 $(B)/t_hid_script: t_hid_script.c t_touch_tick_stub.c ../hle_hid.c ../dm_cursor.c ../dm_hud.c ../dm_hud.h ../touch_mac.c ../../ios/Sources/dm_touch_controls.c ../hle.h ../dm.h ../dm_input.h ../front.h | $(B) ../dm_prof.c
 	clang -O1 -Wno-unused-function -I.. -I../../ios/Sources -o $@ t_hid_script.c t_touch_tick_stub.c ../dm_cursor.c ../dm_hud.c ../touch_mac.c ../../ios/Sources/dm_touch_controls.c -lm ../dm_prof.c
 
-$(B)/t_oe: t_oe.c t_oe_stub.c ../hle_oe.c ../hle.h ../dm_renderer_layout.h ../dm.h ../dm_s3lv.h | $(B)
+$(B)/t_oe: t_oe.c t_oe_stub.c ../hle_oe.c ../dm_picios.h ../hle.h ../dm_renderer_layout.h ../dm.h ../dm_s3lv.h | $(B)
 	clang -O1 -Wno-unused-function -I.. -o $@ t_oe.c t_oe_stub.c
 
 $(B)/t_kbm: t_kbm.c ../dm_kbm.c ../dm_kbm.h

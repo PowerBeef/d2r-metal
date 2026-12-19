@@ -26,7 +26,7 @@
 #        gpu_ms is not in the defaults: on a fast Mac the GPU lowers its clock when it has room, so it is clock-scaled (--metrics gpu_ms.p50 still works)
 #   run / ab / regress --keep: a .keep file in the result folder, so workspace_prune.py never takes it
 #   {dir} in an env value (--env, --a-env, --b-env) becomes the run's own folder, e.g. DM_NVN_PASSGPU={dir}/passgpu.tsv: one file per run and variant
-#   run / ab / profile / regress --picture rec|orig|rec75|phone: the picture (dm/tools/picture.py). rec, the default, is this Mac's Recommended in full screen
+#   run / ab / profile / regress --picture rec|orig|rec75|phone: the picture (dm/tools/picture.py). rec uses live Recommended on mac-app and the fixed CLI reference in full screen
 #        (cli: every picture key pinned + DM_TEST_FULLSCREEN_AT=1; mac-app: the test copy's own Recommended); orig is the host's own defaults, windowed.
 #        --env / --a-env / --b-env win over it. The picture goes into bench.json / ab.json / regress.json and the ledger's route column (<route>@<picture>)
 #   Before each run the thermal state (Mac: pmset -g therm; wait while hot, at most --cool seconds) and Game Mode (gamepolicyctl) are checked and recorded in the result; last line RESULT {json}
@@ -737,7 +737,7 @@ def main(argv):
     rg.add_argument('--metrics', default='cpu_ms.p50,nvn_ms.p50,proc_cpu_ms.p50', help='comma-separated; gpu_ms is left out by default: on a fast Mac it is clock-scaled'); rg.add_argument('--cool', type=float, default=120); rg.add_argument('--keep', action='store_true', help='write .keep into the result folder')
     for sp in (r, b, pr, rg):
         sp.add_argument('--picture', default='rec', choices=('rec', 'rect', 'conv', 'orig', 'rec75', 'rec75t', 'phone'),
-                        help="rec (default): this Mac's Recommended in full screen (dm/tools/picture.py); orig: the host's own defaults, windowed; rec75 / phone: those sets")
+                        help="rec uses live Recommended on mac-app and a fixed 1440p reference on cli. orig keeps host defaults. See dm/tools/picture.py")
     for x in (r, b, pr, rg): x.add_argument('--redo', type=int, default=REDO, help=f'how many times a disturbed rep is redone in its slot before the benchmark is not judged (default {REDO})')
     a = ap.parse_args(argv)
     if a.cmd in ('run', 'ab', 'regress', 'headroom', 'profile'):

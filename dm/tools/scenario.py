@@ -392,7 +392,11 @@ class LaunchBackend:
             m = re.match(r'^PORT (\d+)$', line.strip())
             if m: port = int(m.group(1)); break
         if not port: self.stop(); raise ScenarioError(f'{self.name} launch failed: {lines[-1] if lines else "no output"} (see launch.log)')
-        return dmctl.Ctl(port, connect_timeout=90, log=os.path.join(self.run, 'port.log'), forwarded=self.name == 'device')
+        try:
+            return dmctl.Ctl(port, connect_timeout=90, log=os.path.join(self.run, 'port.log'), forwarded=self.name == 'device')
+        except (OSError, dmctl.CtlError) as exc:
+            hint = ' Check USB and unlock the phone.' if self.name == 'device' else ''
+            raise ScenarioError(f'{self.name} test port failed to connect. {exc}.{hint}') from exc
 
     def alive(self): return not self.ended and self._ask('alive', 30) == 'yes'
     def pid(self): return None   # iOS 包的 GPU 截帧走 Xcode | GPU capture of the iOS package goes through Xcode
@@ -432,6 +436,14 @@ class Runner:
     def __init__(self, path, backend_name, out, headless, metal=None, extra_env=None):
         self.path = path
         self.meta, self.steps, self.checks = parse(path)
+        self.thermal_guard = None
+        self.graphics_inputs = None
+        if self.meta['name'] in ('graphics_stress', 'graphics_soak'):
+            from graphics_stress import ThermalGuard, graphics_inputs
+            if backend_name == 'device':
+                self.thermal_guard = ThermalGuard()
+            inherited = {} if backend_name == 'device' else os.environ
+            self.graphics_inputs = graphics_inputs({**inherited, **self.meta['env'], **(extra_env or {})}, metal)
         self.meta['env'].update(extra_env or {})   # run --env: the command line wins over the scenario's own env
         if self.meta['front'] and 'DM_TEST_BGRUN' in (extra_env or {}): raise ScenarioError(f'{path}: front and --env DM_TEST_BGRUN contradict each other')
         stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -837,7 +849,14 @@ class Runner:
                 mark = self.cc.mark(); s = time.time(); self.marks.append(mark)
                 if st.get('only') and self.scheme_name() not in st['only']:
                     self.say(f"STEP {i:>2} skip         {st['line']}  → only in {','.join(st['only'])}"); tsv.write(f"{i}\t{st['line']}\tskip\t0\tonly {','.join(st['only'])}\n"); continue
-                try: r = self.do(st); ok, detail = True, r
+                try:
+                    if self.thermal_guard:
+                        try:
+                            self.thermal_guard.check(Path(self.run) / 'port.log', st['op'] == 'mark')
+                        except ValueError as e:
+                            raise ScenarioError(str(e)) from e
+                    r = self.do(st)
+                    ok, detail = True, r
                 except Unsupported as e: unsupported = f'step {i} ({st["line"]}): {e}'; self.say(f"STEP {i:>2} ⚪   {st['line']}  → {e}"); break
                 except (ScenarioError, dmctl.CtlError, dmctl.BadEvent, TimeoutError, OSError) as e: ok, detail = False, str(e)
                 dt = time.time() - s
@@ -894,6 +913,8 @@ class Runner:
         self.say(line)
         res = dict(name=name, backend=self.backend.name, verdict=verdict, reason=why, failed=fail, steps=self.records, checks=checks, dir=self.run, elapsed_s=round(time.time() - t0, 1),
                    bgrun=self.bgrun, disturbed=det['disturbed'] if self.front else [], front_by_user=det['front_by_user'], line=line)
+        if self.graphics_inputs is not None:
+            res['graphics_inputs'] = self.graphics_inputs
         with open(os.path.join(self.run, 'result.json'), 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
         return res, 0 if verdict == 'OK' else 1
 

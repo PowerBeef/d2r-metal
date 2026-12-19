@@ -1,5 +1,7 @@
 # Getting your game files
 
+This guide covers D2R Metal 2.2.0 for Mac. If you use the v2.1.0 launcher, [check which game update it needs](MAC.md#matching-the-game-update) first.
+
 **You must own the game.** This project only lets you run the Nintendo Switch release of Diablo II: Resurrected, which you have already bought, on your own Mac, iPhone or iPad. This repository does not contain any game files and never will. Do not ask others for game files or share them, and do not post game files or download links in issues or pull requests.
 
 ## Which files

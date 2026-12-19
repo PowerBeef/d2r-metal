@@ -23,9 +23,15 @@
 @interface RtBlas : NSObject { @public __strong id<MTLAccelerationStructure> as; uint64_t last, hash; NSUInteger tris, bytes; int built, chr, sized; float pos[3]; NSUInteger sz_tris; MTLAccelerationStructureSizes sz; } @end
 @implementation RtBlas @end
 enum { RT_NEW_PER_FRAME = 24, RT_WORLD = 1, RT_CHAR = 2, RT_MAX_INST = 8192, RT_CAP_BYTES = 32 << 20, RT_SCRATCH_BYTES = 96 << 20, RT_U_STRIDE = 512, RT_KEEP_FRAMES = 600, RT_KEEP_RADIUS = 70, RT_AS_MAX_MB = 256 };
-typedef struct { float ivp[16]; float iview[16]; float pvp[16]; float view[4]; float dir[4]; uint32_t size[2]; float bias, maxd; float ao_r, ao_cam[3], ao_pow; uint32_t ao_rays, ao_shift, tiles[2]; float l_src, l_stop, sun; uint32_t key_shift; float l_fill; float dir2[3], char_sun, refl_reach, dark; } rtx_u;
+typedef struct { float ivp[16]; float iview[16]; float pvp[16]; float vp[16]; float view[4]; float dir[4]; uint32_t size[2]; float bias, maxd; float ao_r, ao_cam[3], ao_pow; uint32_t ao_rays, ao_shift, tiles[2]; float l_src, l_stop, sun; uint32_t key_shift; float l_fill; float dir2[3], char_sun, refl_reach, dark; } rtx_u;
+_Static_assert(sizeof(rtx_u) <= RT_U_STRIDE - 16, "RT uniforms overlap the blur mask");
+_Static_assert(offsetof(rtx_u, view) == 256, "RT matrix layout differs from Metal");
 static struct {
-    int inited, bad; NSMutableDictionary<NSNumber *, RtBlas *> *blas;
+    uint64_t history_frame, history_ok, history_skipped;
+    MTLResourceID history_target;
+    float history_view[4];
+    uint32_t history_size[2];
+    int inited, bad, reported_level; NSMutableDictionary<NSNumber *, RtBlas *> *blas;
     __strong id<MTLBuffer> cap, scratch, inst, unif; __strong id<MTLAccelerationStructure> tlas; NSUInteger tlas_bytes; __strong id<MTLComputePipelineState> noppso, rpso, rbpso, cpso, kpso, kblurpso, aopso, blurpso, lpso, lblurpso, allpso; __strong id<MTLBuffer> aoraw, lraw, kraw, craw, rraw; __strong id<MTL4ArgumentTable> ct, bt;
     uint64_t built_frame, frames, built_blas, built_tris, reused, since; float cam[3]; float dir[3]; size_t as_bytes; float bias, ao_r, ao_p; int dir_logged, mode, ao_rays, ao_shift, ao_chars, local, key_shift; float l_src, l_stop, sun, l_fill, char_sun, char_dir[3], refl_reach, refl_k, refl_seen, dark; int show; int char_on, refl_on;
 } g_rtx;
@@ -40,11 +46,11 @@ int rtx_chars_traced(void) { return g_rtx.inited && !g_rtx.bad && RTX_CHAR_NOW()
 static const char *g_rtx_msl =
     "kernel void rt_nop(uint id [[thread_position_in_grid]]) {}\n"   // one thread, nothing: a timestamp after the structure builds lands on it (DM_NVN_PASSGPU rt_build)
     "#include <metal_stdlib>\n#include <metal_raytracing>\nusing namespace metal;\nusing namespace metal::raytracing;\n"
-    "struct U { float4x4 ivp; float4x4 iview; float4x4 pvp; float4 view; float4 dir; uint2 size; float bias; float maxd; float ao_r; packed_float3 ao_cam; float ao_pow; uint ao_rays; uint ao_shift; packed_uint2 tiles; float l_src; float l_stop; float sun; uint key_shift; float l_fill; packed_float3 dir2; float char_sun; float refl_reach; float dark; };\n"
+    "struct U { float4x4 ivp; float4x4 iview; float4x4 pvp; float4x4 vp; float4 view; float4 dir; uint2 size; float bias; float maxd; float ao_r; packed_float3 ao_cam; float ao_pow; uint ao_rays; uint ao_shift; packed_uint2 tiles; float l_src; float l_stop; float sun; uint key_shift; float l_fill; packed_float3 dir2; float char_sun; float refl_reach; float dark; };\n"
     "constant float bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};\n"
     "static float3 rt_world(constant U& u, uint2 id, float d) { float2 ndc = float2(2 * (id.x + 0.5 - u.view.x) / u.view.z - 1, 1 - 2 * (id.y + 0.5 - u.view.y) / u.view.w); float4 w = u.ivp * float4(ndc, d, 1); return w.xyz / w.w; }\n"
     // What was black last frame shows nothing whatever a ray finds, and most of a dungeon's picture is black: those pixels trace nothing
-    "static bool rt_dark(constant U& u, texture2d<float> last, uint2 fp) { return dot(last.read(min(fp, uint2(last.get_width() - 1, last.get_height() - 1))).rgb, float3(0.2126, 0.7152, 0.0722)) < u.dark; }\n"
+    "static bool rt_dark(constant U& u, texture2d<float> last, uint2 fp) { return u.dark > 0.0 && dot(last.read(min(fp, uint2(last.get_width() - 1, last.get_height() - 1))).rgb, float3(0.2126, 0.7152, 0.0722)) < u.dark; }\n"
     "kernel void rt_shadow(uint2 id [[thread_position_in_grid]], depth2d<float> dp [[texture(0)]], texture2d<float> last [[texture(2)]], constant U& u [[buffer(0)]], instance_acceleration_structure as [[buffer(1)]], device uchar *out [[buffer(2)]]) {\n"
     "  uint2 gs = u.size >> u.key_shift; if (id.x >= gs.x || id.y >= gs.y) return; uint at = id.y * gs.x + id.x; uint2 fp = id << u.key_shift; float d = dp.read(fp);\n"
     "  if (d <= 0.0 || rt_dark(u, last, fp)) { out[at] = 255; return; }\n"
@@ -78,11 +84,19 @@ static const char *g_rtx_msl =
     "  ray r; r.origin = p + n * u.bias; r.direction = dir; r.min_distance = 0; r.max_distance = u.refl_reach;\n"
     "  intersector<instancing> i; i.force_opacity(forced_opacity::opaque); auto h = i.intersect(r, as, 3);\n"
     "  if (h.type == intersection_type::none) { out[at] = o; return; }\n"
-    "  float3 q = r.origin + dir * h.distance; float4 c = u.pvp * float4(q, 1); float2 ndc = c.xy / c.w, uv = ndc * float2(0.5, -0.5) + 0.5;\n"
-    "  if (any(uv < 0.0) || any(uv > 1.0)) { out[at] = o; return; }\n"
-    "  float2 px = u.view.xy + uv * u.view.zw; uint2 hp = uint2(px); float dq = dp.read(min(hp, u.size - 1)); if (abs(dq - c.z / c.w) > 0.004) { out[at] = o; return; }\n"   // what the ray hit must be what the picture shows there: a hidden surface has no colour to give
-    "  float edge = min(min(uv.x, 1 - uv.x), min(uv.y, 1 - uv.y)) * 10.0, conf = clamp(edge, 0.0, 1.0) * (1 - h.distance / u.refl_reach);\n"
-    "  float3 col = min(last.sample(rt_mip, px / float2(u.size), level(0.0)).rgb, float3(16.0)) * conf;\n"
+    // The depth prepass is current, while the forward colour still belongs to the preceding view.
+    "  float4 q = float4(r.origin + dir * h.distance, 1); float4 prev = u.pvp * q, cur = u.vp * q;\n"
+    "  if (!(prev.w > 0 && cur.w > 0)) { out[at] = o; return; }\n"
+    "  float3 a = prev.xyz / prev.w, b = cur.xyz / cur.w; float2 flip = float2(0.5, -0.5);\n"
+    "  float2 uv = a.xy * flip + 0.5, now = b.xy * flip + 0.5;\n"
+    "  if (!(all(uv >= 0) && all(uv < 1) && all(now >= 0) && all(now < 1) && a.z > 0 && a.z <= 1 && b.z > 0 && b.z <= 1)) { out[at] = o; return; }\n"
+    "  float2 px = u.view.xy + uv * u.view.zw, hit = u.view.xy + now * u.view.zw;\n"
+    "  if (!(all(px >= 0) && all(px < float2(u.size)) && all(hit >= 0) && all(hit < float2(u.size)))) { out[at] = o; return; }\n"
+    "  float dq = dp.read(uint2(hit)); if (!(dq > 0 && abs(dq - b.z) <= 0.004)) { out[at] = o; return; }\n"
+    "  float2 fade = min(min(uv, 1 - uv), min(now, 1 - now));\n"
+    "  float conf = saturate(min(fade.x, fade.y) * 10.0) * saturate(1 - h.distance / u.refl_reach);\n"
+    "  float3 rgb = last.sample(rt_mip, px / float2(u.size), level(0.0)).rgb;\n"
+    "  if (!all(isfinite(rgb))) { out[at] = o; return; } float3 col = clamp(rgb, 0.0, 16.0) * conf;\n"
     "  out[at] = uchar4(uchar3(sqrt(col / 16.0) * 255.0 + 0.5), uchar(conf * 255)); }\n"
     "kernel void rt_ao(uint2 id [[thread_position_in_grid]], depth2d<float> dp [[texture(0)]], texture2d<float> last [[texture(2)]], constant U& u [[buffer(0)]], instance_acceleration_structure as [[buffer(1)]], device uchar *out [[buffer(2)]]) {\n"
     "  uint2 gs = u.size >> u.ao_shift; if (id.x >= gs.x || id.y >= gs.y) return; uint at = id.y * gs.x + id.x; uint st = 1u << u.ao_shift; uint2 fp = id * st; float d = dp.read(fp);\n"
@@ -154,7 +168,9 @@ __attribute__((weak)) int dm_video_rt_level(void) { return 3; }
 __attribute__((weak)) float dm_env_wetness(void) { return 0.0f; }   // the host's dm_video.c: how damp this place is
 __attribute__((weak)) float dm_env_ibl_intensity(void) { return 1.0f; }   // the host's dm_video.c: the iblIntensity this environment's artists set
 // Hardware ray tracing only: supportsRaytracing also answers yes on older chips, which do it in software
-int mtl_rt_supported(void) { static int c = -1; if (c < 0) { id<MTLDevice> d = MTLCreateSystemDefaultDevice(); c = [d supportsRaytracing] && [d supportsFamily:MTLGPUFamilyApple9]; } return c; }
+int mtl_rt_supported(void) { static dispatch_once_t once; static int supported;
+    dispatch_once(&once, ^{ id<MTLDevice> d = MTLCreateSystemDefaultDevice(); supported = [d supportsRaytracing] && [d supportsFamily:MTLGPUFamilyApple9]; });
+    return supported; }
 static int g_rtx_on;   // read at the start of each submission
 int rtx_want(void) { return g_rtx_on; }
 #if TARGET_OS_OSX
@@ -176,6 +192,17 @@ static void rtx_prewarm(void) {
     });
 }
 #endif
+// Strengthen contact shadows and polished surfaces only on the Mac Full tier.
+// Refresh when the live row changes, keeping explicit diagnostic overrides.
+static void rtx_lighting_defaults(void) {
+    int full = TARGET_OS_OSX && g_rtx_lv >= 3;
+    const char *rays = getenv("DM_RT_AO"), *reach = getenv("DM_RT_AO_R");
+    const char *power = getenv("DM_RT_AO_P"), *mirror = getenv("DM_RT_REFL_K");
+    g_rtx.ao_rays = rays ? atoi(rays) : full ? 2 : 1;
+    g_rtx.ao_r = reach ? (float)atof(reach) : full ? 4.5f : 4.0f;
+    g_rtx.ao_p = power ? (float)atof(power) : full ? 2.6f : 2.0f;
+    g_rtx.refl_k = mirror ? (float)atof(mirror) : full ? 1.12f : 1.0f;
+}
 static int rtx_init(void) {
     if (g_rtx.inited) return !g_rtx.bad; g_rtx.inited = 1;
     // These host pipelines are outside the game's warm-up counters.
@@ -194,7 +221,7 @@ static int rtx_init(void) {
     g_rtx.kpso = fn ? [g_dev newComputePipelineStateWithFunction:fn error:&e] : nil;
     { id<MTLFunction> fz = [lib newFunctionWithName:@"rt_nop"]; g_rtx.noppso = fz ? [g_dev newComputePipelineStateWithFunction:fz error:&e] : nil; }
     { id<MTLFunction> fk = [lib newFunctionWithName:@"rt_shadow_blur"]; g_rtx.kblurpso = fk ? [g_dev newComputePipelineStateWithFunction:fk error:&e] : nil; g_rtx.kraw = [g_dev newBufferWithLength:(NSUInteger)3840 * 2160 options:MTLResourceStorageModePrivate]; const char *kh = getenv("DM_RT_KEY_HALF"), *su = getenv("DM_RT_SUN"); g_rtx.key_shift = kh ? atoi(kh) > 0 : 1; g_rtx.sun = su ? (float)atof(su) : 0.03f; if (g_rtx.kraw) res_add(g_rtx.kraw);
-      { const char *re_ = getenv("DM_RT_REFL"), *rr_ = getenv("DM_RT_REFL_REACH"), *rk_ = getenv("DM_RT_REFL_K"), *rg_ = getenv("DM_RT_REFL_SEEN"), *rs_ = getenv("DM_RT_SHOW"); g_rtx.show = rs_ ? atoi(rs_) : 0; g_rtx.refl_seen = rg_ ? (float)atof(rg_) : 0.005f; g_rtx.refl_on = re_ ? atoi(re_) > 0 : 1; g_rtx.refl_reach = rr_ ? (float)atof(rr_) : 40.0f; g_rtx.refl_k = rk_ ? (float)atof(rk_) : 1.0f;
+      { const char *re_ = getenv("DM_RT_REFL"), *rr_ = getenv("DM_RT_REFL_REACH"), *rg_ = getenv("DM_RT_REFL_SEEN"), *rs_ = getenv("DM_RT_SHOW"); g_rtx.show = rs_ ? atoi(rs_) : 0; g_rtx.refl_seen = rg_ ? (float)atof(rg_) : 0.005f; g_rtx.refl_on = re_ ? atoi(re_) > 0 : 1; g_rtx.refl_reach = rr_ ? (float)atof(rr_) : 40.0f; rtx_lighting_defaults();
         if (g_rtx.refl_on) { id<MTLFunction> fr_ = [lib newFunctionWithName:@"rt_refl"]; g_rtx.rpso = fr_ ? [g_dev newComputePipelineStateWithFunction:fr_ error:&e] : nil; { id<MTLFunction> frb_ = [lib newFunctionWithName:@"rt_refl_blur"]; g_rtx.rbpso = frb_ ? [g_dev newComputePipelineStateWithFunction:frb_ error:&e] : nil; } g_rtx.rraw = [g_dev newBufferWithLength:(NSUInteger)1920 * 1080 * 4 options:MTLResourceStorageModePrivate]; if (!g_rtx.rpso || !g_rtx.rbpso || !g_rtx.rraw) { MLOG("【红】ray tracing: can't start the reflections (%s)", e.localizedDescription.UTF8String); g_rtx.refl_on = 0; } else res_add(g_rtx.rraw); } }
       { const char *dk_ = getenv("DM_RT_DARK"); g_rtx.dark = dk_ ? (float)atof(dk_) : 0.0005f; }
       const char *ce_ = getenv("DM_RT_CHAR"), *cs_ = getenv("DM_RT_CHAR_SUN"); g_rtx.char_on = ce_ ? atoi(ce_) > 0 : 1; g_rtx.char_sun = cs_ ? (float)atof(cs_) : 0.06f;
@@ -202,8 +229,13 @@ static int rtx_init(void) {
     { const char *le = getenv("DM_RT_LOCAL"), *sr = getenv("DM_RT_LOCAL_SRC"), *st = getenv("DM_RT_LOCAL_STOP"); g_rtx.local = le ? atoi(le) > 0 : 1; g_rtx.l_src = sr ? (float)atof(sr) : 1.0f; { const char *fi = getenv("DM_RT_LOCAL_FILL"); g_rtx.l_fill = fi ? (float)atof(fi) : 0.35f; } g_rtx.l_stop = st ? (float)atof(st) : 2.0f;
       if (g_rtx.local) { id<MTLFunction> fl = [lib newFunctionWithName:@"rt_local"], flb = [lib newFunctionWithName:@"rt_local_blur"]; g_rtx.lpso = fl ? [g_dev newComputePipelineStateWithFunction:fl error:&e] : nil; g_rtx.lblurpso = flb ? [g_dev newComputePipelineStateWithFunction:flb error:&e] : nil; g_rtx.lraw = [g_dev newBufferWithLength:(NSUInteger)1920 * 1080 * 4 options:MTLResourceStorageModePrivate];
           if (!g_rtx.lpso || !g_rtx.lblurpso || !g_rtx.lraw) { MLOG("【红】ray tracing: can't start the local lights (%s)", e.localizedDescription.UTF8String); g_rtx.local = 0; } else { res_add(g_rtx.lraw); MLOG("ray tracing: local lights on, source %.2f, stop %.2f short", g_rtx.l_src, g_rtx.l_stop); } } }
-    { const char *ae = getenv("DM_RT_AO"); g_rtx.ao_rays = ae ? atoi(ae) : 1; }
-    if (g_rtx.ao_rays > 0) { const char *r = getenv("DM_RT_AO_R"), *pw = getenv("DM_RT_AO_P"), *hf = getenv("DM_RT_AO_HALF"); g_rtx.ao_shift = hf ? atoi(hf) > 0 : 1; { const char *ch = getenv("DM_RT_AO_CHARS"); g_rtx.ao_chars = ch ? atoi(ch) : 2; } g_rtx.ao_r = r ? (float)atof(r) : 4.0f; g_rtx.ao_p = pw ? (float)atof(pw) : 2.0f;
+    if (g_rtx.ao_rays > 0) {
+      const char *hf = getenv("DM_RT_AO_HALF"); g_rtx.ao_shift = hf ? atoi(hf) > 0 : 1;
+      // Mobile Light keeps animated occluders near the player. Rebuilding every
+      // enemy mesh per frame is expensive in swarms. Character shadows on
+      // Standard and Full still request every character in rtx_char_wanted's caller.
+      const char *ch = getenv("DM_RT_AO_CHARS");
+      g_rtx.ao_chars = ch ? atoi(ch) : TARGET_OS_IPHONE ? 1 : 2;
         g_rtx.aopso = fa ? [g_dev newComputePipelineStateWithFunction:fa error:&e] : nil; g_rtx.blurpso = fb ? [g_dev newComputePipelineStateWithFunction:fb error:&e] : nil; g_rtx.aoraw = [g_dev newBufferWithLength:(NSUInteger)3840 * 2160 options:MTLResourceStorageModePrivate];
         if (!g_rtx.aopso || !g_rtx.blurpso || !g_rtx.aoraw) { MLOG("【红】ray tracing: can't start ambient occlusion (%s)", e.localizedDescription.UTF8String); g_rtx.ao_rays = 0; } else { res_add(g_rtx.aoraw); MLOG("ray tracing: ambient occlusion on, %d rays, reach %.2f, power %.2f", g_rtx.ao_rays, g_rtx.ao_r, g_rtx.ao_p); } }
     g_rtx.cap = [g_dev newBufferWithLength:RT_CAP_BYTES options:MTLResourceStorageModePrivate]; g_rtx.scratch = [g_dev newBufferWithLength:RT_SCRATCH_BYTES options:MTLResourceStorageModePrivate];
@@ -311,6 +343,16 @@ static void rtx_trace_begin(CENC ce, const char *label) {
     }
     pg_host_begin(ce, label);
 }
+// Reject cuts using the same quarter-screen threshold as the velocity pass.
+static int rtx_continuous_view(const float prev[16], const double inv[16]) {
+    double clip[4] = {0};
+    for (int k = 0; k < 4; ++k) {
+        double q = inv[8 + k] * 0.5 + inv[12 + k];
+        for (int r = 0; r < 4; ++r) clip[r] += prev[k * 4 + r] * q;
+    }
+    return isfinite(clip[3]) && clip[3] > 1e-9 &&
+           fabs(clip[0]) <= 0.5 * clip[3] && fabs(clip[1]) <= 0.5 * clip[3];
+}
 static void rtx_frame(void) {
     uint64_t frame = atomic_load(&g_cur_frame); int c = g_mv.cur;
     if (g_rtx.built_frame == frame) return;
@@ -335,7 +377,9 @@ static void rtx_frame(void) {
       if (ok1) { double a0[3] = {q1[0], q1[3], q1[6]}, a1[3] = {q1[1], q1[4], q1[7]}, ac[3] = {a0[1] * a1[2] - a0[2] * a1[1], a0[2] * a1[0] - a0[0] * a1[2], a0[0] * a1[1] - a0[1] * a1[0]}, w1[3]; for (int i = 0; i < 3; i++) w1[i] = vm[i * 4] * ac[0] + vm[i * 4 + 1] * ac[1] + vm[i * 4 + 2] * ac[2];
           double l1 = sqrt(w1[0] * w1[0] + w1[1] * w1[1] + w1[2] * w1[2]); if (l1 > 1e-12) { if (w1[1] < 0) l1 = -l1; for (int i = 0; i < 3; i++) g_rtx.char_dir[i] = (float)(w1[i] / l1); } } }
     double vd[16], inv[16]; for (int i = 0; i < 16; i++) vd[i] = g_mv.vp[c][i]; if (!mat4_inv(vd, inv)) { rtx_mask_off(); return; }
-    rtx_u u; for (int i = 0; i < 16; i++) u.ivp[i] = (float)inv[i];
+    rtx_u u = {0};
+    memcpy(u.vp, g_mv.vp[c], sizeof u.vp);
+    for (int i = 0; i < 16; i++) u.ivp[i] = (float)inv[i];
     { double vv[16], iv[16]; for (int i = 0; i < 16; i++) vv[i] = g_mv.view_m[c][i]; if (!mat4_inv(vv, iv)) { rtx_mask_off(); return; } for (int i = 0; i < 16; i++) u.iview[i] = (float)iv[i]; }
     for (int i = 0; i < 4; i++) u.view[i] = (float)g_mv.view[i];
     for (int i = 0; i < 3; i++) u.dir[i] = g_rtx.dir[i]; u.dir[3] = 0; u.size[0] = (uint32_t)g_mv.depth.width; u.size[1] = (uint32_t)g_mv.depth.height; u.bias = g_rtx.bias; u.maxd = 120; u.ao_r = g_rtx.ao_r; u.ao_rays = (uint32_t)g_rtx.ao_rays; u.ao_pow = g_rtx.ao_p; for (int i = 0; i < 3; i++) u.dir2[i] = g_rtx.char_dir[i]; u.ao_shift = (uint32_t)g_rtx.ao_shift; u.l_src = g_rtx.l_src; u.l_stop = g_rtx.l_stop; u.sun = g_rtx.sun; u.refl_reach = g_rtx.refl_reach; u.dark = g_rtx.dark; { const float *pv = g_mv.has_vp[!c] ? g_mv.vp[!c] : g_mv.vp[c]; memcpy(u.pvp, pv, sizeof u.pvp); } u.char_sun = g_rtx.char_sun; u.l_fill = g_rtx.l_fill; u.key_shift = (uint32_t)g_rtx.key_shift;
@@ -344,13 +388,21 @@ static void rtx_frame(void) {
     // Each raw plane fits at most one 4K image, independently of the larger shared buffer.
     const size_t pixels = (size_t)u.size[0] * u.size[1];
     if (u.size[0] < 2 || u.size[1] < 2 || pixels > g_rtx.kraw.length ||
-        rtx_mask_bytes() < 4096 + 256 + pixels * 4 + (pixels >> (2 * g_rtx.key_shift))) {
+        support_buf().length < 4096 + 256 + pixels * 4 + (pixels >> (2 * g_rtx.key_shift))) {
         if (!g_rtx.bad++) MLOG("【红】ray tracing: the mask doesn't fit a %ux%u picture", u.size[0], u.size[1]);
         rtx_mask_off(); return;
     }
-    NSUInteger ui = (NSUInteger)g_mv.ri * RT_U_STRIDE; memcpy((uint8_t *)g_rtx.unif.contents + ui, &u, sizeof u); uint64_t u_gpu = g_rtx.unif.gpuAddress + ui;
     // Last frame's picture, still in the forward pass's own colour target since that pass hasn't opened
     id<MTLTexture> last = R.has_rt && R.rt.n >= 1 && R.rt.color[0] ? tex_mtl(R.rt.color[0]) : nil; if (!last) { rtx_mask_off(); return; }
+    MTLResourceID target = last.gpuResourceID;
+    int history = frame > 0 && g_mv.has_vp[!c] && g_mv.frame[!c] == frame - 1 &&
+        g_rtx.history_frame == frame - 1 && last.width == u.size[0] && last.height == u.size[1] &&
+        !memcmp(&target, &g_rtx.history_target, sizeof target) &&
+        !memcmp(u.size, g_rtx.history_size, sizeof u.size) &&
+        !memcmp(u.view, g_rtx.history_view, sizeof u.view) && rtx_continuous_view(u.pvp, inv);
+    if (!history) { u.dark = 0; g_rtx.history_skipped++; }
+    else if (!g_rtx.history_ok++) MLOG("ray tracing: continuous colour history available at %ux%u", u.size[0], u.size[1]);
+    NSUInteger ui = (NSUInteger)g_mv.ri * RT_U_STRIDE; memcpy((uint8_t *)g_rtx.unif.contents + ui, &u, sizeof u); uint64_t u_gpu = g_rtx.unif.gpuAddress + ui;
     rp_end();
     // 1. what is new or has moved, drawn again with no rasterization
     enum { MAXB = 2048 }; static mv_draw *todo[MAXB]; static uint64_t toff[MAXB], tlen[MAXB], thash[MAXB]; static RtBlas *tb[MAXB]; int nt = 0, nfresh = 0; size_t cap_at = 0, scr_at = 0;
@@ -510,7 +562,7 @@ static void rtx_frame(void) {
         }
         // 7. the mirror direction, off flat surfaces: what's there, read from last frame's picture, still in the forward pass's own colour target since that pass hasn't opened. A surface that isn't in the picture gives nothing
         int ron = 0; uint32_t refl_off = (uint32_t)((4096 + 3 * (uint64_t)u.size[0] * u.size[1] + (((uint64_t)u.size[0] * u.size[1]) >> (2 * u.key_shift)) + 255) & ~(uint64_t)255);
-        if (g_rtx.refl_on) {
+        if (g_rtx.refl_on && history) {
             {
                 uint64_t plane = support_gpu() + refl_off;   // four channels: on a four-byte boundary, unlike what the plane before it leaves
                 rtx_trace_begin(ce, "rt_refl");
@@ -537,8 +589,9 @@ static void rtx_frame(void) {
         }
         uint32_t hdr[RT_HEADER_WORDS] = {0};
         hdr[1] = u.size[0]; hdr[2] = u.size[1]; hdr[3] = g_rtx.ao_rays > 0; hdr[4] = (uint32_t)g_rtx.ao_shift; hdr[5] = (uint32_t)lon; hdr[6] = (uint32_t)g_rtx.key_shift; hdr[7] = (uint32_t)con; hdr[8] = (uint32_t)ron; memcpy(&hdr[9], &g_rtx.refl_k, 4); hdr[10] = refl_off; memcpy(&hdr[11], &g_rtx.refl_seen, 4); hdr[12] = (uint32_t)g_rtx.show; { float wt_ = dm_env_wetness(); memcpy(&hdr[13], &wt_, 4); }
-        { float ib = dm_env_ibl_intensity(), ex = 1, rot[9]; ubo_float(1, (uint16_t)(10 << 8), &ex);
-          { static float seen_ib = -1; if (ib != seen_ib) { seen_ib = ib; MLOG("ray tracing: image lighting %.3f, exposure %.3f", ib, ex); } }
+        { float ib = dm_env_ibl_intensity(), ex = 1, rot[9];
+          if (!isfinite(ib) || ib < 0 || !ubo_float(1, (uint16_t)(10 << 8), &ex) || !isfinite(ex) || ex < 0) { ib = 0; ex = 1; }
+          { static float seen_ib = -1; if (fabsf(ib - seen_ib) >= 0.001f) { seen_ib = ib; MLOG("ray tracing: image lighting %.3f, exposure %.3f", ib, ex); } }
           for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) rot[i * 3 + k] = u.iview[i * 4 + k]; memcpy(&hdr[15], &ib, 4); memcpy(&hdr[16], &ex, 4); memcpy(&hdr[17], rot, sizeof rot); }
         hdr[0] = key_rays ? (uint32_t)g_rtx.mode : 3;
         // This allocation is held until the submission fence completes. The header
@@ -549,6 +602,12 @@ static void rtx_frame(void) {
             memcpy((uint8_t *)staging.contents + off, hdr, sizeof hdr);
             enc_b_copy_buffer(ce, staging, off, support_buf(), RT_HEADER_OFFSET, sizeof hdr);
             rtx_header_live = 1;
+            // Report the encoded tier, not a request from the settings UI.
+            if (history && g_rtx.reported_level != g_rtx_lv) {
+                g_rtx.reported_level = g_rtx_lv;
+                DM_EV("rt_lighting", "level:d ao:d characters:d local:d reflections:d width:d height:d",
+                      g_rtx_lv, g_rtx.ao_rays, con, lon, ron, (int)u.size[0], (int)u.size[1]);
+            }
         } else {
             MLOG("【红】ray tracing: could not stage the frame header");
             rtx_clear_header(ce);
@@ -559,7 +618,11 @@ static void rtx_frame(void) {
     }
     m4_end(ce);
     args_dirty_all(); g_pso_dirty = g_dss_dirty = 1;
-    if (++g_rtx.frames % 600 == 1) MLOG("ray tracing: frame %llu, %d objects, %d rebuilt this frame; %llu builds, %llu triangles, %llu reused so far; structures %.1f MiB", (unsigned long long)frame, nu, nt, (unsigned long long)g_rtx.built_blas, (unsigned long long)g_rtx.built_tris, (unsigned long long)g_rtx.reused, g_rtx.as_bytes / 1048576.0);
+    g_rtx.history_frame = frame;
+    g_rtx.history_target = target;
+    memcpy(g_rtx.history_size, u.size, sizeof u.size);
+    memcpy(g_rtx.history_view, u.view, sizeof u.view);
+    if (++g_rtx.frames % 600 == 1) MLOG("ray tracing: frame %llu, %d objects, %d rebuilt this frame; %llu builds, %llu triangles, %llu reused so far; structures %.1f MiB, history %llu usable / %llu skipped", (unsigned long long)frame, nu, nt, (unsigned long long)g_rtx.built_blas, (unsigned long long)g_rtx.built_tris, (unsigned long long)g_rtx.reused, g_rtx.as_bytes / 1048576.0, (unsigned long long)g_rtx.history_ok, (unsigned long long)g_rtx.history_skipped);
     // a safety net: past this, everything off the picture goes now rather than after its time
     if (g_rtx.as_bytes > (size_t)RT_AS_MAX_MB << 20) { NSMutableArray *gone = [NSMutableArray array]; for (NSNumber *k in g_rtx.blas) { RtBlas *b = g_rtx.blas[k]; if (b->last != frame) { if (b->as) { g_rtx.as_bytes -= b->bytes; fg_bury(b->as); } [gone addObject:k]; } } [g_rtx.blas removeObjectsForKeys:gone]; MLOG("ray tracing: structures over %d MiB, %lu off the picture dropped", RT_AS_MAX_MB, (unsigned long)gone.count); }
     // what hasn't been drawn for a while goes
@@ -568,8 +631,13 @@ static void rtx_frame(void) {
 static void rtx_who(const char *k) { g_rtx_who = k; }
 // Replay thread, at the start of a submission: the setting. Off, the shaders go back to the map at once and everything goes down
 static void rtx_sub_begin(void) {
+    int previous = g_rtx_lv;
     g_rtx_lv = dm_video_rt_level();
-    int on = dm_video_rt(); if (on == g_rtx_on) return;
+    if (previous != g_rtx_lv && g_rtx.inited && !g_rtx.bad) {
+        rtx_lighting_defaults();
+        if (!g_rtx.aopso || !g_rtx.blurpso || !g_rtx.aoraw) g_rtx.ao_rays = 0;
+    }
+    int on = g_rtx_lv ? dm_video_rt() : 0; if (on == g_rtx_on) return;
     g_rtx_on = on; MLOG("ray tracing: %s", on ? "wanted" : "no longer wanted");
     if (on) {
 #if TARGET_OS_OSX
@@ -583,5 +651,7 @@ static void rtx_sub_begin(void) {
     for (NSNumber *k in g_rtx.blas) fg_bury(g_rtx.blas[k]->as);
     [g_rtx.blas removeAllObjects]; fg_bury(g_rtx.tlas); g_rtx.tlas = nil; g_rtx.tlas_bytes = 0; g_rtx.as_bytes = 0;
     fg_bury(g_rtx.cap); fg_bury(g_rtx.scratch); fg_bury(g_rtx.inst); fg_bury(g_rtx.unif); fg_bury(g_rtx.aoraw); fg_bury(g_rtx.lraw); fg_bury(g_rtx.kraw); fg_bury(g_rtx.craw); fg_bury(g_rtx.rraw); g_rtx.cap = g_rtx.scratch = g_rtx.inst = g_rtx.unif = g_rtx.aoraw = g_rtx.lraw = g_rtx.kraw = g_rtx.craw = g_rtx.rraw = nil;
+    g_rtx.reported_level = 0;
+    g_rtx.history_frame = g_rtx.history_ok = g_rtx.history_skipped = 0;
     g_rtx.inited = 0; g_rtx.bad = 0; g_rtx.built_frame = 0; memset(g_rt_slot, 0, sizeof g_rt_slot);
 }

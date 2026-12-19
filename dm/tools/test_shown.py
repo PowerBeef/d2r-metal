@@ -110,6 +110,8 @@ class Presentations(unittest.TestCase):
     def test_field_crossing_counted_once(self):
         trace, _ = self.fixture()
         result = shown.inspect(trace)
+        self.assertAlmostEqual(result["total"]["displayed_real_fps"], 10)
+        self.assertIsNone(result["town"]["displayed_real_fps"])
         for name in ("town", "field"):
             self.assertEqual(result[name]["late"], 0)
             self.assertEqual(result[name]["generated"], 1)
@@ -119,6 +121,30 @@ class Presentations(unittest.TestCase):
         self.assertEqual(result["between_ms"], 83.333)
         self.assertEqual(result["total"]["max_ms"], 83.333)
         self.assertAlmostEqual(result["total"]["fps"], 3 / 0.116667)
+
+    def test_device_requires_real_activation_and_an_uninterrupted_route(self):
+        trace, _ = self.fixture()
+        folder = trace.parent
+        result = folder / "result.json"
+        result.write_text(json.dumps(dict(json.loads(result.read_text()), backend="device", bgrun=None)))
+        events = [json.loads(s) for s in (folder / "events.ndjson").read_text().splitlines()]
+        events[0].pop("emu")
+        port = folder / "port.log"
+
+        def record(entries):
+            port.write_text("[dm] device log\n" + "".join("[dm] EV " + json.dumps(e) + "\n" for e in entries))
+
+        record(events)
+        self.assertEqual(shown.inspect(trace)["total"]["displayed_pairs"], 2)
+        for bad in [
+            events[1:],
+            [dict(events[0], emu=True), *events[1:]],
+            [*events[:2], {"ev": "app", "state": "resign"}, *events[2:]],
+            [*events[:2], {"ev": "app", "state": "background"}, *events[2:]],
+        ]:
+            record(bad)
+            with self.assertRaises(ValueError):
+                shown.inspect(trace)
 
     def test_complete_tickets_but_no_displayed_pairs_in_town(self):
         trace, _ = self.fixture()

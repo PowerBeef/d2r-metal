@@ -466,12 +466,23 @@ static void mt_drop(void) {   // replay thread: released after the submissions t
 }
 // 1 = the temporal scaler can take this frame: built for the 3D target's allocation and this output, the velocities ready, and a depth prepass drawn this frame. Otherwise the
 // frame uses the spatial scaler, and a build starts in the background when none is under way for this size
-static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUInteger oh, NSUInteger cw) {
+#include "nvn_mfx_limits.h"
+static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUInteger oh, NSUInteger cw, NSUInteger ch) {
     if (!g_mt_want || g_mt.bad || !mv_init() || atomic_load(&g_mv_lib_ok) != 1) return 0;
     if (g_mv.frame[g_mv.cur] != atomic_load(&g_cur_frame) || !g_mv.n[g_mv.cur] || !g_mv.has_vp[g_mv.cur]) return 0;   // no prepass (a screen without the world): nothing to reproject
-    // Rounded content can have a smaller scale on the Y axis. Include both axes in the descriptor.
-    float want_scale = fminf((float)ow / src.width, (float)oh / src.height);
-    float peak_scale = fmaxf((float)ow / src.width, (float)oh / src.height);
+    static dispatch_once_t once;
+    static float minimum, maximum;
+    dispatch_once(&once, ^{
+        minimum = [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:g_dev];
+        maximum = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:g_dev];
+    });
+    nvn_mfx_range range;
+    if (!nvn_mfx_temporal_range(src.width, src.height, cw, ch, ow, oh, minimum, maximum, &range)) {
+        static int warned;
+        if (!warned++) MLOG("temporal scaler: content %lux%lu -> %lux%lu outside %.2f..%.2f, using spatial",
+            (unsigned long)cw, (unsigned long)ch, (unsigned long)ow, (unsigned long)oh, minimum, maximum);
+        return 0;
+    }
     #define MT_SAME(a, b, o, h, c, d) ((a) == src.width && (b) == src.height && (o) == ow && (h) == oh && (c) == src.pixelFormat && (d) == dfmt)
     if (g_mt.s && MT_SAME(g_mt.aw, g_mt.ah, g_mt.ow, g_mt.oh, g_mt.cf, g_mt.df)) return 1;
     if (atomic_load(&g_mt.next_ok) == 1) {
@@ -484,7 +495,6 @@ static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUI
         g_mt.ns = nil; g_mt.nout = nil; g_mt.nwb = nil; atomic_store(&g_mt.next_ok, 0); g_mt.building = 0;   // the size moved on while it was built
     }
     if (g_mt.building) return 0;
-    if (cw > src.width) return 0;
     g_mt.building = 1;
     NSUInteger aw = src.width, ah = src.height; MTLPixelFormat cf = src.pixelFormat; id<MTL4Compiler> comp = mfx_compiler(); id fence = g_mv.fence;
     dispatch_async(mv_queue(), ^{
@@ -492,9 +502,7 @@ static int mt_ready(id<MTLTexture> src, MTLPixelFormat dfmt, NSUInteger ow, NSUI
         MTLFXTemporalScalerDescriptor *d = [MTLFXTemporalScalerDescriptor new];
         d.colorTextureFormat = cf; d.depthTextureFormat = MTLPixelFormatDepth32Float_Stencil8; d.motionTextureFormat = MTLPixelFormatRG16Float; d.outputTextureFormat = MTLPixelFormatRGBA16Float;
         d.inputWidth = aw; d.inputHeight = ah; d.outputWidth = ow; d.outputHeight = oh; d.autoExposureEnabled = NO;
-        // Frame Drops lowers the content inside this allocation (at most three steps of x 0.93, dm_s3lv.h)
-        float smin = [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:g_dev], smax = [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:g_dev];
-        float lo = MAX(smin, want_scale), hi = MIN(smax, peak_scale / 0.8f); if (hi < lo) hi = lo;
+        float lo = range.min_scale, hi = range.max_scale;
         d.inputContentPropertiesEnabled = YES; d.inputContentMinScale = lo; d.inputContentMaxScale = hi;
         id<MTL4FXTemporalScaler> s = (id<MTL4FXTemporalScaler>)[d newTemporalScalerWithDevice:g_dev compiler:comp];
         id<MTLTexture> out = nil; id<MTLRenderPipelineState> wb = nil;

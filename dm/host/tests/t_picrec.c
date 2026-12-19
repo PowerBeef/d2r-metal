@@ -9,6 +9,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "../dm_picrec.h"
+#include "../dm_geom.h"
+#include "../dm_screen_mac.h"
+#include "../../gfx/nvn/nvn_mfx_limits.h"
+#include "../../gfx/nvn/nvn_pace.h"
 
 typedef struct { const char *what, *gpu; int cores, w, h, mfx; int native, tier_res, s3d, envsh, shq, q3d; int dw, dh; double hz; } want;   // tier_res counts only without Native;
 // dw x dh: the present's viewport (0 = the picture's size); hz: the frame rate on that screen (0 = 60)
@@ -198,7 +202,15 @@ static void grid_fg(void) {
 }
 
 // Ray tracing on top of the picture (dm_picrec.c 8.): the choices of the list published for players, then what must hold on any machine
-static void rt_cases(void) {
+static void report_pick(const char *kind, const dm_mac_spec *s, const dm_mac_rec *r, int w, int h) {
+    static const char *const tier[] = { "Off", "Light", "Standard", "Full" };
+    int width = r->native ? s->out_w : k_fixed_w[r->tier_res];
+    int height = r->native ? s->out_h : (int)(dm_scr_game_res(width, s->aspect, s->aspect > 0, 1) >> 32);
+    printf("%s|%s|%d|%dx%d|%dx%d|%d%%|%s|%s\n", kind, s->gpu, s->cores, w, h, width, height,
+           k_pct[r->s3d], tier[r->rt], r->envsh ? "High" : "Standard");
+}
+
+static void rt_cases(int print) {
     static const struct { const char *gpu; int cores, w, h, fanless, lv, s3d; } c[] = {
 #include "t_picrec_rt_cases.h"
     };
@@ -206,8 +218,9 @@ static void rt_cases(void) {
     for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
         dm_mac_spec sp = { .gpu = c[i].gpu, .cores = c[i].cores, .out_w = c[i].w, .out_h = c[i].h, .mfx = 1, .aspect = (long)c[i].w * 9 < (long)c[i].h * 16 ? (double)c[i].w / c[i].h : 0, .fg = 1, .hw_rt = 1, .ram_gb = 36, .fanless = c[i].fanless };
         dm_mac_rec r; dm_mac_recommend(&sp, &r);
+        if (print) report_pick("typical", &sp, &r, sp.out_w, sp.out_h);
         check(r.rt == c[i].lv && (c[i].lv == 0 || r.s3d == c[i].s3d), &shown, "rays on %s, %d cores, %dx%d: level %d, 3D step %d, expected level %d, step %d", c[i].gpu, c[i].cores, c[i].w, c[i].h, r.rt, r.s3d, c[i].lv, c[i].s3d);
-        check(r.rt == 0 || (r.envsh && r.shq == 2 && r.rt_ms <= 33.33 * 0.85), &shown, "rays on %s: envsh %d shq %d, %.1f ms", c[i].gpu, r.envsh, r.shq, r.rt_ms);
+        check(r.rt == 0 || (r.envsh && r.shq == 2 && r.rt_ms <= 2000.0 / 90), &shown, "rays on %s: envsh %d shq %d, %.1f ms", c[i].gpu, r.envsh, r.shq, r.rt_ms);
         check(r.rt == 0 || r.q3d == 0, &shown, "rays on %s: Frame Drops %d", c[i].gpu, r.q3d);
     }
     const dm_mac_spec base = { .gpu = "Apple M6", .cores = 12, .out_w = 2560, .out_h = 1440, .mfx = 1, .fg = 1, .hw_rt = 1, .ram_gb = 16 };
@@ -229,7 +242,83 @@ static void rt_cases(void) {
         a.fanless = 1; dm_mac_rec y; dm_mac_recommend(&a, &y); check(y.rt <= x.rt, &shown, "%s %dx%d, %d cores: fanless level %d above %d", a.gpu, a.out_w, a.out_h, a.cores, y.rt, x.rt); } }
 }
 
+// A desktop can change display, backing resolution and refresh independently.
+static void external_displays(int print) {
+    const dm_mac_spec mini = { .gpu = "Apple M6", .cores = 12, .out_w = 2560, .out_h = 1440,
+        .mfx = 1, .fg = 1, .temporal = 1, .hw_rt = 1, .ram_gb = 16, .pace_hz = 60 };
+    dm_mac_rec reference;
+    dm_mac_recommend(&mini, &reference);
+    check(reference.native && reference.s3d == 1 && reference.rt == 3, NULL, "M6 1440p reserve");
+    // Use actual backing geometries, including 32:9 with bars, a rotated
+    // monitor and high refresh displays with a non-60 presentation divisor.
+    const int lcd[][2] = {{1920,1080},{2560,1440},{3440,1440},{3840,2160},{5120,2880},
+                          {6016,3384},{7680,4320},{5120,1440},{2160,3840},{3008,1692},{1280,720}};
+    const double hz[] = {60,59.94,72,75,100,120,144,165,240};
+    for (size_t i = 0; i < sizeof lcd / sizeof *lcd; ++i)
+        for (size_t j = 0; j < sizeof hz / sizeof *hz; ++j) {
+            dm_mac_spec d = mini;
+            int w = lcd[i][0], h = lcd[i][1];
+            dm_scr_pic screen = dm_scr_picture(w, h);
+            d.pace_hz = nvn_pace_hz(hz[j], 60); d.aspect = screen.aspect;
+            d.out_w = dm_scr_native_w(w, h, d.aspect);
+            d.out_h = dm_scr_game_res(d.out_w, d.aspect, screen.full, 1) >> 32;
+            double vp[4]; dm_geom_fit(w, h, d.out_w, d.out_h, vp);
+            d.drw_w = (int)lround(vp[2]); d.drw_h = (int)lround(vp[3]);
+            dm_mac_rec r; dm_mac_recommend(&d, &r);
+            static const struct { const char *gpu; int cores, hw_rt; } desktop[] = {
+                { "Apple M1", 8, 0 }, { "Apple M2", 10, 0 }, { "Apple M2 Pro", 16, 0 },
+                { "Apple M4", 10, 1 }, { "Apple M4 Pro", 16, 1 }, { "Apple M4 Pro", 20, 1 },
+                { "Apple M5", 10, 1 }, { "Apple M6", 12, 1 },
+            };
+            for (size_t k = 0; k < sizeof desktop / sizeof *desktop; ++k) {
+                dm_mac_spec test = d;
+                test.gpu = desktop[k].gpu; test.cores = desktop[k].cores; test.hw_rt = desktop[k].hw_rt;
+                dm_mac_rec pick; dm_mac_recommend(&test, &pick);
+                int width = pick.native ? d.out_w : k_fixed_w[pick.tier_res];
+                check(!pick.rt || (test.hw_rt && pick.rt_ms <= (2.0 / 3) * 2000 / d.pace_hz && !pick.q3d), NULL,
+                      "external RT budget on %s at %dx%d @ %.2f", test.gpu, w, h, hz[j]);
+                check(!pick.rt || (2 * width * k_scale[pick.s3d] >= d.out_w &&
+                      (pick.rt == 1 || 3 * width >= 2 * d.out_w)), NULL,
+                      "external RT image too small on %s at %dx%d @ %.2f", test.gpu, w, h, hz[j]);
+                if (print && !j) report_pick("desktop", &test, &pick, w, h);
+            }
+            check(!r.rt || (r.load <= 2.0 / 3 && !r.q3d), NULL,
+                  "missed RT budget for %dx%d @ %.2f", w, h, hz[j]);
+            check(d.out_w * d.out_h <= DM_SCR_MAX_PX && r.fg, NULL, "output and FG at %dx%d", w, h);
+            if (!j && (w == 3440 || (w == 5120 && h == 1440)))
+                check(r.native && r.s3d == 2 && r.rt == 3, NULL, "M6 ultrawide at %dx%d", w, h);
+            if (!j && w >= 3840 && h >= 2160)
+                check(!r.native && r.tier_res == 2 && r.s3d == 1 && r.rt == 3 && r.pres > 0,
+                      NULL, "M6 crowd reserve at %dx%d", w, h);
+            if (!j && (i == 0 || (i >= 3 && i <= 6)))
+                check(dm_picrec_changes_picture(&reference, &r), NULL, "display change missed at %d", d.drw_w);
+            if (hz[j] == 120 || hz[j] == 240) {
+                dm_mac_spec sixty = d; sixty.pace_hz = 60;
+                check(dm_picrec_id(&d) == dm_picrec_id(&sixty), NULL, "same 60 fps budget at %.2f Hz", hz[j]);
+            }
+            dm_mac_rec same = r; same.load += 0.01; same.pres += 0.01;
+            check(!dm_picrec_changes_picture(&r, &same), NULL, "different estimate, same picture");
+        }
+    dm_mac_spec s = mini;
+    s.ram_gb = 8; check(dm_picrec_id(&s) != dm_picrec_id(&mini), NULL, "low memory eligibility changed");
+    s = mini; s.hw_rt = 0; check(dm_picrec_id(&s) != dm_picrec_id(&mini), NULL, "no ray hardware");
+    s = mini; s.fanless = 1; check(dm_picrec_id(&s) != dm_picrec_id(&mini), NULL, "fanless chassis");
+    s = mini; s.fg = 0; check(dm_picrec_id(&s) != dm_picrec_id(&mini), NULL, "no interpolation");
+    s = mini; s.gpu = "Apple M4"; s.cores = 10; s.out_w = 3840; s.out_h = 2160;
+    dm_mac_rec r; dm_mac_recommend(&s, &r);
+    check(!r.native && r.tier_res == 1 && r.rt == 1 && r.s3d == 0, NULL, "M4 mini 4K with Light rays");
+    s = mini; s.out_w = 3840; s.out_h = 2160; s.ram_gb = 8; dm_mac_recommend(&s, &r);
+    check(!r.rt && r.native && !r.s3d, NULL, "no RT output reduction below the memory threshold");
+    s.ram_gb = 16; s.hw_rt = 0; dm_mac_recommend(&s, &r);
+    check(!r.rt && r.native && !r.s3d, NULL, "no RT output reduction without hardware rays");
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--profiles")) {
+        rt_cases(1);
+        external_displays(1);
+        return fails != 0;
+    }
     int verbose = argc > 1 && !strcmp(argv[1], "-v");
     static const want k[] = {
 #include "t_picrec_cases.h"
@@ -322,7 +411,18 @@ int main(int argc, char **argv) {
     grid();
     grid_rate_drawable();
     grid_fg();
-    rt_cases();
+    rt_cases(0);
+    external_displays(0);
+    nvn_mfx_range range;
+    check(nvn_mfx_temporal_range(2176,1224,1741,980,2560,1440,1,2,&range) &&
+          range.min_scale <= 2560.0f/2176 && range.max_scale == 2, NULL, "dynamic 85 to 68 percent");
+    check(nvn_mfx_temporal_range(2560,1440,1920,1080,2560,1440,1,2,&range), NULL, "full to 75 percent");
+    check(nvn_mfx_temporal_range(1311,603,1311,603,2622,1206,1,2,&range), NULL, "phone half resolution");
+    check(!nvn_mfx_temporal_range(1311,603,1311,602,2622,1206,1,2,&range), NULL, "height exceeds MetalFX limit");
+    check(!nvn_mfx_temporal_range(1311,603,1312,603,2622,1206,1,2,&range), NULL, "invalid content width");
+    check(!nvn_mfx_temporal_range(100,100,100,100,200,200,1,1.5f,&range), NULL, "unsupported maximum");
+    check(!nvn_mfx_temporal_range(100,100,100,100,200,200,2,1,&range), NULL, "inverted device range");
+    check(!nvn_mfx_temporal_range(100,100,0,100,200,200,1,2,&range), NULL, "empty width");
     printf("t_picrec: %d checks, %d failed\n", n, fails);
     return fails != 0;
 }

@@ -87,7 +87,9 @@ class PictureTest(unittest.TestCase):
             self.assertEqual((fr.get('aa'), s['DM_AA_MODE']), ('1', '0' if s.get('DM_MFXT') == '1' else '2'), name)          # aa 1 = SMAA = mode byte 2 (dm_video_aa_mode)
             self.assertEqual((fr.get('aniso'), s['DM_NVN_ANISO']), ('3', '16'), name)    # aniso 3 = 16x (dm_video_aniso)
             self.assertEqual((fr.get('color'), s['DM_COLORSPACE']), ('1', 'srgb'), name)  # color 1 = Accurate
-        self.assertNotIn('envsh', ios); self.assertNotIn('shq', ios)   # the phone recommends neither: environment shadows off, the Switch's 2100 map
+        # PHONE is the versioned 50% control. Shipping presets are independently covered by t_picios.
+        for key, field in (('envsh', 'shadows'), ('envd', 'detail'), ('shq', 'quality'), ('rt', 'rt'), ('osz', 'osz')):
+            self.assertEqual(ios.get(key), 'picture.' + field)
         self.assertEqual((picture.PHONE['DM_ENV_SHADOWS'], picture.PHONE['DM_SHADOW_SIZE']), ('0', '2100'))
 
     def test_firstboot_recommendations(self):   # the first three keys (mode, res, up) come from front_video_firstboot, not front_video_rec
@@ -96,18 +98,17 @@ class PictureTest(unittest.TestCase):
         phone, mac = scale_tables()
         self.assertEqual({i: str(v) if v else '1.0' for i, v in enumerate(mac)}, S3D)   # the Mac s3d table this test maps the t_picrec rows through
         ios = firstboot(DM / 'ios' / 'Sources' / 'front_ios.m')
-        res = re.search(r'rec\[1\] = (\d+);', ios)
-        self.assertIsNotNone(res, 'front_ios.m front_video_firstboot no longer sets a fixed 3D resolution (rec[1])')
-        self.assertEqual(float(picture.PHONE['DM_3D_SCALE']), phone[int(res.group(1)) if res else 0])   # the phone's res index through dm_video.c's phone table: 50%
-        # up = MetalFX wherever it is supported (the iPhone 17 Pro, this Mac): DM_MFX (the present) and DM_MFX3D (the 3D upscale pass) on
-        self.assertRegex(ios, r'rec\[2\] = rec_fg\(\) \? 2 : front_video_mfx_ok\(\) \? 1 : 0;')
+        self.assertIn('dm_picios_recommend(&s)', ios)
+        self.assertIn('rec[1] = picture.res;', ios)
+        self.assertEqual(float(picture.PHONE['DM_3D_SCALE']), phone[4])
+        self.assertIn('rec[2] = s.temporal ? 2 : front_video_mfx_ok() ? 1 : 0;', ios)
         self.assertEqual((mac.get('fg') if (mac := front_rec(DM / 'host' / 'front_mac.m')) else None, front_rec(DM / 'ios' / 'Sources' / 'front_ios.m').get('fg')), ('mac_rec().fg', 'rec_fg()'))   # Temporal and Frame Generation together, wherever the chip has both
         self.assertEqual((picture.REC['DM_MFXT'], picture.REC['DM_AA_MODE'], picture.REC['DM_FG']), ('1', '0', '1'))
         self.assertEqual((picture.PHONE['DM_MFX'], picture.PHONE['DM_MFX3D']), ('1', '1'))
         mac_fb = firstboot(DM / 'host' / 'front_mac.m')
         self.assertRegex(mac_fb, r'rec\[0\] = 1;')   # full screen: picture.env adds FULLSCREEN on the cli backend
         self.assertEqual(picture.env('rec', 'cli', {})['DM_TEST_FULLSCREEN_AT'], '1')
-        self.assertRegex(mac_fb, r'rec\[2\] = mac_rec\(\)\.fg \? 2 : front_video_mfx_ok\(\) && \(nres >= 0 \|\|')   # a chip without them: with Native (nres >= 0) up = MetalFX support alone
+        self.assertIn('rec[2] = mac_rec().fg || (ns3d > 0 && g_launch_spec.temporal) ? 2 : front_video_mfx_ok()', mac_fb)
         r = picrec_rows()[THIS_MAC]
         self.assertEqual((r['native'], r['mfx']), (1, 1))   # this Mac's row: Native, MetalFX supported
         for name in ('REC', 'REC75'): self.assertEqual((getattr(picture, name)['DM_MFX'], getattr(picture, name)['DM_MFX3D']), ('1', '1'), name)

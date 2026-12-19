@@ -13,6 +13,7 @@ def summarize(rows, hz=60):
         raise ValueError("refresh rate must be a positive integer")
     previous = None
     timestamps = []
+    real_times = []
     generated = discarded = discarded_generated = displayed_pairs = 0
     previous_generated_shown = False
     for ticket, gen, shown in rows:
@@ -40,6 +41,8 @@ def summarize(rows, hz=60):
         if not us or (timestamps and us <= timestamps[-1]):
             raise ValueError("non-increasing presentation times")
         timestamps.append(us)
+        if not gen:
+            real_times.append(us)
         generated += gen
     if len(timestamps) < 2:
         raise ValueError("need at least two displayed frames")
@@ -58,30 +61,43 @@ def summarize(rows, hz=60):
         "p99_ms": ordered[math.ceil(0.99 * len(gaps)) - 1] / 1000,
         "max_ms": ordered[-1] / 1000,
         "fps": len(gaps) * 1_000_000 / (timestamps[-1] - timestamps[0]),
+        "displayed_real_fps": (
+            (len(real_times) - 1) * 1_000_000 / (real_times[-1] - real_times[0])
+            if len(real_times) > 1
+            else None
+        ),
     }
 
 
-def marked_window(folder, first_jump):
+def marked_events(folder, scenarios):
     """Only accept undisturbed interactive runs with ordered, unique route markers."""
     result = json.loads((folder / "result.json").read_text())
-    scenarios = ("scene_change", "scene_soak") if first_jump else ("session_pacing",)
+    device = result.get("backend") == "device"
     if (
         result["name"] not in scenarios
         or result["verdict"] != "OK"
-        or result["bgrun"] != "0"
+        or result["bgrun"] != (None if device else "0")
         or result["disturbed"] != []
     ):
         raise ValueError("require a successful undisturbed foreground run")
     marks = []
     active = False
-    with (folder / "events.ndjson").open() as stream:
-        for event in map(json.loads, stream):
-            if (
-                event["ev"] == "app"
-                and event["state"] == "active"
-                and event.get("emu") is False
-            ):
-                active = True
+    # The physical phone emits events on its test port and has no emulated window.
+    with (folder / ("port.log" if device else "events.ndjson")).open() as stream:
+        prefix = "[dm] EV "
+        lines = (
+            (s.removeprefix(prefix) for s in stream if s.startswith(prefix))
+            if device
+            else stream
+        )
+        for event in map(json.loads, lines):
+            if event["ev"] == "app":
+                if event["state"] == "active":
+                    active = event.get("emu", False if device else None) is False
+                elif event["state"] in ("resign", "background", "inactive"):
+                    if marks:
+                        raise ValueError("lost foreground during route")
+                    active = False
             if event["ev"] == "mark":
                 name, frame = event["name"], event["frame"]
                 if (
@@ -92,6 +108,12 @@ def marked_window(folder, first_jump):
                 ):
                     raise ValueError("expected ordered frame marks after activation")
                 marks.append((name, frame))
+    return marks
+
+
+def marked_window(folder, first_jump):
+    scenarios = ("scene_change", "scene_soak") if first_jump else ("session_pacing",)
+    marks = marked_events(folder, scenarios)
     names = [name for name, _ in marks]
     if first_jump:
         if names[:2] != ["town", "visit_01_83"]:
@@ -102,10 +124,9 @@ def marked_window(folder, first_jump):
     return [frame for _, frame in marks]
 
 
-def read_trace(path, first, end, *, mixed=False):
-    """Restore ticket order even when presented callbacks arrive out of order."""
+def trace_samples(path, lo, hi):
+    """Load once for long stress tests. Callbacks may arrive out of order."""
     samples = []
-    lo, hi = (first - 1, end + 1) if mixed else (first, end)
     with path.open() as stream:
         for line in stream:
             if not line.endswith("\n"):
@@ -115,6 +136,15 @@ def read_trace(path, first, end, *, mixed=False):
             if lo <= frame < hi:
                 samples.append((int(ticket), int(gen), float(shown), frame))
     samples.sort()
+    return samples
+
+
+def read_trace(path, first, end, *, mixed=False):
+    lo, hi = (first - 1, end + 1) if mixed else (first, end)
+    return validate_trace(trace_samples(path, lo, hi), first, end, mixed=mixed)
+
+
+def validate_trace(samples, first, end, *, mixed=False):
     # Check both neighboring frames in mixed mode. Otherwise a missing first
     # ticket can look like a legitimate frame without interpolation.
     if mixed:

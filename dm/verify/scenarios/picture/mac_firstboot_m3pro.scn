@@ -15,3 +15,4 @@ check no_red
 check no_red_log
 check event picture how=first fg=1 rt=2
 check log_has "ray tracing: on, ray start"
+check event rt_lighting level=2 ao=1 characters=1 local=0 reflections=1
