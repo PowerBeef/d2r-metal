@@ -19,7 +19,12 @@
 </p>
 
 <p align="center">
-  <picture><source media="(max-width: 700px)" srcset="docs/images/r3-clip-cath-s.avif" type="image/avif"><source srcset="docs/images/r3-clip-cath.avif" type="image/avif"><img src="docs/images/r3-clip-cath.jpg" width="100%" alt="The Cathedral in motion: the hero runs over dark, damp stone between two burning torches, her shadow swinging as she passes them"></picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/r3-clip-chaos.jpg" type="image/jpeg">
+    <source media="(max-width: 700px)" srcset="docs/images/r3-clip-chaos-s.avif" type="image/avif">
+    <source srcset="docs/images/r3-clip-chaos.avif" type="image/avif">
+    <img src="docs/images/r3-clip-chaos.jpg" width="100%" alt="Act IV, the Chaos Sanctuary. The hero crosses a stone pentagram between four pools of fire.">
+  </picture>
 </p>
 
 Sanctuary belongs on Apple silicon. D2R Metal brings **Diablo II: Resurrected with Reign of the Warlock** to your Mac, iPhone and iPad as a real native game: Blizzard's own code running on your chip, drawn by Metal 4, with ray-traced light on Macs that can carry it. No emulator, no streaming, no remake, no account, no internet. Just the Rogue Encampment waiting for you.
@@ -33,32 +38,53 @@ Sanctuary belongs on Apple silicon. D2R Metal brings **Diablo II: Resurrected wi
 
 <h2 align="center" id="ray-traced-sanctuary"><img src="docs/images/r3-plate-rays.jpg" width="100%" alt="Ray-Traced Sanctuary"></h2>
 
-You know these places. Now walk them with the light traced through them: torches that throw your shadow across the Cathedral floor, flagstones that have never been this wet, and dark that is still properly dark. Rays sit on top of the game's own lighting, the way its artists meant it, and show best where the torches do the work. Every clip is the game as it runs on a Mac mini with an M6, at the settings it chose for itself, rays at Full.
+The Chaos Sanctuary opens the tour. Watch the hero’s shadow turn as she passes the Cathedral torch, then follow the light across the wet stones beneath Lut Gholein. In the Durance of Hate, the red portal glows against the dark. On the Glacial Trail, two flames reflect in the ice.
 
 <p align="center">
-  <picture><source media="(max-width: 700px)" srcset="docs/images/r3-clip-harem-s.avif" type="image/avif"><source srcset="docs/images/r3-clip-harem.avif" type="image/avif"><img src="docs/images/r3-clip-harem.jpg" width="49%" alt="The Harem in Act II: firelight runs across a polished checkered floor as the hero walks through"></picture>
-  <picture><source media="(max-width: 700px)" srcset="docs/images/r3-clip-sewer-s.avif" type="image/avif"><source srcset="docs/images/r3-clip-sewer.avif" type="image/avif"><img src="docs/images/r3-clip-sewer.jpg" width="49%" alt="The Sewers in Act II: wet stone glints in the dark as the hero runs past a broken arch"></picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/r3-clip-cath.jpg" type="image/jpeg">
+    <source media="(max-width: 700px)" srcset="docs/images/r3-clip-cath-s.avif" type="image/avif">
+    <source srcset="docs/images/r3-clip-cath.avif" type="image/avif">
+    <img src="docs/images/r3-clip-cath.jpg" width="49%" alt="Act I, the Cathedral. A moving shadow crosses the flagstones between a torch and a stone column.">
+  </picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/r3-clip-sewer.jpg" type="image/jpeg">
+    <source media="(max-width: 700px)" srcset="docs/images/r3-clip-sewer-s.avif" type="image/avif">
+    <source srcset="docs/images/r3-clip-sewer.avif" type="image/avif">
+    <img src="docs/images/r3-clip-sewer.jpg" width="49%" alt="Act II, the sewers beneath Lut Gholein. Twin flames glint in the wet floor beside a broken arch.">
+  </picture>
 </p>
 <p align="center">
-  <picture><source media="(max-width: 700px)" srcset="docs/images/r3-clip-wstone-s.avif" type="image/avif"><source srcset="docs/images/r3-clip-wstone.avif" type="image/avif"><img src="docs/images/r3-clip-wstone.jpg" width="49%" alt="The Worldstone Keep in Act V: firelight moves across carved stone and a patterned floor"></picture>
-  <picture><source media="(max-width: 700px)" srcset="docs/images/r3-clip-glacial-s.avif" type="image/avif"><source srcset="docs/images/r3-clip-glacial.avif" type="image/avif"><img src="docs/images/r3-clip-glacial.jpg" width="49%" alt="An ice cave in Act V: the hero runs across the ice between braziers, their flames shining on the wet floor"></picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/r3-clip-durance.jpg" type="image/jpeg">
+    <source media="(max-width: 700px)" srcset="docs/images/r3-clip-durance-s.avif" type="image/avif">
+    <source srcset="docs/images/r3-clip-durance.avif" type="image/avif">
+    <img src="docs/images/r3-clip-durance.jpg" width="49%" alt="Act III, the Durance of Hate. The hero runs along the edge of a blood-red pool beside a glowing portal.">
+  </picture>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/r3-clip-glacial.jpg" type="image/jpeg">
+    <source media="(max-width: 700px)" srcset="docs/images/r3-clip-glacial-s.avif" type="image/avif">
+    <source srcset="docs/images/r3-clip-glacial.avif" type="image/avif">
+    <img src="docs/images/r3-clip-glacial.jpg" width="49%" alt="Act V, the Glacial Trail. The hero crosses blue ice between two burning braziers.">
+  </picture>
 </p>
 
-- **Every surface answers the light its own way.** Marble, ice and steel catch the glow around them as you move. The Sewers and the Catacombs glisten; the desert stays dry; the Durance of Hate stays black.
-- **Your shadow is real.** Torches, braziers and your own character throw ray-traced shadows that swing as you pass.
-- **Shade settles where it should,** at the foot of walls, under ledges, between the stones, and the sun's shadows are traced across the Blood Moor too.
+**The five clips and five landscapes** come from D2R Metal 2.2.0 on a 16 GB M6 Mac mini. **Recommended** selected Full ray tracing, High environment detail and Ultra shadows. MetalFX temporal upscaling took the world from 2176 × 1224 to 2560 × 1440. Frame generation doubled 30 rendered frames per second to 60 displayed. The gallery crops out the HUD.
 
-Ray tracing has four levels, **Off, Light, Standard and Full**, and switches instantly. It needs a Mac with an M3 or later; the game turns it on by itself where your Mac can hold 60 fps ([which Macs](#supported-devices)). iPhone and iPad don't have it yet. The torch glints on polished floors are the game's own effect lights, turned up with Environment Detail, so the lighter levels keep them.
+To see what ray tracing adds, stand beside a torch and switch **Options → Video → Ray Tracing** between **Off** and **Full**. Watch where the shadow falls as you walk past. **Light** adds directional shadows, contact shading and material reflections. **Standard** adds character shadows. **Full** also traces shadows from nearby lights. The game’s own lighting also contributes to the glints on polished floors. [See what Recommended picks on your device](#supported-devices).
 
 <h2 align="center" id="across-sanctuary"><img src="docs/images/r3-plate-sanctuary.jpg" width="100%" alt="Across Sanctuary"></h2>
 
 <p align="center">
-  <img src="docs/images/r3-act-darkwood.jpg" width="49%" alt="Act I, the Dark Wood">
-  <img src="docs/images/r3-act-lutgholein.jpg" width="49%" alt="Act II, Lut Gholein">
-  <img src="docs/images/r3-act-arcane.jpg" width="49%" alt="Act II, the Arcane Sanctuary">
-  <img src="docs/images/r3-act-docks.jpg" width="49%" alt="Act III, the Kurast Docks">
-  <img src="docs/images/r3-act-riverflame.jpg" width="49%" alt="Act IV, the River of Flame">
-  <img src="docs/images/r3-act-arreat.jpg" width="49%" alt="Act V, the Arreat Plateau">
+  <img src="docs/images/r3-act-tristram.jpg" width="49%" alt="Act I, Tristram. Fire spills through a ruined roof and lights the cobbled lane below.">
+  <img src="docs/images/r3-act-arcane.jpg" width="49%" alt="Act II, the Arcane Sanctuary. Two curved staircases float above a field of stars.">
+</p>
+<p align="center">
+  <img src="docs/images/r3-act-docks.jpg" width="49%" alt="Act III, Kurast Docks. Blue waypoint flames light the stone quay above a thatched roof.">
+  <img src="docs/images/r3-act-fortress.jpg" width="49%" alt="Act IV, the Pandemonium Fortress. A blue waypoint and warm torchlight reflect on the marble steps.">
+</p>
+<p align="center">
+  <img src="docs/images/r3-act-arreat.jpg" width="100%" alt="Act V, Arreat Summit. Long shadows stretch across the snow between a cliff edge and the carved gateway.">
 </p>
 
 <h2 align="center" id="built-for-apple-silicon"><img src="docs/images/r3-plate-apple.jpg" width="100%" alt="Built for Apple Silicon"></h2>
@@ -106,8 +132,8 @@ No terminal, no scripts, no wiki page of steps. On the Mac you download one app,
 Pick up a controller mid-game and the console interface appears; touch the mouse and the PC one is back. No menu to visit.
 
 <p align="center">
-  <img src="docs/images/r3-pc-world.jpg" width="49%" alt="Mouse and keyboard on the Mac: the game's PC HUD with its angel and demon beside the orbs, and the gauntlet pointer">
-  <img src="docs/images/r3-pc-panels.jpg" width="49%" alt="The stash and inventory open with a mouse and keyboard, with the gauntlet pointer on an item">
+  <img src="docs/images/r3-pc-world.jpg" width="49%" alt="The Rogue Encampment on Mac with the mouse and keyboard layout, a blue waypoint and the life and mana orbs">
+  <img src="docs/images/r3-pc-panels.jpg" width="49%" alt="The PC layout on Mac with stash tabs on the left and equipment and inventory on the right">
 </p>
 
 <details>
@@ -233,8 +259,8 @@ Open **Options → Video**. MetalFX Temporal and Frame Generation run automatica
 - **Recommended** uses the device and display. **Performance** reduces load and turns off rays on mobile. **Quality** asks for more detail and preserves your ray tracing choice. Customized graphics survive recommendation updates.
 
 <p align="center">
-  <img src="docs/images/r3-video-top.jpg" width="49%" alt="The Mac Video tab: Display Mode, Resolution, Color, Graphic Presets, 3D Resolution">
-  <img src="docs/images/r3-video-bottom.jpg" width="49%" alt="The Mac Video tab's graphics rows, down to Ray Tracing">
+  <img src="docs/images/r3-video-top.jpg" width="49%" alt="Mac Video settings on the M6 Mac mini with Recommended selected, native output and 85% 3D resolution">
+  <img src="docs/images/r3-video-bottom.jpg" width="49%" alt="The same preset with 16× filtering, environment shadows on, Ultra shadows, High environment detail and Full ray tracing">
 </p>
 
 </details>
