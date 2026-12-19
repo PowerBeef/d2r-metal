@@ -1,10 +1,10 @@
 #pragma once
 #include <stdint.h>
 // 底部 UI v4 的 HUD 数字（宿主每个服务端拍读一次，前端 UIKit 画「Lv · %」、角标、难度数字）与难度档位请求。
-// 难度走原版 /players 处理函数（main+0x415db0）同一条链：main+0x3102c0 取人数设置对象 → main+0x1199c50(对象, N)；
+// 难度走原版 /players 处理函数（main+0x415db0）同一条链：main+0x3112c0 取人数设置对象 → main+0x11a03c0(对象, N)；
 // 在下一个服务端拍入口（游戏线程）落地；原版规则对此后新生成的怪生效（实测：8 档 stat 100 = 8、最大生命 floor(×4.5)）。
 // HUD numbers for bottom UI v4 (read by the host once per server tick; the front end UIKit draws 'Lv · %', badges and the difficulty number) and difficulty level requests.
-// Difficulty goes through the same chain as the original game's /players handler (main+0x415db0): main+0x3102c0 gets the players setting object -> main+0x1199c50(object, N);
+// Difficulty goes through the same chain as the original game's /players handler (main+0x415db0): main+0x3112c0 gets the players setting object -> main+0x11a03c0(object, N);
 // it is applied at the next server tick entry (game thread); the original game's rules apply to monsters spawned from then on (measured: level 8 stat 100 = 8, max life floor(×4.5)).
 typedef struct {
     int valid;          // 局内且读到受控玩家 | In a run and the controlled player has been read
@@ -17,7 +17,7 @@ typedef struct {
     int area, x, y;     // 所在区域号（levels.txt Id；0 = 未读到）与玩家坐标（格） | Current area number (levels.txt Id; 0 = not read) and player coordinates (cells)
     int points;         // 未分配属性点 stat 4 + 技能点 stat 5（红方十字亮态） | Unassigned attribute points stat 4 + skill points stat 5 (lit state of the red square cross)
     int holding;        // 手上（光标上）物品的 id，0 = 空（拖放没放成、物品还在手上）：前端据此把「点空白处」当取消。来源是客户端玩家，见 dm_hud.c | Id of the item in hand (on the cursor), 0 = empty (drag-and-drop failed, item still in hand): the front end uses it to treat "tap on empty space" as cancel. The source is the client player, see dm_hud.c
-    int quest_unread;   // 有新任务待读：原版 HUD 任务提示亮着（客户端界面状态字节 main+0x2d5ff58）；打开任务面板后清（底栏十字红态的另一个条件） | A new quest is waiting to be read: the original game's HUD quest hint is lit (client UI state byte main+0x2d5ff58); cleared after the quest panel is opened (the other condition for the red state of the bottom bar cross)
+    int quest_unread;   // 有新任务待读：原版 HUD 任务提示亮着（客户端界面状态字节 main+0x2d66f58）；打开任务面板后清（底栏十字红态的另一个条件） | A new quest is waiting to be read: the original game's HUD quest hint is lit (client UI state byte main+0x2d66f58); cleared after the quest panel is opened (the other condition for the red state of the bottom bar cross)
     int gold, gold_stash;   // 身上金币（stat 14）/ 箱内金币（stat 15） | Gold on the character (stat 14) / in the stash (stat 15)
     int items, item_dups;   // 物品链件数 / 重复的物品 id 数（应为 0） | Items in the chain / repeated item ids (should be 0)
     int monsters;       // 服务端活着的怪（含 NPC、佣兵） | Live monsters on the server (NPCs and mercenaries included)

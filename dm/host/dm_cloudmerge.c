@@ -1,8 +1,8 @@
 // iCloud 共享仓库分叉的局内并回（iCloud 离线冲突第 1 条第二笔，口径：两台设备的数据一件不少、没有永久拦截）。
 // 第一笔（dm_cloudsync.c）在启动同步时以云端为现行版，本机那份存进待合并收件箱 <存档>/_cloudinbox/<条目>/mine.pack（+ base.pack 基准）。
 // 这里在局内把本机那份里「云端没有的」物品和金币还给玩家：
-//   物品：开着储藏箱、人在箱子旁时逐件建进当前角色的背包（读位流建物品 0x5793a0 + 0x6564e0 → 原版找空位 0x55f620
-//         → 读档放物品 0x6f1940 → 通知客户端 0x642f70），玩家自己拖进仓库；背包放不下就停，提示一次，下次开箱接着放。
+//   物品：开着储藏箱、人在箱子旁时逐件建进当前角色的背包（读位流建物品 0x57a340 + 0x657a80 → 原版找空位 0x5605c0
+//         → 读档放物品 0x6f2f10 → 通知客户端 0x644510），玩家自己拖进仓库；背包放不下就停，提示一次，下次开箱接着放。
 //   金币：加到共享页的金币属性 15（每页上限 250 万），照原版存取金币那条路通知客户端（本文件 dm_stash_gold_notify）；放不下的留到下次。
 // 挑哪些（去重）：mine.pack 里当前这一类共享仓库档（dm_stash_name：标准 / 专家 × 毁灭之王 / 资料片）逐页拆成单件位流（游戏自己的读位流函数，
 //   孔里镶的跟着母件），与云端（= 现在服务端共享页 + 高级仓库里的物品，原版写位流）按「位流去掉位置字段」比：
@@ -16,8 +16,8 @@
 // In-game merge of a forked iCloud shared stash (iCloud offline conflict item 1, part two; principle: not a single item from either device is lost, and nothing is blocked permanently).
 // Part one (dm_cloudsync.c) takes the cloud as current at startup sync, and stores the local copy into the pending-merge inbox <save>/_cloudinbox/<entry>/mine.pack (+ base.pack baseline).
 // Here, in game, the items and gold in the local copy that "the cloud does not have" are returned to the player:
-//   Items: with the stash open and the player next to it, created one by one into the current character's inventory (create item from bitstream 0x5793a0 + 0x6564e0 → original free-slot search 0x55f620
-//         → place item on load 0x6f1940 → notify client 0x642f70); the player drags them into the stash. Stops when the inventory is full, shows a notice once, and continues on the next stash open.
+//   Items: with the stash open and the player next to it, created one by one into the current character's inventory (create item from bitstream 0x57a340 + 0x657a80 → original free-slot search 0x5605c0
+//         → place item on load 0x6f2f10 → notify client 0x644510); the player drags them into the stash. Stops when the inventory is full, shows a notice once, and continues on the next stash open.
 //   Gold: added to the shared page gold stat 15 (2.5 million cap per page), notifying the client via the original gold deposit path (dm_stash_gold_notify in this file); what does not fit waits for next time.
 // What to pick (dedup): the shared stash file of the current type in mine.pack (dm_stash_name: standard / expert × Lord of Destruction / expansion) is split page by page into single-item bitstreams (the game's own bitstream read function;
 //   socketed items follow their parent), and compared against the cloud (= items now in the server shared pages + advanced stash, bitstreams written the original way) by "bitstream with position fields stripped":
@@ -72,16 +72,16 @@ static int dm_stash_pages(uint64_t G, uint64_t player, uint64_t pg[8], uint32_t 
     return n;
 }
 // 把某个仓库单位的金币新值告诉客户端：照原版存取金币处理函数（包 0x27，main+0x6d7fb0）改完属性后的那一段（0x6d8390–0x6d8484）——
-// 连接对象 = [[玩家+0x10]+0xf0]，发送口 = 全局对象 main+0x2d7f3d8 的虚函数 +0x28(对象, 连接号 [连接], {包头, 包尾})；
+// 连接对象 = [[玩家+0x10]+0xf0]，发送口 = 全局对象 main+0x2d863d8 的虚函数 +0x28(对象, 连接号 [连接], {包头, 包尾})；
 // 先按它的条件补一个拍号包 2d [u32 连接+0x6c0]（连接 +0x6c4 记着上次发过的拍号），再发 20 [u32 属性号 15][u32 单位 id][u32 新值]。
 // 只改服务端属性不发这个包，当局箱子界面上金币还是旧数（mini 实测显示 0），要等下次进局才对
 // Tell the client the new gold value of a stash unit: follows the section (0x6d8390–0x6d8484) after the attribute change in the original game's deposit / withdraw gold handler (packet 0x27, main+0x6d7fb0) --
-// connection object = [[player+0x10]+0xf0], send port = virtual function +0x28 of the global object main+0x2d7f3d8 (object, connection number [connection], {packet head, packet tail});
+// connection object = [[player+0x10]+0xf0], send port = virtual function +0x28 of the global object main+0x2d863d8 (object, connection number [connection], {packet head, packet tail});
 // first, under its condition, add a tick number packet 2d [u32 connection+0x6c0] (connection +0x6c4 records the tick number last sent), then send 20 [u32 stat number 15][u32 unit id][u32 new value].
 // If only the server-side stat is changed without sending this packet, the gold in the stash UI still shows the old number for the current run (measured on the second Mac: shows 0) and is only right on the next run entry
 static void dm_stash_gold_notify(uint8_t *b, uint64_t G, uint64_t player, uint32_t uid, int value) {
     uint64_t pd = *(uint64_t *)(player + 0x10), cn = pd ? *(uint64_t *)(pd + 0xf0) : 0; if (!cn) return;
-    uint64_t obj = (uint64_t)(uintptr_t)(b + 0x2d7f3d8); void (*send)(uint64_t, uint32_t, void *) = (void *)(uintptr_t)*(uint64_t *)(*(uint64_t *)obj + 0x28); struct { uint8_t *a, *z; } rg;
+    uint64_t obj = (uint64_t)(uintptr_t)(b + 0x2d863d8); void (*send)(uint64_t, uint32_t, void *) = (void *)(uintptr_t)*(uint64_t *)(*(uint64_t *)obj + 0x28); struct { uint8_t *a, *z; } rg;
     uint32_t seq = *(uint32_t *)(cn + 0x6c0); *(uint32_t *)(G + 0x19050) = 1;
     if (*(uint32_t *)(cn + 0x6c4) != seq) { uint64_t g2 = *(uint64_t *)(cn + 0x2e0); int busy = g2 && *(uint32_t *)(g2 + 0x19050) != 0;
         if (!(*(int32_t *)(cn + 0x99c) >= 1 && *(uint8_t *)(cn + 0x9a4) && !busy)) { uint8_t p2[5] = { 0x2d }; memcpy(p2 + 1, &seq, 4); *(uint32_t *)(cn + 0x6c4) = seq; rg.a = p2; rg.z = p2 + 5; send(obj, *(uint32_t *)cn, &rg); } }
@@ -123,8 +123,8 @@ static d2i_sum d2i_split(uint64_t G, const uint8_t *d, uint32_t n, cm_list *out)
         memcpy(&g, d + o + 12, 4);
         if (!memcmp(d + o + 64, "JM", 2)) { uint16_t c; memcpy(&c, d + o + 66, 2); s.gold += g; uint32_t p = o + 68;
             for (int i = 0; i < c; i++) { int used = 0, socks = 0; uint64_t it = out && p < o + ln ? dm_item_make_n(B, G, 0, d + p, (int)(o + ln - p), &socks, &used) : 0;
-                if (!it || used <= 0 || used > VB) { if (out) s.bad++; if (it) ((void (*)(uint64_t, uint64_t))(B + 0x658be0))(G, it); break; }
-                uint8_t buf[VB]; int len = dm_item_write(B, it, buf); ((void (*)(uint64_t, uint64_t))(B + 0x658be0))(G, it);   // 建出来再按原版写一遍：键与云端那边（同一个写函数）口径一致 | After creating it, write it once more the original way: keys match the cloud side (same write function)
+                if (!it || used <= 0 || used > VB) { if (out) s.bad++; if (it) ((void (*)(uint64_t, uint64_t))(B + 0x65a180))(G, it); break; }
+                uint8_t buf[VB]; int len = dm_item_write(B, it, buf); ((void (*)(uint64_t, uint64_t))(B + 0x65a180))(G, it);   // 建出来再按原版写一遍：键与云端那边（同一个写函数）口径一致 | After creating it, write it once more the original way: keys match the cloud side (same write function)
                 if (len > 0) { cl_add(out, buf, len); s.items++; } else s.bad++;
                 p += (uint32_t)used; } }
         else s.chron += (int)ln;
@@ -138,7 +138,7 @@ static long long live_items(uint64_t G, uint64_t player, cm_list *out) {
     uint64_t pi = dm_unit_inv(player); int m = n;
     for (uint64_t e = pi ? *(uint64_t *)(pi + 0x68) : 0, k = 0; e && k < 16 && m < 8; e = *(uint64_t *)(e + 0x10), k++) if (*(uint8_t *)(e + 0xa) == 1) {   // 高级仓库（类 1） | Advanced stash (class 1)
         uint32_t i = *(uint32_t *)e; uint64_t u = *(uint64_t *)(G + 0x2230 + 8 * (i & 0x7f)); while (u && *(uint32_t *)(u + 8) != i) u = *(uint64_t *)(u + 0x158); if (u) pg[m++] = u; }
-    for (int k = 0; k < m; k++) { if (k < n) gold += ((int (*)(uint64_t, int, int))(B + 0x5b9290))(pg[k], 15, 0);
+    for (int k = 0; k < m; k++) { if (k < n) gold += ((int (*)(uint64_t, int, int))(B + 0x5ba410))(pg[k], 15, 0);
         uint64_t iv = dm_unit_inv(pg[k]); int c = 0;
         for (uint64_t it = iv ? *(uint64_t *)(iv + 0x10) : 0; it && c < 2048; c++) { uint64_t d = *(uint64_t *)(it + 0x10); if (!d) break;
             if (*(uint32_t *)(it + 0xc) == 0) { uint8_t buf[VB]; int len = dm_item_write(B, it, buf); if (len > 0) cl_add(out, buf, len); }
@@ -274,13 +274,13 @@ static int take_one(uint64_t G, uint64_t player, int idx) {
     int used = 0; uint64_t nu = dm_item_make_n(B, G, room, u->bits, u->len, NULL, &used);
     if (!nu) { static int said; if (!said++) LOG("【红】iCloud 并回：清单第 %d 件建不出物品，留在清单里不放", idx + 1); return -1; }
     uint64_t inv = *(uint64_t *)(player + 0x90); uint32_t cls = *(uint32_t *)(player + 4), fx = 0, fy = 0;
-    if (!inv || cls > 7 || !((int (*)(uint64_t, uint64_t, int, uint32_t *, uint32_t *, int))(B + 0x55f620))(inv, nu, *(int32_t *)(B + 0x1dae684 + cls * 8 + 4), &fx, &fy, 0)) {
-        ((void (*)(uint64_t, uint64_t))(B + 0x658be0))(G, nu); return 0; }
-    uint64_t nd = *(uint64_t *)(nu + 0x10), ip = *(uint64_t *)(nu + 0x38); if (!nd || !ip) { ((void (*)(uint64_t, uint64_t))(B + 0x658be0))(G, nu); return 0; }
+    if (!inv || cls > 7 || !((int (*)(uint64_t, uint64_t, int, uint32_t *, uint32_t *, int))(B + 0x5605c0))(inv, nu, *(int32_t *)(B + 0x1db59e4 + cls * 8 + 4), &fx, &fy, 0)) {
+        ((void (*)(uint64_t, uint64_t))(B + 0x65a180))(G, nu); return 0; }
+    uint64_t nd = *(uint64_t *)(nu + 0x10), ip = *(uint64_t *)(nu + 0x38); if (!nd || !ip) { ((void (*)(uint64_t, uint64_t))(B + 0x65a180))(G, nu); return 0; }
     *(uint8_t *)(nd + 0x55) = 0; *(int32_t *)(ip + 0x10) = (int32_t)fx; *(int32_t *)(ip + 0x14) = (int32_t)fy;
-    uint64_t one = nu, ox = 0; ((int (*)(uint64_t, uint64_t, uint64_t *, uint64_t *))(B + 0x6f1940))(G, player, &one, &ox);
-    if (!*(uint64_t *)(nd + 0xa0)) { ((void (*)(uint64_t, uint64_t))(B + 0x658be0))(G, nu); LOG("【红】iCloud 并回：清单第 %d 件放进背包没成（格 %u,%u）", idx + 1, fx, fy); return 0; }
-    ((void (*)(uint64_t, uint64_t, uint64_t, int, int, int, int, int, uint64_t))(B + 0x642f70))(G, player, nu, 1, 2, 0, 0, 0, (uint64_t)(fx & 0xffff) | (uint64_t)fy << 16);
+    uint64_t one = nu, ox = 0; ((int (*)(uint64_t, uint64_t, uint64_t *, uint64_t *))(B + 0x6f2f10))(G, player, &one, &ox);
+    if (!*(uint64_t *)(nd + 0xa0)) { ((void (*)(uint64_t, uint64_t))(B + 0x65a180))(G, nu); LOG("【红】iCloud 并回：清单第 %d 件放进背包没成（格 %u,%u）", idx + 1, fx, fy); return 0; }
+    ((void (*)(uint64_t, uint64_t, uint64_t, int, int, int, int, int, uint64_t))(B + 0x644510))(G, player, nu, 1, 2, 0, 0, 0, (uint64_t)(fx & 0xffff) | (uint64_t)fy << 16);
     cm_pend *p = &g_pend[g_npend++]; memset(p, 0, sizeof *p); p->idx = idx; p->nid = *(uint32_t *)(nu + 8); strlcpy(p->ch, g_char, sizeof p->ch);
     { const char *wd = dm_save_workdir(); p->h0 = wd && dm_ser_state() == 0 ? char_h(wd, p->ch) : 0; }
     int len = dm_item_write(B, nu, p->pb); if (len > 0) p->plen = (uint16_t)len; else { p->plen = u->len; memcpy(p->pb, u->bits, u->len); LOG("【红】iCloud 并回：放好后的位流写不出，用清单那串作证据"); }
@@ -292,8 +292,8 @@ static int take_one(uint64_t G, uint64_t player, int idx) {
 static int pend_has(int idx) { for (int i = 0; i < g_npend; i++) if (g_pend[i].idx == idx) return 1; return 0; }
 static void add_gold(uint64_t G, uint64_t player) {   // 加到有空的共享页，放不下的留在清单里 | Added to shared pages with room; what does not fit stays in the list
     uint64_t pg[8]; uint32_t id[8]; int n = dm_stash_pages(G, player, pg, id); long long left = g_gold, put = 0;
-    for (int k = 0; k < n && left > 0; k++) { int g = ((int (*)(uint64_t, int, int))(B + 0x5b9290))(pg[k], 15, 0), room = PAGE_GOLD - g; if (room <= 0) continue; int add = left < room ? (int)left : room;
-        ((void (*)(uint64_t, int, int, int))(B + 0x5bc1f0))(pg[k], 15, g + add, 0); dm_stash_gold_notify(B, G, player, id[k], g + add); left -= add; put += add;
+    for (int k = 0; k < n && left > 0; k++) { int g = ((int (*)(uint64_t, int, int))(B + 0x5ba410))(pg[k], 15, 0), room = PAGE_GOLD - g; if (room <= 0) continue; int add = left < room ? (int)left : room;
+        ((void (*)(uint64_t, int, int, int))(B + 0x5bd370))(pg[k], 15, g + add, 0); dm_stash_gold_notify(B, G, player, id[k], g + add); left -= add; put += add;
         LOG("iCloud 并回：共享页 %d（单位 id %u）金币 %d → %d", k + 1, id[k], g, g + add); }
     if (put) { g_gold_sent = put; clock_gettime(CLOCK_REALTIME, &g_gold_at); g_gold_cno = dm_fs_commit_count(); }
     if (left) LOG("iCloud 并回：共享页金币都满了，还有 %lld 金币留到下次", left);
@@ -418,7 +418,7 @@ void dm_cloudmerge_srv_tick(uint8_t *b, uint64_t G, uint64_t player) {
         strlcpy(cur_sn, sn ? sn : "", sizeof cur_sn); strlcpy(cur_ch, pd ? (const char *)pd : "", sizeof cur_ch);
         pthread_mutex_lock(&g_mu); none = !cm_enter(wd, sn, cur_ch); pthread_mutex_unlock(&g_mu); }
     else if (none && g_hold) { pthread_mutex_lock(&g_mu); if (g_hold && !cm_busy()) none = !cm_enter(wd, cur_sn[0] ? cur_sn : NULL, cur_ch); pthread_mutex_unlock(&g_mu); }   // the earlier player's returns are settled: pick this one's
-    int open = (dm_ui_panel_state() & 1) != 0, near = ((int (*)(uint64_t, uint64_t, int, int))(b + 0x650d10))(G, player, 0x10b, 0x32) & 1;
+    int open = (dm_ui_panel_state() & 1) != 0, near = ((int (*)(uint64_t, uint64_t, int, int))(b + 0x6522b0))(G, player, 0x10b, 0x32) & 1;
     // 测试开关 DM_TEST_CM_KEYS=1：第一次开箱时把工作目录里现在这一份共享仓库档也按同一套拆开，与服务端共享页 + 高级仓库逐件对键（核拆位流与去位置的键）
     // Test switch DM_TEST_CM_KEYS=1: on the first stash open, also splits the current shared stash file in the working directory the same way and matches keys item by item against the server shared pages + advanced stash (checks bitstream splitting and the position-stripped keys)
     { static int t = -1; if (t < 0) t = getenv("DM_TEST_CM_KEYS") != NULL; const char *sn = dm_stash_name(b);

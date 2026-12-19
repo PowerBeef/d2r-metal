@@ -47,14 +47,14 @@ class InstallTest(unittest.TestCase):
         self.assertIn('ExeFS/main is missing', install.game_ok(c) or '')
         exe = Path(c.game) / 'ExeFS'; exe.mkdir(parents=True)
         for n in install.EXEFS_SHA: (exe / n).write_bytes(b'not the game')
-        self.assertIn('not from version 1.0.34.0', install.game_ok(c) or '')
+        self.assertIn('not from version 1.0.35.0', install.game_ok(c) or '')
 
     def test_extracted_folder_layouts(self):
         base = Path(self.tmp.name)
-        for layout in ('flat', 'flat/Update', 'flat2/data/switch/3.3.94012/Update'):
+        for layout in ('flat', 'flat/Update', 'flat2/data/switch/3.4.95035/Update'):
             for part in ('ExeFS', 'RomFS'): (base / layout / part).mkdir(parents=True, exist_ok=True)
         self.assertEqual(install.find_update(str(base / 'flat')), str(base / 'flat'))
-        self.assertEqual(install.find_update(str(base / 'flat2')), str(base / 'flat2/data/switch/3.3.94012/Update'))
+        self.assertEqual(install.find_update(str(base / 'flat2')), str(base / 'flat2/data/switch/3.4.95035/Update'))
         self.assertIsNone(install.find_update(str(base / 'nowhere')))
 
     def test_unpack_refuses_without_input(self):
@@ -450,7 +450,7 @@ class InstallTest(unittest.TestCase):
     def test_prune_keeps_what_the_apps_use(self):
         apps = Path(self.tmp.name) / 'Apps'; c = self.ctx(app_dir=str(apps)); b = Path(c.build)
         dirs = {n: b / n for n in ('products/r49-touch-aaaa', 'products/r49-touch-bbbb', 'products/r49-touch-cccc', 'overlay/o1', 'overlay/o2', 'overlay/o3',
-                                   'tables/t1', 'tables/t2', 'cache/dm/out/3.3.94012-r49-touch', 'cache/dm/out/3.3.94012-r49-rules',
+                                   'tables/t1', 'tables/t2', 'cache/dm/out/3.4.95035-r49-touch', 'cache/dm/out/3.4.95035-r49-rules',
                                    'cache/metal_shader_cache/b-111111111111', 'cache/metal_shader_cache/b-222222222222', 'cache/metal_shader_cache/b-333333333333')}
         for d in dirs.values(): d.mkdir(parents=True)
         for v in ('0.9.6', '0.9.10', '0.9.11'): (self.root / 'releases' / v / 'runtime').mkdir(parents=True)
@@ -459,15 +459,15 @@ class InstallTest(unittest.TestCase):
         for dg in ('d1', 'd2', 'old'): (cas / 'shader' / dg).mkdir(parents=True)
         (cas / 'index' / 'k1.json').write_text('{"digest": "d1"}'); (cas / 'index' / 'k2.json').write_text('{"digest": "d2"}')
         self.fake_app(apps, build=11, chain='222222222222', paths={'product': dirs['products/r49-touch-cccc'], 'romfs_overlay': dirs['overlay/o3'] / 'romfs_overlay', 'tables': dirs['tables/t2']})
-        self.fake_app(b / 'previous.noindex', build=6, chain='111111111111', paths={'product': dirs['cache/dm/out/3.3.94012-r49-touch'], 'romfs_overlay': dirs['overlay/o1'] / 'romfs_overlay', 'tables': dirs['tables/t2']})
+        self.fake_app(b / 'previous.noindex', build=6, chain='111111111111', paths={'product': dirs['cache/dm/out/3.4.95035-r49-touch'], 'romfs_overlay': dirs['overlay/o1'] / 'romfs_overlay', 'tables': dirs['tables/t2']})
         c.state.update(app=str(apps / install.APP_NAME), packs={'runtime': str(self.root / 'releases/0.9.11/runtime'), 'tools': str(self.root / 'tools/3')},
                        previous_packs={'runtime': str(self.root / 'releases/0.9.6/runtime'), 'tools': str(self.root / 'tools/1')})
         logs = self.root / 'logs'; logs.mkdir()
         for i in range(25): (logs / f'install-202610{i:02d}-000000.log').write_text('x')
         install.prune(c)
         left = {n for n, d in dirs.items() if d.exists()}
-        self.assertEqual(left, {'products/r49-touch-cccc', 'overlay/o1', 'overlay/o3', 'tables/t2', 'cache/dm/out/3.3.94012-r49-touch',
-                                'cache/dm/out/3.3.94012-r49-rules', 'cache/metal_shader_cache/b-111111111111', 'cache/metal_shader_cache/b-222222222222'})
+        self.assertEqual(left, {'products/r49-touch-cccc', 'overlay/o1', 'overlay/o3', 'tables/t2', 'cache/dm/out/3.4.95035-r49-touch',
+                                'cache/dm/out/3.4.95035-r49-rules', 'cache/metal_shader_cache/b-111111111111', 'cache/metal_shader_cache/b-222222222222'})
         self.assertEqual(sorted(os.listdir(self.root / 'releases')), ['0.9.11', '0.9.6'])
         self.assertEqual(sorted(os.listdir(self.root / 'tools')), ['1', '3'])
         self.assertEqual(sorted(os.listdir(cas / 'shader')), ['d1', 'd2'])

@@ -287,7 +287,7 @@ class CliBackend:
         # SCN_PRODUCT=<产物目录>：另指一份改写产物（比较改写变体，如画质档位），不动真产物；缺省 touch | SCN_PRODUCT=<output dir>: point at another rewrite output (to compare rewrite variants such as the quality level) without touching the real one; default touch
         out = os.environ.get('SCN_PRODUCT') or subprocess.run(['bash', os.path.join(DM, 'tools', 'product.sh'), 'path', 'touch'], capture_output=True, text=True, check=False).stdout.strip()
         if not out or not os.path.isdir(out): raise ScenarioError('no rewrite output: run ./setup.sh first' if not os.environ.get('SCN_PRODUCT') else f'SCN_PRODUCT {out} is not a directory')
-        romfs = os.environ.get('DM_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.3.94012', 'Update', 'RomFS')
+        romfs = os.environ.get('DM_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.4.95035', 'Update', 'RomFS')
         if not os.path.isdir(romfs): raise ScenarioError(f'no game resources at {romfs} (set DM_ROMFS)')
         os.makedirs(os.path.join(self.run, 'tmp'), exist_ok=True)
         srv, port = dmctl.bind()
@@ -342,7 +342,7 @@ class MacAppBackend(CliBackend):
         import plistlib   # noqa: PLC0415
         with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f: exe = os.path.join(app, 'Contents', 'MacOS', plistlib.load(f).get('CFBundleExecutable', ''))
         if not os.access(exe, os.X_OK): raise ScenarioError(f'no executable in {app}')
-        romfs = os.environ.get('DM_APP_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.3.94012', 'Update')
+        romfs = os.environ.get('DM_APP_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.4.95035', 'Update')
         sup = os.path.join(self.run, 'support'); os.makedirs(sup, exist_ok=True)
         save = prepare_save(self.meta, self.run); shutil.move(save, os.path.join(sup, 'save'))
         srv, port = dmctl.bind()

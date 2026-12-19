@@ -12,7 +12,7 @@ public struct Paths: Sendable {
     public func runtime(_ version: String) -> URL { root.appendingPathComponent("releases/\(version)/runtime", isDirectory: true) }
     public func tools(_ version: String) -> URL { root.appendingPathComponent("tools/\(version)", isDirectory: true) }
     public var state: URL { root.appendingPathComponent("build/state.json") }
-    public var gameFiles: URL { root.appendingPathComponent("data/switch/3.3.94012/Update", isDirectory: true) }
+    public var gameFiles: URL { root.appendingPathComponent("data/switch/3.4.95035/Update", isDirectory: true) }
     /// Only the target update counts. The engine still verifies hashes and archive sizes before use.
     public var hasGameFiles: Bool {
         ["ExeFS/main", "RomFS/data/build_manifest.psv"].allSatisfy {

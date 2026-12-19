@@ -3,13 +3,13 @@
 // Mac pointer path (touch_mac.c), so the console item panels the PC set keeps (dm_padmode.c, gen_romfs_overlay.py PC_TWINS) still work.
 // Only while the PC interface set is on screen and a game is running; the front end keeps the keyboard-as-controller mapping (front_mac.m).
 // The front end (any thread) queues events; dm_kbm_step drains them on the game main thread at the controller poll (touch_mac.c dm_touch_host_step).
-// Game addresses (offsets into the original 3.3.94012 main image):
-//   main+0x2086f64  the live key-binding list, 138 x {u32 binding id, u16 VK | 0x1000 Shift | 0x2000 Ctrl | 0x4000 Alt, u16 kind, u16}; the game
+// Game addresses (offsets into the original 3.4.95035 main image):
+//   main+0x208dff4  the live key-binding list, 138 x {u32 binding id, u16 VK | 0x1000 Shift | 0x2000 Ctrl | 0x4000 Alt, u16 kind, u16}; the game
 //                   fills it with D2's PC defaults on entering a game and its Key Bindings page edits it
-//   main+0x2086388  the binding handler table the two runners below take
-//   main+0x3700e0   Input_ExecuteHotkey(entry, table, 1): runs a binding (offers it to the interface first)
-//   main+0x36ff90   the binding release runner (entry, table, 0): ends a held binding (Shift, Alt, skill hold)
-// World clicks go through dm_world_pc_click (dm_world.c: the click entry main+0x4ace20 with the PC action codes).
+//   main+0x208d418  the binding handler table the two runners below take
+//   main+0x3710f0   Input_ExecuteHotkey(entry, table, 1): runs a binding (offers it to the interface first)
+//   main+0x370fa0   the binding release runner (entry, table, 0): ends a held binding (Shift, Alt, skill hold)
+// World clicks go through dm_world_pc_click (dm_world.c: the click entry main+0x4addc0 with the PC action codes).
 #include "dm.h"
 #include "dm_kbm.h"
 #include "dm_cursor.h"
@@ -23,7 +23,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { BIND_LIST = 0x2086f64, BIND_TABLE = 0x2086388, EXEC_HOTKEY = 0x3700e0, RELEASE_HOTKEY = 0x36ff90, BIND_N = 138, BIND_SZ = 10 };
+enum { BIND_LIST = 0x208dff4, BIND_TABLE = 0x208d418, EXEC_HOTKEY = 0x3710f0, RELEASE_HOTKEY = 0x370fa0, BIND_N = 138, BIND_SZ = 10 };
 enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4 };
 #define HUD_BAND 0.885f   // below this (interface height: the 16:9 band, which on a taller 16:10 screen is not the whole picture) is the PC HUD: orbs, skill buttons, belt, mini panel
 
@@ -67,6 +67,16 @@ int dm_kbm_match(const uint8_t *list, int n, int vk, int mods, int *out, int max
 // below the band too: uy < 0 or > 1)
 int dm_kbm_where(int hit, int panels, int open, float uy) {
     return (hit != 0 && hit != 3) || panels ? 1 : uy > HUD_BAND && uy <= 1.0f ? 2 : hit == 0 && open ? 1 : 0;
+}
+// Binding IDs are stable across remapping. These four pages have corresponding entries in the menu group.
+static int shortcut_panel(uint32_t binding) {
+    switch (binding) {
+        case 0: return 2;    // character
+        case 1: return 1;    // inventory
+        case 4: return 14;   // quest log
+        case 12: return 4;   // skill tree
+        default: return 0;
+    }
 }
 #if TARGET_OS_OSX && !defined(DM_KBM_PURE_ONLY)   // DM_KBM_PURE_ONLY: the unit test (t_kbm) builds the pure helpers alone
 // ---- events from the front end ----
@@ -139,7 +149,7 @@ static void esc_pump(uint64_t *buttons) {
 //   right click         buy from a vendor, open the cube, use / read; on a stack in the stash's stack tabs, take the whole stack into the
 //                       inventory ("Right Click to Move %u"); nothing on an item to wear (Shift's on PC)
 static void item_click(int bt, int hit) {
-    int W = *(int32_t *)(mainmod()->base + 0x211da38), H = *(int32_t *)(mainmod()->base + 0x211da3c); dm_ui_hover_now((int)(g_x * W), (int)(g_y * H));
+    int W = *(int32_t *)(mainmod()->base + 0x2124af8), H = *(int32_t *)(mainmod()->base + 0x2124afc); dm_ui_hover_now((int)(g_x * W), (int)(g_y * H));
     dm_hud_info hi; dm_hud_get(&hi); int held = hi.valid && hi.holding;
     dm_cursor_item_info ci; int on = dm_cursor_item(&ci); const char *what;
     if (bt == 0 && (held || !(g_mods & (MOD_SHIFT | MOD_CTRL)))) { g_a = 3; what = held ? "put_down" : on ? "pick_up" : "nothing"; }
@@ -166,6 +176,27 @@ static void world_click(int btn, int phase) {   // phase 0 press, 1 held (every 
     static const int act[2][3] = { { 0, 1, 2 }, { 3, 4, 5 } };   // the click entry's PC actions (dm_world.c dm_world_pc_click)
     dm_world_pc_click(act[btn][phase], g_mods & MOD_SHIFT ? 1 : 0, g_x, ui_to_screen_y(g_y));
 }
+// A standalone shortcut page lets the world nameplate draw over the page and cannot follow
+// a handoff to controller Back. Let the normal inventory binding establish the tab group and
+// select the requested page in the same poll. Keep dialogs, held items and other bindings native.
+static int grouped_shortcut(uint8_t *b, int idx) {
+    uint32_t id; memcpy(&id, b + BIND_LIST + idx * BIND_SZ, 4);
+    int panel = shortcut_panel(id);
+    if (!panel || g_esc || dm_ui_panel_state() || dm_ui_unstable()) return 0;
+    int dm_game_paused(void);
+    if (dm_game_paused() || dm_held_pending() || dm_item_targeting()) return 0;
+    dm_hud_info hi; dm_hud_get(&hi);
+    if (!hi.valid || hi.holding) return 0;
+    int open = dm_ui_open_panels();
+    if (dm_ui_panel_shown("UISwitcher"))
+        return open == 1 && switches_page(b, idx) && dm_ui_pc_page(panel, 0);
+    if (panel == 1 || open || dm_ui_panel_shown("ControllerOverlay") || !dm_ui_pc_page(panel, 1)) return 0;
+    int inventory = bind_index(b, 1);
+    if (inventory < 0) return 0;
+    run_binding(b, inventory, 1);
+    return dm_ui_pc_page(panel, 0);
+}
+
 int dm_kbm_step(uint64_t *buttons) {   // returns 1 when PC input is live (the caller skips its own keyboard mapping)
     int dm_uiscreen_ingame(void), dm_ui_panel_state(void), dm_game_paused(void);
     uint8_t *b = NULL; module_t *m = mainmod(); if (m) b = m->base;
@@ -186,7 +217,7 @@ int dm_kbm_step(uint64_t *buttons) {   // returns 1 when PC input is live (the c
             // nothing hovers. It used to take the picture's height over the world, which put the cursor over the PC HUD while the pointer was on the
             // world just above it (NFS-6; probed 2026-11-03 on a 16:10 emulation in PC mode: the hovered widget and the hover target read the same as
             // before at every point, and the strip's cursor is at y 1138 of 1296 instead of 1153, the HUD starting at 1147)
-            int W = *(int32_t *)(b + 0x211da38), H = *(int32_t *)(b + 0x211da3c); if (W > 0 && H > 0) dm_cursor_set((int)(g_x * W), (int)(g_y * H));
+            int W = *(int32_t *)(b + 0x2124af8), H = *(int32_t *)(b + 0x2124afc); if (W > 0 && H > 0) dm_cursor_set((int)(g_x * W), (int)(g_y * H));
             if (e.op == 0) { if (!e.btn) { dm_touch_host_live(3, g_x, g_y); dm_ui_ptr(DM_UP_MOVE, g_x, g_y, 0); } else if (g_btn[0].down && g_btn[0].ui == 1) dm_touch_host_live(1, g_x, g_y); continue; }   // hover: the panels' tooltips and the PC HUD's   // hover, or a drag on a panel (a held world click just follows the cursor)
             if (e.btn > 1) { int k[4], n = dm_kbm_match(b + BIND_LIST, BIND_N, 0x100 + e.btn - 2, g_mods, k, 4); for (int i = 0; i < n; i++) run_binding(b, k[i], e.op == 1); continue; }   // mouse 3-5: their bindings
             int bt = e.btn;
@@ -228,6 +259,7 @@ int dm_kbm_step(uint64_t *buttons) {   // returns 1 when PC input is live (the c
             for (int i = 0; i < g_keys[s].n; i++) { int k = g_keys[s].idx[i], c = bind_index(b, BIND_CLEAR);
                 if (dlg && k == c) { g_back = 3; continue; }   // Clear Screen (Space) on an NPC dialog: back, as Esc
                 if (toggle_closes(b, k)) { if (c >= 0) run_binding(b, c, 1); continue; }
+                if (!dlg && grouped_shortcut(b, k)) continue;
                 if (c >= 0 && switches_page(b, k)) run_binding(b, c, 1);
                 run_binding(b, k, 1); }
         } else for (int i = 0; i < 16; i++) if (g_keys[i].vk == e.vk) { for (int j = 0; j < g_keys[i].n; j++) run_binding(b, g_keys[i].idx[j], 0); g_keys[i].vk = 0; }

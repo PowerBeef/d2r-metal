@@ -5,11 +5,11 @@
 #       ./setup.sh check           体检：逐项报告缺什么、去哪拿、下一步命令，不动任何东西
 #       ./setup.sh <游戏包 .xci 或 .nsp> <prod.keys>    先从你自己的游戏包里取出游戏文件，再准备工作区
 # 报告的语言跟系统语言走，也可用 DM_LANG=zh / en 指定。
-# 工作区根目录 DM_ROOT（缺省 ~/dm-work）：游戏文件放在 $DM_ROOT/data/switch/3.3.94012/Update/{ExeFS,RomFS}，产物与缓存也都在它下面。
+# 工作区根目录 DM_ROOT（缺省 ~/dm-work）：游戏文件放在 $DM_ROOT/data/switch/3.4.95035/Update/{ExeFS,RomFS}，产物与缓存也都在它下面。
 # 每一步做过就跳过；想重做某一步，删掉它的产物目录再跑。依赖说明与官方链接见 docs/DEPENDENCIES.md。
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); export DM_ROOT=${DM_ROOT:-$HOME/dm-work}
-GAME=$DM_ROOT/data/switch/3.3.94012/Update; PY=$DM_ROOT/build/cache/dm/venv/bin/python3
+GAME=$DM_ROOT/data/switch/3.4.95035/Update; PY=$DM_ROOT/build/cache/dm/venv/bin/python3
 say() { echo "[$(date +%T)] $*"; }
 die() { echo "✗ $*" >&2; exit 1; }
 
@@ -81,10 +81,10 @@ say "$(m "三、游戏文件（${GAME}）" "3. Game files ($GAME)")"
 gf=0
 while read -r want name; do
   if [ ! -f "$GAME/ExeFS/$name" ]; then echo "  ✗ $(m "缺 ExeFS/$name" "ExeFS/$name is missing")"; gf=$((gf+1))
-  elif [ "$(shasum -a 256 "$GAME/ExeFS/$name" | cut -c1-64)" = "$want" ]; then ok "ExeFS/${name}（3.3.94012）"
-  else echo "  ✗ $(m "ExeFS/$name 不是 3.3.94012 这一版的" "ExeFS/$name is not from version 3.3.94012")"; gf=$((gf+1)); fi
+  elif [ "$(shasum -a 256 "$GAME/ExeFS/$name" | cut -c1-64)" = "$want" ]; then ok "ExeFS/${name}（3.4.95035）"
+  else echo "  ✗ $(m "ExeFS/$name 不是 3.4.95035 这一版的" "ExeFS/$name is not from version 3.4.95035")"; gf=$((gf+1)); fi
 done <<SUMS
-55fd909bb7230b002357e5b0d8499c11f06888f345c49e69eb4734df44a27d0e main
+bfe6f4d733ca56b9ca52fdda108f33284337b63d8490d166acc06d63aa2b4b5a main
 1c9f198a91c0bcfee5cf8f5b53fb941895e91334dfb766ce79fc68576797f017 sdk
 67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2 subsdk0
 SUMS
@@ -99,7 +99,7 @@ if [ "$gf" != 0 ]; then
   # The directory exists but is incomplete or not this version: giving the packages again would only print "already exists; skipping extraction" and get stuck the same way, so ask for it to be moved aside first
   [ ! -e "$GAME" ] || G="$(m "先把 ${GAME} 移到别处（例如 mv \"$GAME\" \"$GAME.old\"），再：" "Move $GAME aside first (for example mv \"$GAME\" \"$GAME.old\"), then: ")$G"
   echo "      → $G"; echo "      → $(m "游戏文件只能从你自己买的 Switch 版导出，怎么导出见 docs/GAME_FILES.md" "Game files can only come from the Switch copy you own; see docs/GAME_FILES.md for how to export them")"; [ -n "$NEXT" ] || NEXT=$G
-  [ "${SKIPPED:-0}" != 1 ] || die "$(m "已有的游戏文件目录 ${GAME} 不全或不是 3.3.94012 这一版，所以没有解包：先把它移到别处（例如 mv \"$GAME\" \"$GAME.old\"），再重跑同一条命令" "The existing game files directory $GAME is incomplete or not version 3.3.94012, so the packages were not extracted: move it aside (for example mv \"$GAME\" \"$GAME.old\"), then rerun the same command")"
+  [ "${SKIPPED:-0}" != 1 ] || die "$(m "已有的游戏文件目录 ${GAME} 不全或不是 3.4.95035 这一版，所以没有解包：先把它移到别处（例如 mv \"$GAME\" \"$GAME.old\"），再重跑同一条命令" "The existing game files directory $GAME is incomplete or not version 3.4.95035, so the packages were not extracted: move it aside (for example mv \"$GAME\" \"$GAME.old\"), then rerun the same command")"
 fi
 
 say "$(m "四、签名（出 App 时才用，现在缺也不拦）" "4. Signing (only needed when building the app; not blocking now)")"

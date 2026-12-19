@@ -40,7 +40,7 @@ final class LauncherModel {
 
     // the game files the player picked
     var baseGame: URL?   // the base game package (.nsp, or an .xci that may hold the update too)
-    var gameUpdate: URL? // the 1.0.34.0 update package
+    var gameUpdate: URL? // the 1.0.35.0 update package
     var dlc: URL?        // optional: the expansion's data already ships in the base game and the update; unpacking skips it
     var keys: URL?
     var folder: URL?
@@ -719,7 +719,7 @@ extension LauncherModel {
         case "continue": latest = sample; hasGameFiles = true; phase = .welcome
         case "damaged": latest = sample; hasGameFiles = true; phase = .welcome
                         gameDamaged = "RomFS/data/04-00000002.data is damaged (1,000 bytes instead of 8,915,855)"
-        case "failed": phase = .failed("The game files in the folder you chose are not from version 1.0.34.0 (ExeFS/main does not match). Choose the files of the 1.0.34.0 update.")
+        case "failed": phase = .failed("The game files in the folder you chose are not from version 1.0.35.0 (ExeFS/main does not match). Choose the files of the 1.0.35.0 update.")
         default: baseGame = URL(fileURLWithPath: "/Volumes/Games/Diablo II Resurrected [0100726014352000][v0].nsp")
                  gameUpdate = URL(fileURLWithPath: "/Volumes/Games/Diablo II Resurrected [0100726014352800][v2228224].nsp")
                  keys = URL(fileURLWithPath: "/Users/player/.switch/prod.keys")

@@ -252,12 +252,12 @@ iPhones and iPads with an A14 to A16 chip also need a one-time [Legacy Device Pa
 
 <h2 align="center" id="getting-started"><img src="docs/images/r3-plate-start.jpg" width="100%" alt="Get Started"></h2>
 
-**First, the game itself.** D2R Metal needs your own copy of the **Nintendo Switch version** of Diablo II: Resurrected with Reign of the Warlock, updated to 1.0.34.0 and dumped from your own console ([how](docs/GAME_FILES.md)). The Switch version is the Arm build of the game, the one that can run natively on Apple silicon; the PC version can't be used. D2R Metal contains none of the game, and we don't distribute or endorse anyone who does.
+**First, the game itself.** D2R Metal needs your own copy of the **Nintendo Switch version** of Diablo II: Resurrected with Reign of the Warlock, updated to 1.0.35.0 and dumped from your own console ([how](docs/GAME_FILES.md)). The Switch version is the Arm build of the game, the one that can run natively on Apple silicon; the PC version can't be used. D2R Metal contains none of the game, and we don't distribute or endorse anyone who does.
 
 **On a Mac:**
 
 1. **Download** `D2R-Metal-Launcher-<version>.dmg` from the [latest release](https://github.com/PowerBeef/d2r-metal/releases/latest) and drag **D2R Metal Launcher** to Applications.
-2. **Choose your game files:** the game packages (`.nsp` or `.xci`: the base game and the 1.0.34.0 update) with your console's `prod.keys`, or a folder you already extracted.
+2. **Choose your game files:** the game packages (`.nsp` or `.xci`: the base game and the 1.0.35.0 update) with your console's `prod.keys`, or a folder you already extracted.
 3. **Press Install,** go make a coffee, then press **Play**. Keep about 30 GB free while it builds. More in [docs/LAUNCHER.md](docs/LAUNCHER.md).
 
 <details id="on-iphone-and-ipad-or-to-develop-build-from-source">
@@ -268,8 +268,8 @@ The iPhone and iPad app, a Mac App with iCloud sync, and development all build f
 1. **Put your game files in the workspace** (default `~/dm-work`, or set `DM_ROOT`):
 
    ```
-   ~/dm-work/data/switch/3.3.94012/Update/ExeFS/    main, sdk, subsdk0
-   ~/dm-work/data/switch/3.3.94012/Update/RomFS/    data/…
+   ~/dm-work/data/switch/3.4.95035/Update/ExeFS/    main, sdk, subsdk0
+   ~/dm-work/data/switch/3.4.95035/Update/RomFS/    data/…
    ```
 
    `./setup.sh <packages…> <prod.keys>` extracts them from your game packages for you.

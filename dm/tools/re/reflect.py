@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # 引擎反射表提取：游戏用一套自己的反射登记类（类名、父类、字段表），布局 JSON 的 "type" / "fields" 靠它找类与字段偏移。
-#   登记点 = 所有直接调用 REGISTER（main+0xb115f0，参数：类描述符、类名、父类型、字段表）的函数（多为带静态守卫的「取类型」函数）；
-#   TYPE_BY_NAME（main+0xb11bf0，参数：类名）按名取类型。字段表每项 0x30 字节 {名字, 种类, 偏移, 类型, 标志, 附加}，名字为 0 结束。
+#   登记点 = 所有直接调用 REGISTER（main+0xb16a70，参数：类描述符、类名、父类型、字段表）的函数（多为带静态守卫的「取类型」函数）；
+#   TYPE_BY_NAME（main+0xb17070，参数：类名）按名取类型。字段表每项 0x30 字节 {名字, 种类, 偏移, 类型, 标志, 附加}，名字为 0 结束。
 #   做法：Unicorn 里装原映像（基址 0x7100000000、施加重定位），逐个从登记函数入口跑：守卫一律放行，TYPE_BY_NAME 返回记名的假句柄，
 #   REGISTER 记下四个参数，其余被调函数一律当场返回假句柄（记被调地址），导入按名字做最小模拟。跑完从模拟内存读字段表与描述符首字（类型对象的虚表）。
 #   输出 $DM_ROOT/re/export/reflect.json（由游戏程序推出：只放本机，不入库），并打印统计。seed.py 读它建结构体与名字。
 #   用法（项目 venv：unicorn / capstone / lz4）：reflect.py [--only main+0x…]
 # Extracts the engine's reflection tables: the game registers classes with its own reflection system (class name, parent class, field table); layout JSON "type" / "fields" find classes and field offsets through it.
-#   Registration sites = every function that directly calls REGISTER (main+0xb115f0; arguments: class descriptor, class name, parent type, field table), mostly static-guarded "get type" functions;
-#   TYPE_BY_NAME (main+0xb11bf0; argument: class name) returns a type by name. Each field-table entry is 0x30 bytes {name, kind, offset, type, flags, extra}, ended by a null name.
+#   Registration sites = every function that directly calls REGISTER (main+0xb16a70; arguments: class descriptor, class name, parent type, field table), mostly static-guarded "get type" functions;
+#   TYPE_BY_NAME (main+0xb17070; argument: class name) returns a type by name. Each field-table entry is 0x30 bytes {name, kind, offset, type, flags, extra}, ended by a null name.
 #   Method: load the original image in Unicorn (base 0x7100000000, relocations applied) and run each registration function from its entry: guards always pass, TYPE_BY_NAME returns a fake handle that records the name,
 #   REGISTER records its four arguments, every other callee returns at once with a fake handle (recording the callee address), and imports get a minimal by-name emulation. Afterwards the field tables and the descriptor's first word (the type object's vtable) are read from emulated memory.
 #   Output: $DM_ROOT/re/export/reflect.json (derived from the game program: local only, never committed), plus statistics. seed.py reads it to build structures and names.
@@ -30,16 +30,16 @@ from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_BLOCK, UC_H
 from unicorn.arm64_const import UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X29, UC_ARM64_REG_X30  # noqa: E402
 
 DM_ROOT = Path(os.environ.get('DM_ROOT') or Path.home() / 'dm-work')
-NSO = DM_ROOT / 'data/switch/3.3.94012/Update/ExeFS/main'
+NSO = DM_ROOT / 'data/switch/3.4.95035/Update/ExeFS/main'
 OUT = DM_ROOT / 're' / 'export' / 'reflect.json'
 IB = 0x7100000000
-REGISTER, TYPE_BY_NAME, REGISTER_ENUM = 0xb115f0, 0xb11bf0, 0xb12b1c   # 枚举登记（参数：描述符、枚举名、名字数组、个数） | enum registration (arguments: descriptor, enum name, name array, count)
+REGISTER, TYPE_BY_NAME, REGISTER_ENUM = 0xb16a70, 0xb17070, 0xb17f9c   # 枚举登记（参数：描述符、枚举名、名字数组、个数） | enum registration (arguments: descriptor, enum name, name array, count)
 TRAP, HANDLES, STACK, RET, SCRATCH = 0x300000000, 0x600000000000, 0x7f0000000000, 0x400000000, 0x500000000000
 SCRATCH_SZ = 0x40000                  # 每个参数寄存器一块清零的假对象（登记点常在成员函数里，入口就解引用 this） | one zeroed fake object per argument register (registration sites often sit in member functions that dereference this at entry)
 HSTEP, HCOUNT = 0x100, 0x10000
 ENTRY = 0x30
 XREG = [UC_ARM64_REG_X0 + i for i in range(29)]   # x0..x28 在 unicorn 里编号连续 | x0..x28 are numbered consecutively in unicorn
-TEXT_END = 0x1b786a0
+TEXT_END = 0x1b7f5a0
 
 
 def page(n): return (n + 0xfff) & ~0xfff

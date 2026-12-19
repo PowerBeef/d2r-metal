@@ -2,7 +2,7 @@
 
 D2R Metal runs the Switch build's own aarch64 code. This page lists everything we change on top of it: what the engine does by itself, what we do instead, why, how to turn it off, what test pins it, and what it measured. `dm/tools/enginemap.py check` (gate step `quick_enginemap`) keeps the page and the sources in step: a rewrite entry, shader rule, hard-coded shader key, raised engine field or replay-layer file (`dm/gfx/nvn/*.inc`, tools aside) with no row turns the gate red, and so does a row that cites a switch, test, commit or address that no longer exists. Other host take-overs and present-path changes have rows too, but no check finds them: they are reviewed by hand.
 
-**When you change engine behaviour, add or update its row in the same commit.** A row's status is `confirmed` when we know what the engine does there, or `assumes:<id>` when it rests on an open question in the private analysis ledger. Addresses are offsets into the original 3.3.94012 `main` image. Everything here is in our own words. No game content or analysis output belongs on this page.
+**When you change engine behaviour, add or update its row in the same commit.** A row's status is `confirmed` when we know what the engine does there, or `assumes:<id>` when it rests on an open question in the private analysis ledger. Addresses are offsets into the original 3.4.95035 `main` image. Everything here is in our own words. No game content or analysis output belongs on this page.
 
 Measurements name their device and date because a number without them doesn't mean much: the Mac's GPU lowers its clock when it has room, so whole-frame GPU time can't rank costs there. Costs are per-pass sums or ABBA runs on an M6 (12 GPU cores) unless a row says otherwise. No other Mac chip has been measured.
 
@@ -60,7 +60,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 3a4628f
 - **Measured:** Boots 3840 x 2160 to 3840 x 2880 at 3D 67 to 100%, resident memory unchanged at 1440p (M6, 2026-10-30).
 - **Status:** confirmed
-- **Covers:** main+0x8524c4
+- **Covers:** main+0x855514
 
 ### EC-003 Upload heap budget
 - **Layer:** binary rule
@@ -73,7 +73,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 7ea9998
 - **Measured:** Holds about 155 monsters (M6, 2026-11-05). Unverified on a phone.
 - **Status:** confirmed
-- **Covers:** main+0x8524d0
+- **Covers:** main+0x855520
 
 ### EC-004 Offline play without Battle.net
 - **Layer:** binary rule
@@ -86,7 +86,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: a gate, not a cost.
 - **Status:** confirmed
-- **Covers:** main+0x1979bc, main+0x1d53e80
+- **Covers:** main+0x1979bc, main+0x1d5af9b
 
 ### EC-005 Straight to the main menu
 - **Layer:** binary rule
@@ -99,7 +99,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: a flow change.
 - **Status:** confirmed
-- **Covers:** main+0x8019ec
+- **Covers:** main+0x803e8c
 
 ### EC-006 Data block decompression in the host
 - **Layer:** binary rule
@@ -112,7 +112,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2, ada1886
 - **Measured:** Launch to the main menu on the headless host with the learned list against none: 1.27 to 0.94 s (5 pairs, every pair lower; M6, 2026-11-10); 5,113 of 5,125 listed blocks handed over decoded, the list written in 0.3 s on a background thread after the menu. A launch that only learns costs nothing measurable (1.290 against 1.284 s, 4 pairs). Until 2026-11-10 the prefetch never ran in this port: its list had to come from the repository and holds game data, so it was never there. No iPhone measurement.
 - **Status:** confirmed
-- **Covers:** main+0x1b0ee60
+- **Covers:** main+0x1b15d60
 
 ### EC-007 Observation and replay gates
 - **Layer:** binary rule
@@ -125,7 +125,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: test machinery.
 - **Status:** confirmed
-- **Covers:** main+0x5d3a88, main+0x5d39c8, main+0xb1dc60, main+0x5d3bc0, main+0x6e5b40, main+0x6310b0
+- **Covers:** main+0x5d4e18, main+0x5d4d58, main+0xb230e0, main+0x5d4f50, main+0x6e7110, main+0x6325d0
 
 ### EC-008 Output resolution from the host
 - **Layer:** binary rule
@@ -138,7 +138,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: enables a setting.
 - **Status:** confirmed
-- **Covers:** main+0x211da30, main+0xe10e48, main+0xe12e88, main+0xe12d8c, main+0xe12e1c, main+0xe10d60, main+0xe10d5c, KRES0, KRES1
+- **Covers:** main+0x2124af0, main+0xe175b8, main+0xe195f8, main+0xe194fc, main+0xe1958c, main+0xe174d0, main+0xe174cc, KRES0, KRES1
 
 ### EC-009 Wider screens
 - **Layer:** binary rule
@@ -151,7 +151,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: enables a shape.
 - **Status:** confirmed
-- **Covers:** main+0xb1a660, main+0x1663ee8, main+0xb152bc, main+0x23e888, KASPECT, KASPECTUI
+- **Covers:** main+0xb1fae0, main+0x166a788, main+0xb1a73c, main+0x23e888, KASPECT, KASPECTUI
 
 ### EC-010 Classic picture toggle removed
 - **Layer:** binary rule
@@ -164,7 +164,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: a removal.
 - **Status:** confirmed
-- **Covers:** main+0xb15e20, main+0xb15e24
+- **Covers:** main+0xb1b2a0, main+0xb1b2a4
 
 ### EC-011 Language tables
 - **Layer:** binary rule
@@ -177,7 +177,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: inherited; not remeasured here.
 - **Status:** confirmed
-- **Covers:** main+0x7f669c, main+0x317298
+- **Covers:** main+0x7f848c, main+0x318298
 
 ### EC-012 Model segment decoding gates
 - **Layer:** binary rule
@@ -190,7 +190,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2, ada1886
 - **Measured:** With the learned boot list, 3,408 of 3,540 segments asked for before the menu were ready (M6, 2026-11-10); its share of the 0.33 s in EC-006 was not measured apart. It did nothing in this port until the boot list was learned on the machine. On the private 1.0.35.0 Mac candidate (M6, 2026-12-18), a changed initial state caused a second-launch crash. Restoring the scalar gave 3,508 matching segments and zero differences in verification mode. Three cold and warm pairs reached the game with cached animations enabled.
 - **Status:** confirmed
-- **Covers:** main+0x11f02dc, main+0x11f0914
+- **Covers:** main+0x11f6a4c, main+0x11f7084
 
 ### EC-013 Item appearance and drop sound gates
 - **Layer:** binary rule
@@ -203,7 +203,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: inherited.
 - **Status:** confirmed
-- **Covers:** main+0x468f2c, main+0x8fa590
+- **Covers:** main+0x469efc, main+0x8ff960
 
 ### EC-014 Where a run starts
 - **Layer:** binary rule
@@ -216,7 +216,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 46578a2
 - **Measured:** none: a placement.
 - **Status:** confirmed
-- **Covers:** main+0x5d8040, main+0x5d8400
+- **Covers:** main+0x5d93d0, main+0x5d9790
 
 ### EC-015 A failed save write no longer stops later saves
 - **Layer:** binary rule
@@ -229,7 +229,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 715ed80
 - **Measured:** Before, one injected failure meant no later commit; after, later saves commit (M6, 2026-10-26).
 - **Status:** confirmed
-- **Covers:** main+0xe0c04c
+- **Covers:** main+0xe127bc
 
 ### EC-016 Environment shadows
 - **Layer:** binary rule
@@ -242,7 +242,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 4f952ed
 - **Measured:** M6 (12-core GPU), town_loop, 6 + 6 ABBA, 2026-11-04. At 3840 x 2160 (`DM_GAME_RES=3840x2160 DM_3D_SCALE_DYN=0`) with `DM_NVN_PASSGPU`: shadow passes +0.70 ms in town and +0.38 in the Blood Moor with the 4096 map, +0.55 and +0.32 with the 2100 map; whole-frame GPU p50 +0.24 ms (no difference). At Recommended (Native 2560, no pass timing): GPU p50 +0.33 ms, and slow frames (over 20.8 ms, one missed refresh) in 0.9 to 1.9% of town frames with and without, in all 12 runs: open, not a shadow cost. Pass sums are the cost; whole-frame GPU time can't rank costs at Recommended on this Mac. An earlier figure (+0.5 and +0.25 ms) used the old 1024 map. Unmeasured on a phone.
 - **Status:** confirmed
-- **Covers:** main+0x15cea80, KESHADOW
+- **Covers:** main+0x15d5200, KESHADOW
 
 ### EC-017 Shadow map size
 - **Layer:** binary rule
@@ -255,7 +255,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 92bcad1
 - **Measured:** Ultra against Standard (2100), environment shadows on, at 3840 x 2160: shadow passes +0.59 ms in town, +0.55 in the Blood Moor; whole-frame GPU p50 -0.28 ms, which is the clock and not a gain (M6, 6 + 6 ABBA, 2026-11-04). Shadow passes 1.07 ms at 1024 against 2.14 ms at 4096 (M6, 2026-10-30).
 - **Status:** confirmed
-- **Covers:** main+0x168a580, KSHSIZE
+- **Covers:** main+0x1690e20, KSHSIZE
 
 ### EC-018 Camera jitter
 - **Layer:** binary rule
@@ -268,7 +268,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** 190d9d2
 - **Measured:** See EC-040.
 - **Status:** confirmed
-- **Covers:** main+0x1637fbc, main+0x162a814, KJITTER
+- **Covers:** main+0x163e850, main+0x1630fd4, KJITTER
 
 ### EC-019 Environment Detail: terrain tier and effect lights
 - **Layer:** engine field
@@ -281,7 +281,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** ff85299
 - **Measured:** No GPU cost at 2560 x 1440, ABBA x4, Far Oasis -0.12 ms, Burial Grounds +0.05 (M6, 2026-11-05). Each alone, share of pixels changed against Standard: the tier 13% in the Outer Cloister (its lawn texture only), 0.1 to 0.3% elsewhere; the lights 2.7% in the Barracks and 1.7% in the Cathedral, where torches burn (M6, fixed clock, 2026-11-07).
 - **Status:** confirmed
-- **Covers:** main+0x15ff470, renderer+0x6622, renderer+0x66bc
+- **Covers:** main+0x1605c00, renderer+0x663a, renderer+0x66d4
 
 ### EC-020 Material arrays stay the size of the assets
 - **Layer:** replay layer
@@ -738,11 +738,11 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** the commit that adds this row (ported from D2R Mobile)
 - **Measured:** none: a bound check.
 - **Status:** confirmed
-- **Covers:** main+0xaa9f88
+- **Covers:** main+0xaaf368
 
 ### EC-055 Pipeline sets skip true repeats
 - **Layer:** binary rule
-- **Engine:** Before nearly every draw its pipeline-set function (main+0x1746558) binds a whole pipeline again with 12 to 14 NVN calls, with no check for a repeat. About four sets in five repeat the pipeline already set: three quarters of the 36,500 NVN calls a frame in the Rogue Encampment.
+- **Engine:** Before nearly every draw its pipeline-set function (main+0x174cdf8) binds a whole pipeline again with 12 to 14 NVN calls, with no check for a repeat. About four sets in five repeat the pipeline already set: three quarters of the 36,500 NVN calls a frame in the Rogue Encampment.
 - **Ours:** A block at the function's entry returns at once when the engine's current pipeline and the host's record of the last pipeline set in full on this recording both equal the new one, the context's two side inputs are unchanged (no sample locations, the same depth-bounds flag) and a host slot says so. A block at its end records the pipeline. The host clears its record whenever anything that can change such state is recorded, when a recording begins and after copied commands. Slot 0 runs the original function every time.
 - **Why:** CPU work on the game's own threads; the bind filter (EC-030) could only keep the repeats off the translation thread.
 - **Setting:** none
@@ -751,7 +751,7 @@ The game builds one frame as a graph of GPU and CPU jobs and hands the result to
 - **Commit:** a09f480
 - **Measured:** In-process A/B, M6, 2026-11-09, 20 paired phases each. Off against on, headless camp: process CPU +0.39 ms a frame (+2.6%), main thread +0.12 ms (+3.3%), translation thread +4.7% cycles, energy +5.9%. At Recommended (2560 x 1440, Temporal, Frame Generation): process CPU +0.38 ms (+2.2%), main thread +0.16 ms (+3.9%), energy +7.4% (interval 3 to 12%). NVN calls a frame 23,950 to 12,476 on the walk into the Blood Moor. Verify mode: about 8.3 million sets checked over camp, moor, a fight, a dungeon, panels and a crowd, none differed. No iPhone measurement.
 - **Status:** confirmed
-- **Covers:** main+0x1746558, main+0x1746788, KPIPESET
+- **Covers:** main+0x174cdf8, main+0x174d028, KPIPESET
 
 ### EC-056 Interface quads drawn as runs
 - **Layer:** replay layer
@@ -858,3 +858,27 @@ These were closed because the gain was small. Since 2026-11-10 the rule is that 
 | Forward pass switch specialisation | At most -0.06 ms: the work sits in real branches (2026-10-29). The pass is 2.0 ms of 21.7 today | A pipeline variant per switch set: more rows to warm up and more first-use compiles | 2026-11-11 |
 | Pass overlap beyond the barrier levels | Upper bound -0.1 ms (2026-10-27). Passes overlap by 15.6% today at barrier level 1 | Fewer barriers between passes that share targets, in the code the pass marks and the hang record rely on | 2026-11-11 |
 | A newer or system Opus decoder in place of the SDK's software one | Never built. Sampled in a fight (2 ms sampler, 58 s): the mixer and stream threads use 5.7% of one core, 3.8% of it inside the SDK's decoder, which is native ARM code already; the bound for a replacement is a fraction of that | A second decoder to carry, and its sound would have to match | 2026-11-11 |
+
+## Mac update verification for 3.4.95035-r55
+
+This private development revision targets update 1.0.35.0. The reference workspace remains intact. The host runs the supplied game code with the current patch and the Reign of the Warlock content. Product identifiers, saves and screenshots for tests stay in this version's workspace. No player saves have been imported.
+
+### Renderer layout and startup
+
+Confirmed on the Mac host on December 14, 2026. The new main program moved independently from the unchanged SDK. Applying main-module address changes to the SDK caused a startup failure. The SDK's three allocator references are bound to its own image again. The three product variants passed fresh instruction comparison for all three modules.
+
+Moving code addresses alone left the 3D scene black despite normal game state. The renderer's 213-byte configuration moved 24 bytes and the paired dimensions moved 32 bytes. The old sharpening write landed on the gamma value. The shared layout in `dm/host/dm_renderer_layout.h` keeps those fields separate. The host tests exercise the layout, including the gamma sentinel. No user setting is disabled.
+
+The 75% rendering test observed gamma 2.4, sharpening 0.22 and the expected upscale path. A full-screen 2560 by 1440 run checked both the game surface and the presented image and reported no Metal API validation messages. The reference scene passed the new visibility check, and the original black captures failed it. The Mac character screen uses the same check. Use it on lit, settled scenes.
+
+### Gameplay evidence
+
+The isolated manual run opened the waypoint, map, NPC dialogue and all three class skill pages, crossed into the Blood Moor, used the Warlock skill, saved outdoors and while paused, returned to selection and reloaded. The save and commit routines matched the independent hook checks. See `re/log/recovery` and `re/live/runs/20261214_204340_mac_fixed` in the versioned workspace. These observations cover a development build on one Mac. They do not certify release packaging, every act, controller type, display or device.
+
+### Mac keyboard pages and controller handoff
+
+On December 15 the direct skill and character shortcuts displayed the nearby NPC name over the page. Closing the target display also removed its health information. Changing the page's draw priority alone did not resolve the name. A separate frame on its own could strand a blank panel on close or input handoff. These experiments were discarded.
+
+The 1.0.35.0 shortcut path now uses the game's inventory binding to create the menu group. It selects the requested page via the same method as the mouse in that poll. It looks up the live panel ID across the group's slots including hidden tabs, and checks the handler, count and current page before switching. An existing group changes pages directly. Dialogs, held items, pending transactions, target selection and other bindings retain their original handling. The host writes no widget flags.
+
+The menu_tabs01 observations, group01 handoff and menutest01 run in re/live/qa confirm that the keyboard pages, pointer selection and controller Back use the same group. The automated route checks event coverage, state and visible frames. Review the shots for overlap and the highlighted tab. The first isolated run passed 61 steps and 15 checks, with 42 passing UI assertions in t_ui_taps plus the keyboard test. Use the checkout command dm/verify/dev.sh mac-menus to repeat this check.

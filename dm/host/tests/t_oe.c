@@ -364,7 +364,7 @@ static void aa_parse_cases(void) {
     CHECK(aa_env_parse("6") == -5 && aa_env_parse("2 ") == -5 && aa_env_parse("smaa") == -5 && aa_env_parse("-1") == -5 && aa_env_parse("OFF") == -5 && aa_env_parse("02") == -5,
           "DM_AA_MODE=6 / '2 ' / smaa / -1 / OFF / 02: malformed (-5), no trimming, case-sensitive");
 }
-// aa_tick against a fake main module whose renderer has the AA mode byte at +0x6614, starting at init (1 = the console config): each case in a forked child,
+// aa_tick against a fake main module whose renderer has the AA mode byte at +0x662c, starting at init (1 = the console config): each case in a forked child,
 // because aa_tick reads DM_AA_MODE once into a static. A case that expects a write starts from a different value, so its result proves the write happened.
 // Returns the byte the child saw after one tick, or -1 when the child failed. scale3d_tick isn't called (its output size reads 0)
 static int aa_case(const char *env, int want, uint64_t frames, int init) {
@@ -373,12 +373,22 @@ static int aa_case(const char *env, int want, uint64_t frames, int init) {
         signal(SIGALRM, abort_exit); alarm(10);
         if (env) setenv("DM_AA_MODE", env, 1); else unsetenv("DM_AA_MODE");
         uint8_t *base = mmap(NULL, 0x3200000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); if (base == MAP_FAILED) _exit(255);
-        uint8_t *renderer = calloc(1, 0x7000); renderer[0x6614] = (uint8_t)init;
-        *(uintptr_t *)(base + 0x31e0848) = (uintptr_t)renderer;
+        uint8_t *renderer = calloc(1, 0x7000); renderer[0x662c] = (uint8_t)init;
+        *(uintptr_t *)(base + 0x31e7848) = (uintptr_t)renderer;
         memset(&g_mod[0], 0, sizeof g_mod[0]); strcpy(g_mod[0].name, "main"); g_mod[0].base = base; g_nmod = 1;
         g_frames = frames; g_aa_want = want;
+        // Separate sentinels catch a build that uses the old sharpness field as a gamma value.
+        float gamma = 2.4f, sharp = 0.0f, observed = 0.0f;
+        memcpy(renderer + 0x6618, &gamma, sizeof gamma);
+        memcpy(renderer + 0x6630, &sharp, sizeof sharp);
+        atomic_store(&g_scale3d_cur, 0.75f);
+        unsetenv("DM_UPSHARP");
         aa_tick();
-        _exit(renderer[0x6614]);
+        sharpen_tick();
+        memcpy(&observed, renderer + 0x6630, sizeof observed);
+        if (memcmp(renderer + 0x6618, &gamma, sizeof gamma) ||
+            fabsf(observed - (frames >= 30 ? 0.22f : 0.0f)) > 0.00001f) _exit(255);
+        _exit(renderer[0x662c]);
     }
     int st; if (waitpid(p, &st, 0) != p || !WIFEXITED(st) || WEXITSTATUS(st) == 255) return -1;
     return WEXITSTATUS(st);

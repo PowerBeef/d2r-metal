@@ -1,9 +1,9 @@
 // The frame's lights, read from the game's own component pools. Read-only; nothing here is kept across calls.
-// Game addresses relied on (3.3.94012 main), found with the live harness on 2026-11-10 (camp, Blood Moor, Den of Evil):
-//   main+0x3109fd8  pointer to the component registry; the pool of component type T is the pointer at registry + T x 0x28 + 0x20
+// Game addresses relied on (3.4.95035 main), found with the live harness on 2026-11-10 (camp, Blood Moor, Den of Evil):
+//   main+0x3110fd8  pointer to the component registry; the pool of component type T is the pointer at registry + T x 0x28 + 0x20
 //   pool: +0x20 / +0x28 = begin / end of the entity ids (u32 each, in the components' order), +0x38 = the components, contiguous
-//   type numbers (u32, given out as each type is first used): main+0x2d52b10 transform, main+0x2e2dc10 point light, main+0x2e2ddd0 spot light,
-//     main+0x2e2d028 unit light (the light a unit carries: the player's, monsters', missiles')
+//   type numbers (u32, given out as each type is first used): main+0x2d59b10 transform, main+0x2e34c10 point light, main+0x2e34dd0 spot light,
+//     main+0x2e34028 unit light (the light a unit carries: the player's, monsters', missiles')
 //   transform (0xd0 bytes): +0x70 = world position (the translation of the world matrix at +0x40)
 //   point light (0x38): +0x0c power / 4 pi, +0x10 colour x that, +0x1c radius, +0x30 entity
 //   spot light (0x4c): +0x0c power over the cone's solid angle (not a number when the cone is empty: point-light entities carry such a component too),
@@ -35,10 +35,10 @@ int dm_lights_read(dm_light *out, int cap, int px, int py, dm_lights_info *info)
     dm_lights_info in = {0}; if (info) *info = in;
     uint64_t base = 0, reg = 0; pool_t xf;
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) base = (uint64_t)g_mod[i].base;
-    if (!base || !rd(base + 0x3109fd8, &reg, 8) || !pool_of(base, reg, 0x2d52b10, &xf) || !xf.n) return -1;
+    if (!base || !rd(base + 0x3110fd8, &reg, 8) || !pool_of(base, reg, 0x2d59b10, &xf) || !xf.n) return -1;
     uint32_t *ids = malloc((size_t)xf.n * 4); if (!ids) return -1;
     if (!rd(xf.ids, ids, (size_t)xf.n * 4)) { free(ids); return -1; }
-    static const struct { uint64_t type_at; int size, ent, shadow; } k[3] = { {0x2e2dc10, 0x38, 0x30, -1}, {0x2e2ddd0, 0x4c, 0x40, 0x20}, {0x2e2d028, 0x54, 0x40, 0x2c} };
+    static const struct { uint64_t type_at; int size, ent, shadow; } k[3] = { {0x2e34c10, 0x38, 0x30, -1}, {0x2e34dd0, 0x4c, 0x40, 0x20}, {0x2e34028, 0x54, 0x40, 0x2c} };
     int n = 0;
     for (int t = 0; t < 3; t++) {
         pool_t p; if (!pool_of(base, reg, k[t].type_at, &p)) continue;

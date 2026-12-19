@@ -17,7 +17,7 @@ def main(romfs, tsv=None):
             f.write('# generated from global/excel/experience.txt (the Amazon column; every class has the same): line L+1 = the total experience to reach level L+1\n')
             f.write(''.join(f'{x}\n' for x in v))
         return
-    out = ['// 由原版 data/global/excel/experience.txt 生成（3.3.94012，各职业同值，取 Amazon 列）：k_exp[L] = 升到 L+1 级所需总经验；L = 0..99',
+    out = ['// 由原版 data/global/excel/experience.txt 生成（3.4.95035，各职业同值，取 Amazon 列）：k_exp[L] = 升到 L+1 级所需总经验；L = 0..99',
            '#pragma once', '#include <stdint.h>', 'static const uint32_t k_exp[100] = {']
     for i in range(0, 100, 10): out.append('    ' + ', '.join(str(x) for x in v[i:i + 10]) + (',' if i < 90 else ''))
     out.append('};')

@@ -110,7 +110,7 @@ case "$cmd" in
     "$PY" -I "$HERE/toolcheck.py" "$cmd" "$PYGHIDRA_MCP_VERSION"
     ;;
   convert)
-    "$PY" -I "$HERE/nso2elf.py" "$DM_ROOT/data/switch/3.3.94012/Update/ExeFS/main" "$RE/in/main.elf"
+    "$PY" -I "$HERE/nso2elf.py" "$DM_ROOT/data/switch/3.4.95035/Update/ExeFS/main" "$RE/in/main.elf"
     ;;
   reflect)
     "$DM_ROOT/build/cache/dm/venv/bin/python" -I "$HERE/reflect.py" "$@"

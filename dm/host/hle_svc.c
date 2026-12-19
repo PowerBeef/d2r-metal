@@ -48,11 +48,11 @@ static void mem_init(void) {
 }
 
 // 应用内存池 = Switch（4 GB 机型）给应用的 3285 MB。游戏启动（main+0x1b66160）把 QueryMemoryInfo 报的总量整块设成堆、失败就减 2 MB 重试，
-// 整块交给自己的 StandardAllocator（main+0x32137a0）——所以堆大小 = 池 − 映像占用，宿主报多少它就只有多少。
+// 整块交给自己的 StandardAllocator（main+0x321a7a0）——所以堆大小 = 池 − 映像占用，宿主报多少它就只有多少。
 // 之前这里报 3 GB 且 SetHeapSize 从不失败：堆比真机少约 150 MB，进局高峰主堆只剩约 18 MB，本机负载高时时序一偏申请 128 KB 返回空、
 // 客体不判空直接写（CRASH main+0x1b36138，合入后复核 inv_tap）。
 // Application memory pool = the 3285 MB the Switch (4 GB model) gives applications. At startup (main+0x1b66160) the game sets the whole total reported by QueryMemoryInfo as the heap, retrying with 2 MB less on failure,
-// and hands the whole block to its own StandardAllocator (main+0x32137a0) -- so heap size = pool − image footprint, it has only as much as the host reports.
+// and hands the whole block to its own StandardAllocator (main+0x321a7a0) -- so heap size = pool − image footprint, it has only as much as the host reports.
 // Previously 3 GB was reported here and SetHeapSize never failed: the heap was about 150 MB smaller than on the real device, at the run entry peak the main heap had only about 18 MB left, and under high local load a timing shift made a 128 KB request return null,
 // which the guest writes to without a null check (CRASH main+0x1b36138, re-verified after merge with inv_tap).
 #define APP_POOL 0xCD500000ull
@@ -60,7 +60,7 @@ static void mem_init(void) {
 // Why more is given: the game carves out a fixed 3.08 GB or so for itself, leaving the main heap only 100-180 MB of free space on entering a game, a floor of thirty to forty MB when changing maps and a
 // largest allocatable block of twenty-odd MB; when it runs out the original game writes through null without checking in many places (see also dm_guest_heap_stat below). Measured: the extra
 // amount turns one-to-one into main heap free space (+512: 138 -> 649 MB), while what the game carves out does not change with it. Of the 1008, 256 pay for the larger GPU heap 0 budget
-// (patch_nso.py cut at main+0x8524c4, 512 -> 768 MiB, taken out of this pool at boot) and 240 for the larger upload heap (main+0x8524d0, 400 -> 640 MiB), so the main heap keeps the same free space as with +512 at the 5376 MiB reservation (mem_init gives the stepped-down ones).
+// (patch_nso.py cut at main+0x855514, 512 -> 768 MiB, taken out of this pool at boot) and 240 for the larger upload heap (main+0x855520, 400 -> 640 MiB), so the main heap keeps the same free space as with +512 at the 5376 MiB reservation (mem_init gives the stepped-down ones).
 // Heap pages never touched do not count toward resident memory, which grows only when they are actually used; on the phone heap 0 stayed under 512 MiB in the last device
 // reading, taken before r49 (not rechecked since; on the roadmap's phone checks). The heap region is the reservation minus 1 GB (mem_init): 4352 MB at 5376 MiB, which holds the
 // game's 4224 MB heap (4293 − 68 image, rounded down to 2 MB); on smaller reservations the pool is trimmed (pool_fit) so the game's retry loop stops at the region without reaching
@@ -76,11 +76,11 @@ static uint64_t app_pool(void) {
     return p;
 }
 
-// 游戏主堆读数：主堆 = main+0x32137a0 那个 nn::mem::StandardAllocator（启动时把整块堆交给它）。申请失败返回空，原版多处不判空直接写
+// 游戏主堆读数：主堆 = main+0x321a7a0 那个 nn::mem::StandardAllocator（启动时把整块堆交给它）。申请失败返回空，原版多处不判空直接写
 // （公开仓库 连战 82 分钟后异步读盘回调 main+0x27ecdc 要 765 KB 连续块得空，memset 写 0 地址；进程常驻内存看不出这件事）。
 // 余量 / 最大可分配块调的是分配器自己的查询（sdk+0x2f9d78 / +0x2f9dbc，内部走 CentralHeap::Query、自己加锁），只许在客体线程上调。
 // 读到的数留一份在 g_gheap_last 里，分配返回空时的报红直接带上次读数（那一刻不再进分配器）。单位：总量 / 余量 MB，最大块 KB
-// Game main heap readout: the main heap = the nn::mem::StandardAllocator at main+0x32137a0 (the whole heap block is handed to it at startup). A failed allocation returns null, and the original game writes through it without a null check in many places
+// Game main heap readout: the main heap = the nn::mem::StandardAllocator at main+0x321a7a0 (the whole heap block is handed to it at startup). A failed allocation returns null, and the original game writes through it without a null check in many places
 // (after 82 minutes of boss rush, the asynchronous disk-read callback main+0x27ecdc asked for a contiguous 765 KB block, got null, and memset wrote to address 0; the process resident memory does not show this).
 // Free space / largest allocatable block call the allocator's own queries (sdk+0x2f9d78 / +0x2f9dbc, which go through CentralHeap::Query and take their own lock) and may only be called on a guest thread.
 // The values read are kept in g_gheap_last, and the red report on a null allocation carries the last readout directly (the allocator is not entered again at that moment). Units: total / free in MB, largest block in KB
@@ -88,7 +88,7 @@ static module_t *mod_named(const char *n) { for (int i = 0; i < g_nmod; i++) if 
 static _Atomic unsigned long long g_gheap_last[3];
 int dm_guest_heap_stat(unsigned long long *total_mb, unsigned long long *free_mb, unsigned long long *maxblk_kb) {
     module_t *mm = mod_named("main"), *ms = mod_named("sdk"); if (!mm || !ms || !g_heap_cur) return 0;
-    uint8_t *al = mm->base + 0x32137a0; if (!al[0]) return 0;   // 首字节 = 已初始化（sdk+0x2f9898 写） | First byte = initialized (written by sdk+0x2f9898)
+    uint8_t *al = mm->base + 0x321a7a0; if (!al[0]) return 0;   // 首字节 = 已初始化（sdk+0x2f9898 写） | First byte = initialized (written by sdk+0x2f9898)
     uint64_t fr = ((uint64_t (*)(void *))(ms->base + 0x2f9d78))(al), mx = ((uint64_t (*)(void *))(ms->base + 0x2f9dbc))(al);
     *total_mb = g_heap_cur >> 20; *free_mb = fr >> 20; *maxblk_kb = mx >> 10;
     g_gheap_last[0] = *total_mb; g_gheap_last[1] = *free_mb; g_gheap_last[2] = *maxblk_kb; return 1;

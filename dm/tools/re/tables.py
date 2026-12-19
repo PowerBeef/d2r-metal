@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # 数据表列描述提取：游戏启动时把每张 excel 表（.txt）按一份列描述读进定长记录数组。列描述是调用方栈上的数组，每项 0x20 字节
-#   {列名, 种类, 长度或位号, 记录内偏移, 回调}，种类 0 结束。读表函数 main+0x4d9040（w0 标志, x1 表名, x4 列描述, x5 记录长度）
-#   这一版读预编译的 .bin（首字行数，其后整块记录）：在 main+0x4d96b0 处 x0 = 调用方分配器给的记录数组、w19 = 行数，随后整块拷入；
-#   没有 .bin 时才走文本解析 main+0xde3450（x1 列描述, x2 记录数组, w3 行数, w4 记录长度）。几乎所有表都由 main+0x4db130 读（启动时
+#   {列名, 种类, 长度或位号, 记录内偏移, 回调}，种类 0 结束。读表函数 main+0x4d9fe0（w0 标志, x1 表名, x4 列描述, x5 记录长度）
+#   这一版读预编译的 .bin（首字行数，其后整块记录）：在 main+0x4da650 处 x0 = 调用方分配器给的记录数组、w19 = 行数，随后整块拷入；
+#   没有 .bin 时才走文本解析 main+0xde9730（x1 列描述, x2 记录数组, w3 行数, w4 记录长度）。几乎所有表都由 main+0x4db130 读（启动时
 #   main+0x2410dc 调一次），列描述在它的栈上逐项拼出、不在全局，所以在真游戏里取：lldb 起无窗口 CLI 宿主，在读表入口记参数与整份列描述、在分配点记记录数组与行数，
-#   main+0x4db130 返回时（main+0x2410e0）在 main 的数据段和三个表根对象（[main+0x2d64a28/a38/a48]）里找各记录数组的指针，得出每张表挂在哪。
+#   main+0x4db130 返回时（main+0x2410e0）在 main 的数据段和三个表根对象（[main+0x2d6ba28/a38/a48]）里找各记录数组的指针，得出每张表挂在哪。
 #   输出 $DM_ROOT/re/export/tables.json（由游戏程序推出：只放本机，不入库）；seed 据此建记录结构体、给表指针起名。
 #   用法：tables.py [--timeout 秒]（需已备好的工作区与 dm/host/dmhost；要真跑游戏：不能和查询服务器同时开）
 # Data-table column descriptor extraction: at startup the game reads each excel table (.txt) into an array of fixed-size records, driven by a column descriptor array on the caller's stack. Each entry is 0x20 bytes
-#   {column name, kind, length or bit number, offset in the record, callback}; kind 0 ends it. The table reader main+0x4d9040 (w0 flags, x1 table name, x4 columns, x5 record size)
-#   loads the precompiled .bin in this build (first word = rows, then the records as one block): at main+0x4d96b0 x0 = the record array from the caller's allocator and w19 = rows, then the block is copied in;
-#   only without a .bin does it go through the text parser main+0xde3450 (x1 columns, x2 record array, w3 rows, w4 record size). Almost every table is read by main+0x4db130 (called once at startup
+#   {column name, kind, length or bit number, offset in the record, callback}; kind 0 ends it. The table reader main+0x4d9fe0 (w0 flags, x1 table name, x4 columns, x5 record size)
+#   loads the precompiled .bin in this build (first word = rows, then the records as one block): at main+0x4da650 x0 = the record array from the caller's allocator and w19 = rows, then the block is copied in;
+#   only without a .bin does it go through the text parser main+0xde9730 (x1 columns, x2 record array, w3 rows, w4 record size). Almost every table is read by main+0x4db130 (called once at startup
 #   from main+0x2410dc), which builds the column arrays on its stack entry by entry, not in globals, so they are taken from the real game: lldb starts the headless CLI host, records the arguments and whole column array at the reader's entry and the record array and rows at the allocation point,
-#   and when main+0x4db130 returns (main+0x2410e0) searches main's data segment and the three table root objects ([main+0x2d64a28/a38/a48]) for pointers to each record array, to learn where each table hangs.
+#   and when main+0x4db130 returns (main+0x2410e0) searches main's data segment and the three table root objects ([main+0x2d6ba28/a38/a48]) for pointers to each record array, to learn where each table hangs.
 #   Output: $DM_ROOT/re/export/tables.json (derived from the game program: local only, never committed); seed builds record structures and names the table pointers from it.
 #   Usage: tables.py [--timeout s] (needs the prepared workspace and dm/host/dmhost; it runs the real game, so not while the query server is up)
 # pyright: reportAttributeAccessIssue=false
@@ -29,8 +29,8 @@ HERE = Path(__file__).resolve().parent
 DM = HERE.parent.parent
 DM_ROOT = Path(os.environ.get('DM_ROOT') or Path.home() / 'dm-work')
 OUT = DM_ROOT / 're' / 'export' / 'tables.json'
-READ, ALLOC, PARSE, BUILT = 0x4d9040, 0x4d96b0, 0xde3450, 0x2410e0   # 读表入口 / .bin 分配后 / 文本解析 / 总读表函数返回点 | reader entry / after the .bin allocation / text parser / return point of the master loader
-ROOTS = (0x2d64a28, 0x2d64a38, 0x2d64a48)          # 表根对象指针（main+0x4da800 建，0x2700 字节） | table root object pointers (built by main+0x4da800, 0x2700 bytes)
+READ, ALLOC, PARSE, BUILT = 0x4d9fe0, 0x4da650, 0xde9730, 0x2410e0   # 读表入口 / .bin 分配后 / 文本解析 / 总读表函数返回点 | reader entry / after the .bin allocation / text parser / return point of the master loader
+ROOTS = (0x2d6ba28, 0x2d6ba38, 0x2d6ba48)          # 表根对象指针（main+0x4da800 建，0x2700 字节） | table root object pointers (built by main+0x4da800, 0x2700 bytes)
 ROOT_SZ = 0x2700
 ENTRY, MAX_COLS = 0x20, 0x15e                      # 解析函数最多收 350 列 | the parser accepts at most 350 columns
 # 种类 → (宽度, 说明)：宽度取自解析函数缺省清零那段（行里缺这一列时写的值） | kind → (width, description): widths from the parser's default-clear switch (the value written when a row lacks the column)
@@ -48,7 +48,7 @@ def capture(debugger, timeout):
     prod = subprocess.run(['bash', str(DM / 'tools' / 'product.sh'), 'path', 'touch'], capture_output=True, text=True, check=True).stdout.strip()
     run = DM_ROOT / 'run' / 're_tables'
     (run / 'save').mkdir(parents=True, exist_ok=True); (run / 'tmp').mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, DM_ROMFS=os.environ.get('DM_ROMFS') or str(DM_ROOT / 'data/switch/3.3.94012/Update/RomFS'), DM_SAVE=str(run / 'save'),
+    env = dict(os.environ, DM_ROMFS=os.environ.get('DM_ROMFS') or str(DM_ROOT / 'data/switch/3.4.95035/Update/RomFS'), DM_SAVE=str(run / 'save'),
                DM_TEMP=str(run / 'tmp'), DM_MSL_DIR=str(DM_ROOT / 'build/cache/metal_shader_cache'), DM_ROOT=str(DM_ROOT))
     for k in ('DM_WINDOW', 'DM_WATCH', 'DM_WATCH_STALL', 'DM_PROBE'): env.pop(k, None)
     target = debugger.CreateTarget(str(host))

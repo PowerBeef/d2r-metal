@@ -109,7 +109,7 @@ approval before any pruning. Moving a folder to Trash does not immediately free 
 
 ## Active Mac development
 
-The active development target is **1.0.35.0 on macOS**. This checkout keeps its public installer pin separate. Older builds stay available for historical comparison and rollback. Keep the Mac build, analysis and game QA on the selected version.
+The active development target is **1.0.35.0 on macOS**. The source installer and launcher target this same update. Older builds stay available for historical comparison and rollback. Keep the Mac build, analysis and game QA on the selected version.
 
 Run `dm/verify/dev.sh mac-status` before live work. The checkout-local Git key `d2r.macProfile` selects the installed private profile. Its value is the update number, an `@` and the exact product revision. The profile reads the versioned source in `~/dm-work/versions/<update>/build/port`. Setting the key does not install a game, import keys, generate a port or migrate saves. Conflicting roots and missing or stale profiles stop the command.
 
@@ -180,7 +180,7 @@ Use disposable QA sessions only. Keep timed benchmarks and audio callback checks
 
 ## Assessing a new game build
 
-The public installer pins **1.0.34.0** (`v2228224`, engine 3.3.94012). Its warning for 1.0.35.0 filenames (`v2293760`) still applies to that installer. The isolated Mac development profile checks the actual game and engine build before use.
+The installer requires **1.0.35.0** (`v2293760`, engine 3.4.95035). The launcher warns about files labeled 1.0.34.0 (`v2228224`). The installer verifies the program files even when the filename looks correct. Keep the previous game and installer together for rollback.
 
 Keep an unmodified candidate in a separate private directory. For a local import, the optional first argument `--inspect` to `dm/tools/extract_game.sh` reserves `$DM_ROOT/re/candidate/Update` without changing the active install. An occupied candidate or staging directory stops the import. Supply the extracted Update directory or direct parent to the read-only comparison.
 

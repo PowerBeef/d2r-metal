@@ -1,4 +1,4 @@
-# D2R Metal for Mac · draft release notes
+# D2R Metal 2.2.0 for Mac
 
 **This release needs the 1.0.35.0 Switch game update with Reign of the Warlock.** Still on 1.0.34.0? Choose **Play** to keep using your installed v2.1.0 game. You can update later. Updating the launcher itself leaves your installed game in place.
 

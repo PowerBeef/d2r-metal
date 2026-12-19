@@ -43,12 +43,13 @@
 // Frame Drops is a custom key (q3d in sw_custom.txt, dm_custom.c): this file only drives its selector, pending values and Apply go through the custom
 // settings, and the presets leave it alone.
 // Phones: Recommended is 50% + MetalFX Temporal + Frame Generation + 16x + Accurate on every device, with the Picture Size its chip can hold (front_ios.m, dm_picios.c); no Display Mode, Native, s3d or Frame Drops.
-// Selectors are the game's CarouselWidget (read on the host, 3.3.94012): the option count at +0x7e8, the current option at +0x7ec, and from +0x7d8 one byte
-// per option saying whether it can be chosen (0 = skipped). The current option is set through the game's own setter main+0xab0c84 (widget, index), which
+// Selectors are the game's CarouselWidget (read on the host, 3.4.95035): the option count at +0x7e8, the current option at +0x7ec, and from +0x7d8 one byte
+// per option saying whether it can be chosen (0 = skipped). The current option is set through the game's own setter main+0xab6064 (widget, index), which
 // clamps to the count, skips options that cannot be chosen and shows the option's text in the current language: it looks the option's string (from +0x558,
 // 0x28 bytes each) up in the string table, shows the string itself when no entry has that name, and writes the text into its text box (the pointer at
 // +0x7f8). The vtable and the option count are checked before any read or write.
 #include "hle.h"
+#include "dm_renderer_layout.h"
 #include "dm.h"
 #include "dm_cursor.h"
 #include "dm_hud.h"
@@ -246,11 +247,11 @@ int dm_video_fg_active(void) {
     return env > 0 || (dm_video_get("fg") == 1 && mtl_mfx_fg_supported());
 }
 int dm_video_jitter_mode(void) { return dm_video_temporal_active() ? 3 : 0; }   // 3 = the game's Halton mode (patch_nso.py SWITCHES, the csel rows)
-// Environment Detail: the renderer's boot config (renderer+0x65f4, 0xd5 bytes, the game's main+0x15ff470 copies it; every module reads its knob once at creation) as the Switch's quality level 1 left it, raised to
-// what the game itself uses at its top levels. Terrain data tier (+0x6622) 0 -> 3: the biomes' full terrain data (the grass layers' full textures, denser clutter). Effect-light budget (+0x66bc)
+// Environment Detail: the renderer's boot config (renderer+0x660c, 0xd5 bytes, the game's main+0x1605c00 copies it; every module reads its knob once at creation) as the Switch's quality level 1 left it, raised to
+// what the game itself uses at its top levels. Terrain data tier (+0x663a) 0 -> 3: the biomes' full terrain data (the grass layers' full textures, denser clutter). Effect-light budget (+0x66d4)
 // 2 -> 4: torches light the walls near them and glint on polished floors. No GPU cost measured at 2560 x 1440 on an M6 (ABBA x4 at the Far Oasis and the Burial Grounds: -0.12 and +0.05 ms, both within noise).
-// The game's other level settings stay. Its material arrays (+0x664c) stay at 7, 128 px, the size of the Switch's assets: at 9 every terrain stamp and terrain decal shrinks to a corner
-// (docs/ENGINE_CHANGES.md EC-020). Bloom mode 2 would misfire the host's own bloom (nvn_mtl.m), and reflections (+0x6634) need a normal and roughness target nothing writes on Switch, so
+// The game's other level settings stay. Its material arrays (+0x6664) stay at 7, 128 px, the size of the Switch's assets: at 9 every terrain stamp and terrain decal shrinks to a corner
+// (docs/ENGINE_CHANGES.md EC-020). Bloom mode 2 would misfire the host's own bloom (nvn_mtl.m), and reflections (+0x664c) need a normal and roughness target nothing writes on Switch, so
 // everything would be a mirror. DM_ENV_DETAIL=0/1 forces it
 static _Atomic int g_ed_launch = -1, g_ed_forced;
 __attribute__((weak)) int mtl_rt_supported(void) { return 0; }
@@ -259,8 +260,8 @@ static module_t *video_main_module(void) {
         if (!strcmp(g_mod[i].name, "main")) return &g_mod[i];
     return NULL;
 }
-// The iblIntensity this environment's artists set (vis files; main+0x31d28a0, copied each frame into the global block the PC's forward shaders read): how much the surroundings show in its surfaces (nvn_rt.inc)
-float dm_env_ibl_intensity(void) { module_t *m = video_main_module(); float v = 1.0f; if (m) memcpy(&v, m->base + 0x31d28a0, sizeof v); return v; }
+// The iblIntensity this environment's artists set (vis files; main+0x31d98a0, copied each frame into the global block the PC's forward shaders read): how much the surroundings show in its surfaces (nvn_rt.inc)
+float dm_env_ibl_intensity(void) { module_t *m = video_main_module(); float v = 1.0f; if (m) memcpy(&v, m->base + 0x31d98a0, sizeof v); return v; }
 // How damp each place is, in percent, by levels.txt Id: how far the stone there catches the light (nvn_rt.inc, dmsh_rules.py rt_env_hook). The game has no such value: this is art direction, read from the places and the
 // artists' captures. Sewers and swamps are wet, caves less so; the Catacombs and the Cathedral damp; the Crypt dusty; the desert, the Tombs and Act IV's fire dry. What isn't listed is 0.
 static const struct { uint8_t from, to, wet; } k_wet[] = {
@@ -302,7 +303,7 @@ int dm_video_env_detail(void) {
     int exp = -1; if (atomic_compare_exchange_strong(&g_ed_launch, &exp, x)) LOG("Environment detail: %s (%s)", x ? "High" : "Standard", e && *e ? "DM_ENV_DETAIL" : "picture setting");
     return atomic_load(&g_ed_launch);
 }
-enum { RCFG_BASE = 0x65f4, RCFG_SIZE = 0xd5 };
+enum { RCFG_BASE = RENDERER_CONFIG, RCFG_SIZE = RENDERER_CONFIG_SIZE };
 static void rcfg_put(uint8_t *cfg, unsigned off, int size, uint32_t val) {
     if (off < RCFG_BASE || off + (unsigned)size > RCFG_BASE + RCFG_SIZE) { LOG("【红】renderer config: offset %#x is outside it", off); return; }
     uint32_t old = 0; memcpy(&old, cfg + off - RCFG_BASE, (size_t)size); memcpy(cfg + off - RCFG_BASE, &val, (size_t)size);
@@ -312,7 +313,7 @@ static void rcfg_put(uint8_t *cfg, unsigned off, int size, uint32_t val) {
 // DM_TEST_RCFG=<hex renderer offset>.<b|w>=<value>[,...] tries the game's other settings one at a time (dm/verify/debugging.md); a test switch, nothing the game or the player sees uses it
 void dm_video_renderer_cfg_obs(const uint64_t *regs) {
     uint8_t *cfg = (uint8_t *)regs[2];
-    if (dm_video_env_detail()) { rcfg_put(cfg, 0x6622, 1, 3); rcfg_put(cfg, 0x66bc, 4, 4); }
+    if (dm_video_env_detail()) { rcfg_put(cfg, RENDERER_TERRAIN, 1, 3); rcfg_put(cfg, RENDERER_DETAIL, 4, 4); }
     const char *e = getenv("DM_TEST_RCFG"); if (!e || !*e) return;
     char spec[512]; strlcpy(spec, e, sizeof spec);
     for (char *t = strtok(spec, ","); t; t = strtok(NULL, ",")) {
@@ -407,7 +408,7 @@ static int car_ok(uint64_t w, int n) {
     return 1;
 }
 static int car_get(uint64_t w) { return *(int32_t *)(w + 0x7ec); }
-static void car_set(uint64_t w, int i) { if (car_get(w) != i) ((void (*)(uint64_t, int))(main_base() + 0xab0c84))(w, i); }
+static void car_set(uint64_t w, int i) { if (car_get(w) != i) ((void (*)(uint64_t, int))(main_base() + 0xab6064))(w, i); }
 static void preset_enable(uint64_t w, int custom) { *(uint8_t *)(w + 0x7d8 + P_CUSTOM) = custom != 0; }   // Custom can only be chosen while the row shows it (no preset matches; the arrows skip it)
 static int present_rows(uint64_t sp, int idx[NR]) {   // the rows the page really has, in page order: eleven on the Mac; eight on phones (no Display Mode, Ray Tracing or Frame Drops, and 3D Resolution is the res row, with no separate s3d row)
     int n = 0; for (int i = 0; i < NR && sp; i++) { uint64_t w = row_w(sp, i); if (w && *(uint8_t *)(w + 0x50)) idx[n++] = i; } return n;

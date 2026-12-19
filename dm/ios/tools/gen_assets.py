@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """从玩家自己的游戏文件生成 App 用的原版衍生资源（仓库里不放原版的图和字，见 dm/README.md「从你的游戏文件生成资源」）。run.sh build 先跑这里。
-输入：Switch 版 3.3.94012 的 Update/RomFS（参数或环境变量 DM_ROMFS_SRC）；可选 PC 版 D2R 的解包目录（DM_PC_DATA，底栏出原版 2 倍图用，没有就用 Switch 素材放大）。
+输入：Switch 版 3.4.95035 的 Update/RomFS（参数或环境变量 DM_ROMFS_SRC）；可选 PC 版 D2R 的解包目录（DM_PC_DATA，底栏出原版 2 倍图用，没有就用 Switch 素材放大）。
 产物（不进 git）：
   Gen/assets/NativeHUD/{touch, v4}   选角右侧面板 / 底部 UI v4
   Sources/TouchArt/dm_native_*.png、Sources/dm_touch_native_art.c   原版技能图集与技能索引（生成在原位置，dm/ios/.gitignore 忽略）
@@ -8,7 +8,7 @@
 输入没变就不重出（指纹 = 游戏文件清单 + dm/ios/tools 下全部文件 + PC 素材开关；写在产物根目录 .stamp）；同一棵树里同时只许一个进程在生成（锁目录 .gen_lock）——
 accept 里 iOS 构建与功能用例并行，后者读产物、前者原先每次重写产物，读到一半被删过（base.png 找不到）。gen_romfs_overlay.py 开头也调 ensure()。
 Generate the assets derived from the original game that the App uses, from the player's own game files (the repository holds none of the original game's images or text, see dm/README.md 「从你的游戏文件生成资源」(Generate assets from your game files)). run.sh build runs this first.
-Input: Update/RomFS of Switch version 3.3.94012 (argument or environment variable DM_ROMFS_SRC); optionally the unpacked directory of PC D2R (DM_PC_DATA, used to produce the original game's 2x art for the bottom bar; without it, Switch art is upscaled).
+Input: Update/RomFS of Switch version 3.4.95035 (argument or environment variable DM_ROMFS_SRC); optionally the unpacked directory of PC D2R (DM_PC_DATA, used to produce the original game's 2x art for the bottom bar; without it, Switch art is upscaled).
 Build output (not in git):
   Gen/assets/NativeHUD/{touch, v4}   character select right panel / bottom UI v4
   Sources/TouchArt/dm_native_*.png, Sources/dm_touch_native_art.c   the original game's skill atlas and skill index (generated in place, ignored by dm/ios/.gitignore)
@@ -97,9 +97,9 @@ def run_steps(R, overlay_only=False):
 
 
 def main():
-    R = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('DM_ROMFS_SRC') or os.path.join(DM_ROOT, 'data/switch/3.3.94012/Update/RomFS')
+    R = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('DM_ROMFS_SRC') or os.path.join(DM_ROOT, 'data/switch/3.4.95035/Update/RomFS')
     if not os.path.isfile(os.path.join(R, 'data', 'build_manifest.psv')):
-        sys.exit('🔴 没找到游戏文件：%s/data/build_manifest.psv。把 Switch 版 3.3.94012 的 Update/RomFS 放到这里，或用环境变量 DM_ROMFS_SRC 指过去'
+        sys.exit('🔴 没找到游戏文件：%s/data/build_manifest.psv。把 Switch 版 3.4.95035 的 Update/RomFS 放到这里，或用环境变量 DM_ROMFS_SRC 指过去'
                  '（见 dm/README.md「从你的游戏文件生成资源」）' % R)
     if not ensure(R): print('原版衍生资源：输入没变，沿用 %s' % gen_paths.gen_dir())
 

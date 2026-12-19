@@ -1317,7 +1317,7 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
 //   Measured on a real device with iOS 27: for a legacy App without a scene manifest, applicationState stays 1 (foreground inactive) after launch and activation / deactivation never arrive, hence the switch to UIScene.
 //   On focus 3 the game only sends event 0x2c and does not stop rendering by itself ⇒ on entering background the host blocks the GPU: dm_gfx_suspend(1) returns only after in-flight commands complete (submitting GPU work in background gets killed by the system).
 // Overheating: thermal-state changes are only logged (thermal_apply). The 3D render scale stays as set: phones have no Frame Drops (hle_oe.c dm_3d_scale_feed).
-// An earlier version switched to handheld mode on overheating, which lowered the UI too (and the run-time mode switch had a width-mask bug, main+0xe10e48, fixed in r27).
+// An earlier version switched to handheld mode on overheating, which lowered the UI too (and the run-time mode switch had a width-mask bug, main+0xe175b8, fixed in r27).
 // Audio session: Playback with MixWithOthers (sound plays with the silent switch on and other apps' audio keeps playing, #77); stopping sound on
 // lock / background / interruption relies on the lifecycle and interruption handling below (entering the background and being interrupted both call
 // dm_audio_suspend); no background audio capability.

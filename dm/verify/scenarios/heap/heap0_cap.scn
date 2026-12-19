@@ -17,11 +17,11 @@ env DM_GAME_RES=3324x2494 DM_UI_169=1 DM_UI_YPOS=bottom DM_3D_SCALE=1.0 DM_SHADO
 expect main_menu timeout=150
 enter_game
 sleep 3
-mem main+0x31e0848 1 chain=0x6614 write=02
+mem main+0x31e7848 1 chain=0x662c write=02
 sleep 3
-mem main+0x31e0848 1 chain=0x6614 write=01
+mem main+0x31e7848 1 chain=0x662c write=01
 sleep 2
-mem main+0x31e0848 1 chain=0x6614 write=02
+mem main+0x31e7848 1 chain=0x662c write=02
 sleep 3
 open_pause
 press A

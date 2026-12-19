@@ -42,7 +42,7 @@ export DM_TOUCH_SCRIPT="$CASE_DIR/script.txt"
 # Functional cases run on the same UI overlay as the iOS app (what is tested is the layout the player sees; the screenshot pages run without it).
 # A caller can generate it once and pass it in via DM_ROMFS_OVERLAY; otherwise this script generates it into the run directory (the generation script is idempotent, about 3 seconds).
 if [ -z "${DM_ROMFS_OVERLAY:-}" ]; then
-    python3 "$ROOT/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-${DM_ROOT:-$HOME/dm-work}/data/switch/3.3.94012/Update/RomFS}" "$RUN/romfs_overlay" > /dev/null || { echo "【红】界面覆盖层生成失败（gen_romfs_overlay.py）" >&2; exit 2; }
+    python3 "$ROOT/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-${DM_ROOT:-$HOME/dm-work}/data/switch/3.4.95035/Update/RomFS}" "$RUN/romfs_overlay" > /dev/null || { echo "【红】界面覆盖层生成失败（gen_romfs_overlay.py）" >&2; exit 2; }
     export DM_ROMFS_OVERLAY="$RUN/romfs_overlay"
 fi
 # 进局：X 进选角页 → 载入第 1 个角色。产品布局（前端换成键鼠版）下主菜单按 A 没有落点，原来的「A → 难度框 → A」进不了局

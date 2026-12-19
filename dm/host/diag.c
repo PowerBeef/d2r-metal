@@ -303,9 +303,9 @@ static void probe_summary_atexit(void) { dm_probe_summary("exit"); }
 void dm_probe_summary(const char *why) { (void)why; }
 #endif   // !TARGET_OS_IPHONE（DM_PROBE）
 
-// ---------- DM_UIMSG=1：UI 消息总线（main 0xb1dc60 观测门 OBS_UIMSG，x1 = 消息 {u64 类型哈希, u64 动作哈希, char* 面板名, …}）----------
+// ---------- DM_UIMSG=1：UI 消息总线（main 0xb230e0 观测门 OBS_UIMSG，x1 = 消息 {u64 类型哈希, u64 动作哈希, char* 面板名, …}）----------
 // 哈希是 FNV-1a 64；首次命中时扫 main 只读段的全部字符串建反查表，消息直接以名字打印（便于与原版消息流逐条对照）
-// ---------- DM_UIMSG=1: UI message bus (observation gate OBS_UIMSG at main 0xb1dc60, x1 = message {u64 type hash, u64 action hash, char* panel name, ...}) ----------
+// ---------- DM_UIMSG=1: UI message bus (observation gate OBS_UIMSG at main 0xb230e0, x1 = message {u64 type hash, u64 action hash, char* panel name, ...}) ----------
 // Hashes are FNV-1a 64; on first hit all strings in main's read-only segment are scanned to build a reverse lookup table, and messages are printed directly by name (for comparing entry by entry against the original game's message stream)
 #define UIH_BITS 18
 static struct { uint64_t h; const char *s; } *g_uih;
@@ -428,14 +428,14 @@ void uimsg_subscribe(void (*fn)(const char *cat, const char *act, const char *ar
 // 载荷 = 0x40 字节新对象：+0 名字缓冲区指针、+0x20 副标题；随后同步派发 MonsterHealth/SetInfo（就是本观测门），派发完载荷即释放。
 // UI 观测门在宿主与 iOS 上都常装（ticks_install → shotui_install 无条件订阅读取画面状态；iOS 前端另订阅 touch_ui_message），这里只在 uimsg_print 里加一次调用。
 // 所以本回调触发时 x19（被调方保存寄存器，0x455aa4 起一直是单位）就是这只怪；就地往缓冲区追加，长度守 0x800。
-// 抗性属性 36 物理 / 37 魔法 / 39 火 / 41 电 / 43 冰 / 45 毒（itemstatcost.txt），走游戏取属性函数 main+0x5b9290（累计层，含难度与词缀）。
+// 抗性属性 36 物理 / 37 魔法 / 39 火 / 41 电 / 43 冰 / 45 毒（itemstatcost.txt），走游戏取属性函数 main+0x5ba410（累计层，含难度与词缀）。
 // 开关：自定义页 item_notes（与物品注释同一项）；运行中即时生效。
 // Append resistances after the name on the monster health bar (per current difficulty, read from this monster's own stats, so even random-affix resistances are right; all 0 is not shown, ≥100 is marked 「免」(immune)).
 // Code reading: the health bar info is built by the client's main+0x455a80(unit); the name is assembled in a 0x800-byte buffer on its own stack (capped at 0x800 from 0x458500 on),
 // payload = a new 0x40-byte object: +0 name buffer pointer, +0x20 subtitle; then MonsterHealth/SetInfo is dispatched synchronously (that is this observation gate), and the payload is freed right after dispatch.
 // The UI observation gate is always installed on both host and iOS (ticks_install → shotui_install unconditionally subscribes to loading screen state; the iOS front end additionally subscribes touch_ui_message); here only one call is added in uimsg_print.
 // So when this callback fires, x19 (callee-saved register, the unit all along from 0x455aa4 on) is this monster; append to the buffer in place, keeping the length within 0x800.
-// Resistance stats 36 physical / 37 magic / 39 fire / 41 lightning / 43 cold / 45 poison (itemstatcost.txt), via the game's stat getter main+0x5b9290 (accumulated layer, including difficulty and affixes).
+// Resistance stats 36 physical / 37 magic / 39 fire / 41 lightning / 43 cold / 45 poison (itemstatcost.txt), via the game's stat getter main+0x5ba410 (accumulated layer, including difficulty and affixes).
 // Switch: item_notes on the customization page (same entry as item notes); takes effect immediately at runtime.
 #define UIH_MONSTERHEALTH 0xd3a07a5ecad1a9a3ull
 #define UIH_SETINFO       0x40ffba2d98a3ff97ull
@@ -445,7 +445,7 @@ static void monres_on_setinfo(const uint64_t *regs, uint64_t payload) {
     uint64_t unit = regs[19], name = 0; uint32_t type = 0; vm_size_t got = 0;
     if (!mm || !unit || vm_read_overwrite(mach_task_self(), unit, 4, (vm_address_t)&type, &got) || type != 1) return;   // 只认怪物（单位类型 1） | Monsters only (unit type 1)
     if (vm_read_overwrite(mach_task_self(), payload, 8, (vm_address_t)&name, &got) || !name) return;
-    int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5b9290);
+    int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5ba410);
     static const int id[6] = {36, 37, 39, 41, 43, 45};
     static const char *lb[6] = {"物", "魔", "火", "电", "冰", "毒"}, *lbes[6] = {"Fís", "Mág", "Fue", "Ray", "Frí", "Ven"}, *cc[6] = {"\xee\x81\xbe" "4", "\xee\x81\xbe" "8", "\xee\x81\xbe" "1", "\xee\x81\xbe" "9", "\xee\x81\xbe" "3", "\xee\x81\xbe" "2"};   // 颜色：字符串表加载时把「ÿc<码>」换成私用区 U+E07E + <码>（UTF-8 EE 81 BE，读缓冲区实测），这里直接写换后的形式（暗金 / 橙 / 红 / 黄 / 蓝 / 绿） | Colors: when the string table loads, "ÿc<code>" is replaced by private-use U+E07E + <code> (UTF-8 EE 81 BE, measured by reading the buffer); here we write the replaced form directly (unique gold / orange / red / yellow / blue / green)
     char add[160] = ""; size_t n = 0;
@@ -558,17 +558,17 @@ static void uimsg_print(const uint64_t *regs) {   // 观测门回调：只读寄
 }
 
 void crash_set_trap_hook(int (*fn)(ucontext_t *uc));
-// SetLanguage 记录（观测门 5，常开）：原版切语言（声音页「文字语言」或读设置时）走 0x317298 清空 + 重装字符串表，r34 起不再剪（英文版）。
-// 每次换语言记一行（号 → 名表 main+0x20ae478：0 enUS … 8 zhCN）；当前语言号的全局量是 main+0x20ae4e0（SetLanguage 写）
-// SetLanguage log (observation gate 5, always on): the original game's language switch (「文字语言」(Text Language) on the audio page, or when settings are read) goes through 0x317298 to clear + reload the string table; no longer cut since r34 (English version).
-// Log a line on every language change (number → name table main+0x20ae478: 0 enUS ... 8 zhCN); the global holding the current language number is main+0x20ae4e0 (written by SetLanguage)
+// SetLanguage 记录（观测门 5，常开）：原版切语言（声音页「文字语言」或读设置时）走 0x318298 清空 + 重装字符串表，r34 起不再剪（英文版）。
+// 每次换语言记一行（号 → 名表 main+0x20b5508：0 enUS … 8 zhCN）；当前语言号的全局量是 main+0x20ae4e0（SetLanguage 写）
+// SetLanguage log (observation gate 5, always on): the original game's language switch (「文字语言」(Text Language) on the audio page, or when settings are read) goes through 0x318298 to clear + reload the string table; no longer cut since r34 (English version).
+// Log a line on every language change (number → name table main+0x20b5508: 0 enUS ... 8 zhCN); the global holding the current language number is main+0x20ae4e0 (written by SetLanguage)
 static void setlang_obs(const uint64_t *regs) {
     dm_ui_gen_bump(DM_UIGEN_LANG);   // 界面代号（dm_cursor.h）：切语言会重建整套界面 | UI generation (dm_cursor.h): switching language rebuilds the entire UI
     { void dm_padmode_lang_reset(void); dm_padmode_lang_reset(); }   // 串表清空之前：我们换进串表的指针先写回原文、记的节点清空（dm_padmode.c） | Before the string table is cleared: write the original text back over the pointers we swapped into the string table and clear the recorded nodes (dm_padmode.c)
     module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
     uint32_t idx = 0; const char *nm = NULL; vm_size_t got = 0;   // 安全读（不用 tk_rd：它给拍状态采集计数） | Safe read (not tk_rd: that one counts toward tick state collection)
     if (regs[1] && !vm_read_overwrite(mach_task_self(), regs[1], 4, (vm_address_t)&idx, &got) && got == 4 && idx < 13) {
-        uint64_t p = 0; memcpy(&p, m->base + 0x20ae478 + 8ull * idx, 8); nm = (const char *)p; }
+        uint64_t p = 0; memcpy(&p, m->base + 0x20b5508 + 8ull * idx, 8); nm = (const char *)p; }
     static uint32_t last = 0xffffffff; if (idx != last) { last = idx; LOG("SetLanguage：语言 %s（号 %u），重装字符串表", nm ? nm : "?", idx); DM_EV("language", "name:s idx:u", nm, (unsigned long long)idx); }
     if (nm) atomic_store(&g_dm_lang, (int)idx);   // 我们自己的 UIKit 文字跟着换（dm_i18n.c） | our own UIKit text switches along with it (dm_i18n.c)
 }
@@ -699,10 +699,10 @@ void crash_sample_self(void) {
     pthread_t t; pthread_create(&t, NULL, sampler, (void *)(uintptr_t)(atoi(e) * 1000)); pthread_detach(t);
 }
 
-// ---------- DM_INFLATE_BENCH=<样本文件>：用游戏映像里的 zlib（main 0xf3a930 inflateInit_、0xf3aa90 inflate）解同一批样本并计时 ----------
+// ---------- DM_INFLATE_BENCH=<样本文件>：用游戏映像里的 zlib（main 0xf410a0 inflateInit_、0xf41200 inflate）解同一批样本并计时 ----------
 // 样本格式同 scratchpad infl/bench.c：{CKey16, 原始长, 块数, [模式, 压缩长, 解压长, 数据]...}；逐文件核 MD5 == CKey。
 // 只在客体线程初始化之后、SDK 初始化之前调（zlib 不依赖 SDK：z_stream 的 zalloc / zfree 填宿主函数）。
-// ---------- DM_INFLATE_BENCH=<sample file>: decompress the same batch of samples with the zlib in the game image (main 0xf3a930 inflateInit_, 0xf3aa90 inflate) and time it ----------
+// ---------- DM_INFLATE_BENCH=<sample file>: decompress the same batch of samples with the zlib in the game image (main 0xf410a0 inflateInit_, 0xf41200 inflate) and time it ----------
 // Sample format same as scratchpad infl/bench.c: {CKey16, raw length, block count, [mode, compressed length, decompressed length, data]...}; verify MD5 == CKey file by file.
 // Called only after guest thread initialization and before SDK initialization (zlib does not depend on the SDK: z_stream's zalloc / zfree are filled with host functions).
 #include <CommonCrypto/CommonDigest.h>
@@ -714,8 +714,8 @@ void inflate_bench_maybe(void) {
     FILE *f = fopen(path, "rb"); if (!f) die("打不开 %s", path);
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
     uint8_t *buf = malloc(sz); if (fread(buf, 1, sz, f) != (size_t)sz) die("读样本失败"); fclose(f);
-    int (*init)(void *, const char *, int) = (void *)(g_mod[0].base + 0xf3a930);
-    int (*inflate)(void *, int) = (void *)(g_mod[0].base + 0xf3aa90);
+    int (*init)(void *, const char *, int) = (void *)(g_mod[0].base + 0xf410a0);
+    int (*inflate)(void *, int) = (void *)(g_mod[0].base + 0xf41200);
     uint8_t *out = malloc(64 << 20); uint64_t now_ns(void);
     int rounds = getenv("DM_INFLATE_ROUNDS") ? atoi(getenv("DM_INFLATE_ROUNDS")) : 3;
     double best = 1e9; long nfile = 0, bad = 0; uint64_t zin = 0, zout = 0;
@@ -751,8 +751,8 @@ void inflate_bench_maybe(void) {
     exit(bad != 0);
 }
 
-// ---------- DM_TICKS=<路径>[ DM_TICKS_N=拍数][ DM_TICKS_FULL=1 逐单位明细]：逐拍 6 格游戏状态哈希（main 0x5d3bc0 服务端拍入口观测门 OBS_TICK）----------
-// ---------- DM_TICKS=<path>[ DM_TICKS_N=tick count][ DM_TICKS_FULL=1 per-unit detail]: per-tick 6-cell game state hash (observation gate OBS_TICK at the server tick entry main 0x5d3bc0) ----------
+// ---------- DM_TICKS=<路径>[ DM_TICKS_N=拍数][ DM_TICKS_FULL=1 逐单位明细]：逐拍 6 格游戏状态哈希（main 0x5d4f50 服务端拍入口观测门 OBS_TICK）----------
+// ---------- DM_TICKS=<path>[ DM_TICKS_N=tick count][ DM_TICKS_FULL=1 per-unit detail]: per-tick 6-cell game state hash (observation gate OBS_TICK at the server tick entry main 0x5d4f50) ----------
 // Convention = dm/verify/tick_state_format.md: taken before the first instruction of the entry, base G = x0;
 // 5 unit tables (128 buckets, next=+0x158) + global seed G+0x1a8, merged in stable ascending (type, id) order into each cell's FNV-1a 64. An unreadable pointer counts as absent (failed read = None).
 // One JSON line per tick (fields in a fixed order with Python json.dumps' default separators); each tick number is taken only once, a gap reports a failure; exits normally once DM_TICKS_N ticks are recorded. When off, no callback is attached to the observation gate.
@@ -767,21 +767,21 @@ static FILE *g_spfp;
 // ---- Difficulty setting and HUD numbers (dm_hud.h): both read and write the guest at the tick entry (game thread); the front end interacts via dm_hud_get / dm_hud_request_players ----
 static int g_players_applied; static dm_hud_info g_hud;   // 只在拍线程上读写；对外发布经 dm_hud_publish | Read and written only on the tick thread; published externally via dm_hud_publish
 static module_t *main_mod(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return &g_mod[i]; return NULL; }
-static void *players_obj(module_t *main) { return ((void *(*)(void))(main->base + 0x3102c0))(); }   // 原版 /players 处理函数里同一调用（无参，返回单例） | The same call as in the original game's /players handler (no arguments, returns a singleton)
+static void *players_obj(module_t *main) { return ((void *(*)(void))(main->base + 0x3112c0))(); }   // 原版 /players 处理函数里同一调用（无参，返回单例） | The same call as in the original game's /players handler (no arguments, returns a singleton)
 
-static void players_apply(void) {          // 有新请求就照原版 /players：模式值 ∈ {0,5,7} 才允许 → main+0x1199c50(对象, N) | On a new request do as the original game's /players does: only allowed when the mode value ∈ {0,5,7} → main+0x1199c50(object, N)
+static void players_apply(void) {          // 有新请求就照原版 /players：模式值 ∈ {0,5,7} 才允许 → main+0x11a03c0(对象, N) | On a new request do as the original game's /players does: only allowed when the mode value ∈ {0,5,7} → main+0x11a03c0(object, N)
     int want = dm_hud_requested_players();
     if (!want || want == g_players_applied) return;
     g_players_applied = want;
     module_t *main = main_mod();
     if (!main) { LOG("【红】DM_PLAYERS：没有 main 模块"); return; }
     uint32_t opmode = 0;
-    if (!tk_rd((uint64_t)main->base + 0x2d20b8c, &opmode, 4)) { LOG("【红】DM_PLAYERS：读 main+0x2d20b8c 失败"); return; }
+    if (!tk_rd((uint64_t)main->base + 0x2d27b8c, &opmode, 4)) { LOG("【红】DM_PLAYERS：读 main+0x2d27b8c 失败"); return; }
     if (opmode != 0 && opmode != 5 && opmode != 7) { LOG("DM_PLAYERS：模式 %u 不在原版允许集合 {0,5,7}，不改档", opmode); return; }
     void *obj = players_obj(main);
-    if (!obj) { LOG("【红】DM_PLAYERS：0x3102c0 返回空对象"); return; }
-    ((void (*)(void *, uint32_t))(main->base + 0x1199c50))(obj, (uint32_t)want);
-    LOG("DM_PLAYERS：原版路径 main+0x3102c0() → main+0x1199c50(obj,%d)（模式值 %u）", want, opmode);
+    if (!obj) { LOG("【红】DM_PLAYERS：0x3112c0 返回空对象"); return; }
+    ((void (*)(void *, uint32_t))(main->base + 0x11a03c0))(obj, (uint32_t)want);
+    LOG("DM_PLAYERS：原版路径 main+0x3112c0() → main+0x11a03c0(obj,%d)（模式值 %u）", want, opmode);
 }
 
 static int stat_read(uint64_t unit, uint32_t want, uint32_t *value) {
@@ -804,7 +804,7 @@ static void test_hp1(uint64_t unit) {
 }
 // Test switch DM_TEST_KEEP_LIFE=1: the controlled player's maximum life (stat 7) is raised to 20,000 and every tick the life (stat 6) goes back up to it, so the level-1 test hero
 // survives a scripted fight or a tour of the dungeons in one session (a dead hero cannot be warped: the session ends). It goes through the game's
-// own stat setter main+0x5bc1f0(unit, stat, value, 0), as DM_TEST_GOLD does (in hud_tick, where the getter is at hand). Never set in the product
+// own stat setter main+0x5bd370(unit, stat, value, 0), as DM_TEST_GOLD does (in hud_tick, where the getter is at hand). Never set in the product
 static void state_dump_monsters(uint64_t G, char *out, size_t cap, size_t *used) {   // 怪物表 G+0x2630：每只 id / 类别 / stat 100（人数档）/ stat 7（最大生命 ×256），至多 64 只 | Monster table G+0x2630: per monster id / class / stat 100 (/players setting) / stat 7 (max life ×256), at most 64 monsters
     int count = 0;
     int w = snprintf(out + *used, cap - *used, ",\"monsters\":["); if (w < 0 || (size_t)w >= cap - *used) return; *used += (size_t)w;
@@ -854,12 +854,12 @@ static int state_read_item(uint64_t u, state_item *it, size_t ord, uint64_t *nex
 }
 enum { CLS_TBK = 533, CLS_TSC = 544 };   // 回城书 / 回城卷轴（原版 misc.txt 行序 + 武器 306 + 护甲 217，跳过 Expansion 分隔行；与手机存档 tsc=544 对上） | Tome of Town Portal / Scroll of Town Portal (the original game's misc.txt row order + weapons 306 + armor 217, skipping the Expansion separator row; matches tsc=544 in the phone save)
 static uint64_t g_player_unit;   // 最近一拍找到的受控玩家单位（0 = 没读到） | Controlled player unit found on the most recent tick (0 = not read)
-// 测试开关 DM_TEST_WORLD_SEEK（造现场用，客户端一侧在 dm_world.c w_test_seek_step）的服务端一半：探路不走路，用游戏服务端自己的传送 main+0x7cc530(游戏, 单位, 房间, x, y, 0, 0)
+// 测试开关 DM_TEST_WORLD_SEEK（造现场用，客户端一侧在 dm_world.c w_test_seek_step）的服务端一半：探路不走路，用游戏服务端自己的传送 main+0x7cdba0(游戏, 单位, 房间, x, y, 0, 0)
 // ——传送技能、传送阵、任务挪人都调它（D2MOO sub_6FCBDFE0）：房间给 0 时它在单位当前房间与相邻房间里按坐标找，在落点旁找空位，给客户端发重定位包。
 // 所以一次只能跳到相邻房间：按关卡房间的矩形贴边关系做广度优先，朝「没去过的房间」一间一间跳；门、怪、墙都不挡。人进了一间房，相邻房间就会载入，要找的物件随之出现。
 // 关卡结构与客户端同一份公共库布局（dm_world.c 探路一节）：单位 +0x38 路径、路径 +0x20 房间、房间 +0x18 关卡房间、关卡房间 +0x90 关卡 / +0x48 下一个 / +0x60.. 矩形（×5 = 格）。
 // g_dm_seek_tp：1 = 探路中（这里每 6 拍跳一间）；3 = 客户端已看见目标，请传到它旁边（坐标在 g_dm_seek_tp_x / y）；2 = 已传到；0 = 没在用。
-// Server half of the test switch DM_TEST_WORLD_SEEK (for test setup; the client side is w_test_seek_step in dm_world.c): seeking does not walk, it uses the game server's own teleport main+0x7cc530(game, unit, room, x, y, 0, 0)
+// Server half of the test switch DM_TEST_WORLD_SEEK (for test setup; the client side is w_test_seek_step in dm_world.c): seeking does not walk, it uses the game server's own teleport main+0x7cdba0(game, unit, room, x, y, 0, 0)
 // -- the Teleport skill, teleport pads and quest relocation all call it (D2MOO sub_6FCBDFE0): with room 0 it searches by coordinates in the unit's current room and adjacent rooms, finds a free spot near the landing point, and sends the client a reposition packet.
 // So one jump can only reach an adjacent room: do a breadth-first search over the edge-sharing relation of the level rooms' rectangles and jump room by room toward "unvisited rooms"; doors, monsters and walls do not block. Once the player is in a room, the adjacent rooms get loaded and the object being sought shows up with them.
 // The level structures use the same common-library layout as the client (seeking section of dm_world.c): unit +0x38 path, path +0x20 room, room +0x18 level room, level room +0x90 level / +0x48 next / +0x60.. rectangle (×5 = cells).
@@ -868,7 +868,7 @@ _Atomic int g_dm_seek_tp; int g_dm_seek_tp_x, g_dm_seek_tp_y;
 static void seek_tp_step(uint64_t G, uint64_t pl, module_t *main) {
     static struct { uint64_t r; int x, y, w, h; uint8_t st, miss; } rm[400]; static int n, hops, bias_on = -1, bias_in, bx, by; static uint64_t lv0; static uint32_t next_tk;
     int mode = atomic_load(&g_dm_seek_tp); uint32_t tk = 0; if (!mode || mode == 2 || !tk_rd(G + 0x170, &tk, 4) || tk < next_tk) return; next_tk = tk + 6;
-    int (*tp)(uint64_t, uint64_t, uint64_t, int, int, int, int) = (int (*)(uint64_t, uint64_t, uint64_t, int, int, int, int))(main->base + 0x7cc530);
+    int (*tp)(uint64_t, uint64_t, uint64_t, int, int, int, int) = (int (*)(uint64_t, uint64_t, uint64_t, int, int, int, int))(main->base + 0x7cdba0);
     uint64_t pp = 0, ar = 0, dr = 0, lv = 0; uint16_t c[4] = {0}; if (!tk_rd(pl + 0x38, &pp, 8) || !pp || !tk_rd(pp, c, 8) || !tk_rd(pp + 0x20, &ar, 8) || !ar || !tk_rd(ar + 0x18, &dr, 8) || !dr || !tk_rd(dr + 0x90, &lv, 8) || !lv) return;
     int px = c[1], py = c[3];
     if (mode == 3) { int ok = tp(G, pl, 0, g_dm_seek_tp_x, g_dm_seek_tp_y, 0, 0); tk_rd(pp, c, 8); LOG("传送探路：拍 %u 传到目标 %d,%d 旁：%s，现在 %d,%d（共跳 %d 次）", tk, g_dm_seek_tp_x, g_dm_seek_tp_y, ok ? "成" : "不成（目标不在当前或相邻房间 / 旁边没空位）", c[1], c[3], hops); atomic_store(&g_dm_seek_tp, 2); return; }
@@ -895,23 +895,23 @@ static void seek_tp_step(uint64_t G, uint64_t pl, module_t *main) {
 }
 // ---------- 合成读数（常开）：服务端收到合成命令包 0x20 的那一拍记一行现场，2 秒后再记一行结果 ----------
 // 玩家报「点了合成没反应」时一读就能定根：请求到没到服务端、手上（光标）有没有物品、魔盒里是什么、任务字与本局已开门标志、事后魔盒变没变、营地出没出红门。
-// 原版合成失败没有任何提示（服务端校验 0x6e8740 / 配方匹配 0x702f60 / 开门 0x720a00 拒绝都不回包），所以只记日志、不加提示。
-// 读法：玩家物品栏 [玩家+0x90]，光标物品 [物品栏+0x40]（0x6e8740 就是按它拒的）；物品链 [物品栏+0x10] 起，数据块 [物品+0x10]、下一件 [数据块+0xb0]、页 数据块+0x55（3 = 魔盒）、
-// 品质 数据块+0；码 0x570260(物品)；任务物品来源难度 = 属性 356（op 28 要求它等于当前难度 G+0x104）；任务块 [[[玩家+0x10]+0x40+难度×8]]，与 .d2s 每难度 96 字节相同；
+// 原版合成失败没有任何提示（服务端校验 0x6e9d10 / 配方匹配 0x702f60 / 开门 0x720a00 拒绝都不回包），所以只记日志、不加提示。
+// 读法：玩家物品栏 [玩家+0x90]，光标物品 [物品栏+0x40]（0x6e9d10 就是按它拒的）；物品链 [物品栏+0x10] 起，数据块 [物品+0x10]、下一件 [数据块+0xb0]、页 数据块+0x55（3 = 魔盒）、
+// 品质 数据块+0；码 0x571200(物品)；任务物品来源难度 = 属性 356（op 28 要求它等于当前难度 G+0x104）；任务块 [[[玩家+0x10]+0x40+难度×8]]，与 .d2s 每难度 96 字节相同；
 // 本局已开奶牛门 = [[[G+0x21d8]+0x10]] 字节 +9 位 3（0x720a2c–0x720a38）。
 // ---------- Transmute readout (always on): log one line of state on the tick the server receives transmute command packet 0x20, and one more line of the result 2 seconds later ----------
 // When a player reports "tapped transmute and nothing happened", one read pins down the root cause: whether the request reached the server, whether there is an item in hand (cursor), what is in the cube, the quest word and this run's portal-opened flag, whether the cube changed afterwards, whether a red portal appeared in camp.
-// The original game gives no feedback at all when a transmute fails (server validation 0x6e8740 / recipe match 0x702f60 / portal open 0x720a00 all refuse without a reply packet), so we only log and add no prompt.
-// How to read: player inventory object [player+0x90], cursor item [inventory object+0x40] (this is what 0x6e8740 refuses on); the item chain starts at [inventory object+0x10], data block [item+0x10], next item [data block+0xb0], page at data block+0x55 (3 = cube),
-// quality at data block+0; code 0x570260(item); quest item source difficulty = stat 356 (op 28 requires it to equal the current difficulty G+0x104); quest block [[[player+0x10]+0x40+difficulty×8]], same as the 96 bytes per difficulty in .d2s;
+// The original game gives no feedback at all when a transmute fails (server validation 0x6e9d10 / recipe match 0x702f60 / portal open 0x720a00 all refuse without a reply packet), so we only log and add no prompt.
+// How to read: player inventory object [player+0x90], cursor item [inventory object+0x40] (this is what 0x6e9d10 refuses on); the item chain starts at [inventory object+0x10], data block [item+0x10], next item [data block+0xb0], page at data block+0x55 (3 = cube),
+// quality at data block+0; code 0x571200(item); quest item source difficulty = stat 356 (op 28 requires it to equal the current difficulty G+0x104); quest block [[[player+0x10]+0x40+difficulty×8]], same as the 96 bytes per difficulty in .d2s;
 // cow portal already opened in this run = [[[G+0x21d8]+0x10]] byte +9 bit 3 (0x720a2c–0x720a38).
 static struct { uint64_t G; uint32_t at; int n0; char before[400]; } g_cube;
 static int cube_items(uint64_t player, char *o, int cap) {   // 魔盒（页 3）里的物品：返回件数，o 里写「码/品质/来源难度」 | Items in the cube (page 3): returns the count and writes "code/quality/source difficulty" into o
     module_t *mm = main_mod(); uint64_t inv = 0, it = 0; int n = 0, k = 0; o[0] = 0; if (!mm || !tk_rd(player + 0x90, &inv, 8) || !inv || !tk_rd(inv + 0x10, &it, 8)) return -1;
     for (int c = 0; it && c < 400; c++) { uint64_t d = 0; if (!tk_rd(it + 0x10, &d, 8) || !d) break;
-        if (*(uint8_t *)(uintptr_t)(d + 0x55) == 3) { uint32_t code = ((uint32_t (*)(uint64_t))(mm->base + 0x570260))(it); char cs[5]; memcpy(cs, &code, 4); cs[4] = 0; for (int i = 3; i >= 0 && cs[i] == ' '; i--) cs[i] = 0;
+        if (*(uint8_t *)(uintptr_t)(d + 0x55) == 3) { uint32_t code = ((uint32_t (*)(uint64_t))(mm->base + 0x571200))(it); char cs[5]; memcpy(cs, &code, 4); cs[4] = 0; for (int i = 3; i >= 0 && cs[i] == ' '; i--) cs[i] = 0;
             uint64_t pp = 0; int32_t gx = -1, gy = -1; uint32_t id = 0, md = 0; tk_rd(it + 8, &id, 4); tk_rd(it + 0xc, &md, 4); if (tk_rd(it + 0x38, &pp, 8) && pp) { tk_rd(pp + 0x10, &gx, 4); tk_rd(pp + 0x14, &gy, 4); }
-            k += snprintf(o + k, cap - k, "%sid%u@%d,%d/%s/品质%u/来源难度%d/模式%u", n ? " " : "", id, gx, gy, cs, *(uint32_t *)(uintptr_t)d, ((int (*)(uint64_t, int, int))(mm->base + 0x5b9290))(it, 356, 0), md); if (k >= cap) k = cap - 1; n++; }
+            k += snprintf(o + k, cap - k, "%sid%u@%d,%d/%s/品质%u/来源难度%d/模式%u", n ? " " : "", id, gx, gy, cs, *(uint32_t *)(uintptr_t)d, ((int (*)(uint64_t, int, int))(mm->base + 0x5ba410))(it, 356, 0), md); if (k >= cap) k = cap - 1; n++; }
         if (!tk_rd(d + 0xb0, &it, 8)) break; }
     return n;
 }
@@ -930,7 +930,7 @@ static void cube_diag_req(uint64_t G, uint64_t player, const uint8_t *pkt, uint3
     k += snprintf(hx + k, sizeof hx - k, "魔盒 id%u 原料 %d 项：", bid, len >= 8 ? pkt[7] + 1 : -1);
     for (uint32_t i = 8; i + 5 <= len && k < (int)sizeof hx - 24; i += 5) { uint32_t id; memcpy(&id, pkt + i, 4); k += snprintf(hx + k, sizeof hx - k, " id%u@%d,%d", id, pkt[i + 4] & 15, pkt[i + 4] >> 4); }
     LOG("合成读数：拍 %u 服务端收到合成请求（%s；长 %u）｜关卡 %d 难度 %u 版本字节 %u 玩家模式 %u｜光标物品 %#llx%s｜魔盒 %d 件：%s｜任务字 4=%#06x 26=%#06x 40=%#06x｜本局已开门字节 %s%#x",
-        tq, hx, len, lv, diff, xp, pm, (unsigned long long)cur, cur ? "（非空：原版 0x6e8740 会丢掉这次合成）" : "（空）", n, items, w4, w26, w40, opened == 0xff ? "读不到 " : "", opened == 0xff ? 0 : opened);
+        tq, hx, len, lv, diff, xp, pm, (unsigned long long)cur, cur ? "（非空：原版 0x6e9d10 会丢掉这次合成）" : "（空）", n, items, w4, w26, w40, opened == 0xff ? "读不到 " : "", opened == 0xff ? 0 : opened);
     g_cube.G = G; g_cube.at = tq + 50; g_cube.n0 = n; strlcpy(g_cube.before, items, sizeof g_cube.before);
 }
 static void cube_diag_tick(uint64_t G, uint64_t player) {   // 合成请求后 2 秒：魔盒变没变、玩家所在关卡有没有红门（物件 60） | 2 seconds after a transmute request: whether the cube changed, and whether the player's level has a red portal (object 60)
@@ -940,20 +940,20 @@ static void cube_diag_tick(uint64_t G, uint64_t player) {   // 合成请求后 2
     LOG("合成读数：拍 %u 合成后 2 秒｜魔盒 %d → %d 件%s：%s｜本局红门（物件 60）%d 扇", tq, g_cube.n0, n, strcmp(items, g_cube.before) ? "（变了）" : "（没变：服务端没执行配方）", items, red);
 }
 
-// 客户端自己记的本地玩家单位号（main+0x2d20e4c 本地玩家槽号 → main+0x2d60380[槽号]，原版 0x45f9d0 同口径）；读不到（还没进局）给 0xffffffff。
+// 客户端自己记的本地玩家单位号（main+0x2d27e4c 本地玩家槽号 → main+0x2d67380[槽号]，原版 0x4609a0 同口径）；读不到（还没进局）给 0xffffffff。
 // 「谁是受控玩家」三处都按它认：每拍功能的入口 hud_tick、状态转储 state_dump、位置核对 poschk。玩家表里角色死后留下的尸体也是「模式 ≠ 0、有坐标」的玩家类单位，
 // 只按在场数会把「活人 + 自己的尸体」报成不唯一——那是量具口径旧，不是场上有两个玩家
-// The local player unit id as recorded by the client itself (main+0x2d20e4c local player slot → main+0x2d60380[slot], same reading as the original 0x45f9d0); 0xffffffff if unreadable (not in a game yet).
+// The local player unit id as recorded by the client itself (main+0x2d27e4c local player slot → main+0x2d67380[slot], same reading as the original 0x4609a0); 0xffffffff if unreadable (not in a game yet).
 // All three "who is the controlled player" sites go by it: the per-tick feature entry hud_tick, the state dump state_dump, the position check poschk. A corpse left in the player table after the character dies is also a player-type unit with "mode ≠ 0 and coordinates",
 // so counting units present reports "living player + own corpse" as non-unique. That is a stale measuring criterion, not two players on the field
-static uint32_t local_player_id(void) { uint32_t slot = 8, lid = 0xffffffffu; module_t *mm = main_mod(); if (mm && tk_rd((uint64_t)mm->base + 0x2d20e4c, &slot, 4) && slot < 8) tk_rd((uint64_t)mm->base + 0x2d60380 + 4 * slot, &lid, 4); return lid; }
+static uint32_t local_player_id(void) { uint32_t slot = 8, lid = 0xffffffffu; module_t *mm = main_mod(); if (mm && tk_rd((uint64_t)mm->base + 0x2d27e4c, &slot, 4) && slot < 8) tk_rd((uint64_t)mm->base + 0x2d67380 + 4 * slot, &lid, 4); return lid; }
 // Control-port test requests (dm_ctl_cmds.c `warp` and `spawn`): carried out on the tick thread, where the switches DM_TEST_GOTO_LEVEL and DM_TEST_SPAWN act.
 // g_req_warp = the area's id; g_req_spawn = class | (dx + 128) << 16 | (dy + 128) << 24 | count << 32; 0 = none. g_req_done counts those carried out
 _Atomic int g_req_warp; _Atomic uint64_t g_req_spawn; _Atomic unsigned g_req_done;
 static void spawn_near(module_t *main, uint64_t G, uint64_t room, const uint16_t *c, int cls, int dx, int dy, int count, uint32_t tq, const char *why) {   // count monsters of a class on free ground around the player's cell + (dx, dy)
     for (int k = 0; k < count; k++) {
-        int32_t pos[2] = { c[1] + dx + (k ? (k * 7) % 13 - 6 : 0), c[3] + dy + (k ? (k * 5) % 11 - 5 : 0) }; uint64_t rr = 0; ((void (*)(uint64_t, uint64_t, int32_t *, int, int, uint64_t *, int, int))(main->base + 0x7160d0))(G, room, pos, 3, 0x400, &rr, 4, 100);
-        uint64_t u = rr ? ((uint64_t (*)(uint64_t, uint64_t, int, int, int, int, int, int, uint64_t))(main->base + 0x7ce630))(G, rr, 1, cls, pos[0], pos[1], 1, 0, 0x10) : 0;
+        int32_t pos[2] = { c[1] + dx + (k ? (k * 7) % 13 - 6 : 0), c[3] + dy + (k ? (k * 5) % 11 - 5 : 0) }; uint64_t rr = 0; ((void (*)(uint64_t, uint64_t, int32_t *, int, int, uint64_t *, int, int))(main->base + 0x7176a0))(G, room, pos, 3, 0x400, &rr, 4, 100);
+        uint64_t u = rr ? ((uint64_t (*)(uint64_t, uint64_t, int, int, int, int, int, int, uint64_t))(main->base + 0x7cfca0))(G, rr, 1, cls, pos[0], pos[1], 1, 0, 0x10) : 0;
         LOG("%s：拍 %u 在 %d,%d（玩家 %d,%d）刷类号 %d → %s", why, tq, pos[0], pos[1], c[1], c[3], cls, u ? "成" : "败"); }
 }
 // Separate passive measurement from fixture writes. An invalid request must never damage equipment.
@@ -981,12 +981,12 @@ invalid:
 static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本级经验‰ / 腰带四列件数 / 回城次数 + 当前人数档 → g_hud（前端 dm_hud_get） | Every tick: controlled player's level / current-level experience ‰ / item counts of the four belt columns / town portal count + current /players setting → g_hud (front end dm_hud_get)
     dm_hud_info h = {0};
     uint64_t player = 0, inv = 0, u = 0, next = 0;
-    // 受控玩家 = 客户端自己记的本地玩家单位号那个单位（main+0x2d20e4c 本地玩家槽号 → main+0x2d60380[槽号] 单位号，原版 0x45f9d0 同口径），
+    // 受控玩家 = 客户端自己记的本地玩家单位号那个单位（main+0x2d27e4c 本地玩家槽号 → main+0x2d67380[槽号] 单位号，原版 0x4609a0 同口径），
     // 且模式 ≠ 0、坐标 ≠ (0,0)。原先只按「玩家表里第一个模式 ≠ 0 且有坐标的单位」取：角色死过一次后地上留着尸体（也是玩家类单位、模式 17、有坐标），
     // 再死的那几拍里真玩家模式是 0（正在死），取到的就成了尸体——个人仓库 / 编年史 / 百宝囊等全都把尸体当成「换了玩家」重新初始化一遍，
     // 等真玩家变成模式 17 又换回来再初始化一遍（宿主实测：当时的首领连战里第二次死亡那一刻日志连出两轮各模块的进局行，连战进度清零）。
     // 认出了单位号就只认它：它正在死的那几拍这一拍没有受控玩家（和没有尸体时第一次死一样），绝不退到别的玩家类单位。读不到单位号（还没进局）才照旧扫
-    // Controlled player = the unit whose unit id is the local player unit id the client itself records (main+0x2d20e4c local player slot number → main+0x2d60380[slot number] unit id, same convention as the original game's 0x45f9d0),
+    // Controlled player = the unit whose unit id is the local player unit id the client itself records (main+0x2d27e4c local player slot number → main+0x2d67380[slot number] unit id, same convention as the original game's 0x4609a0),
     // with mode ≠ 0 and coordinates ≠ (0,0). Previously it was taken only as "the first unit in the player table with mode ≠ 0 and with coordinates": after the character has died once a corpse stays on the ground (also a player-class unit, mode 17, with coordinates),
     // and during the few ticks of dying again the real player's mode is 0 (dying), so what got taken was the corpse -- the personal stash / Chronicle / pouch and others all treated the corpse as "the player changed" and re-initialized once,
     // and when the real player became mode 17 it switched back and they initialized once more (measured on the host: at the moment of the second death in a boss rush, a since-removed mode, the log showed two rounds in a row of every module's run-entry lines, and the boss rush progress was reset to zero).
@@ -1005,19 +1005,19 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
         { static int hp1 = -1; if (hp1 < 0) { const char *e = getenv("DM_TEST_HP1"); hp1 = e != NULL; if (e && e[0] == '0') g_hp1_to = 0; } if (hp1 && cur_tick() > 200) test_hp1(player); }
         uint32_t lv = 0, xp = 0;
         stat_read(player, 12, &lv); stat_read(player, 13, &xp);
-        // 生命 / 法力（定点 ×256）走游戏自己的取属性函数 main+0x5b9290(单位, 属性号, 0)：属性表 +0x1c < 0 时读累计层 +0xe8（含装备 / 护身符加成，角色页同口径），
+        // 生命 / 法力（定点 ×256）走游戏自己的取属性函数 main+0x5ba410(单位, 属性号, 0)：属性表 +0x1c < 0 时读累计层 +0xe8（含装备 / 护身符加成，角色页同口径），
         // 否则读基础层 +0x30。stat_read 只读基础层，带 +生命 / +法力的装备时上限偏小、出现「当前 > 上限」（88 级法师 967 读成 809）
-        // Life / mana (fixed point ×256) go through the game's own stat getter main+0x5b9290(unit, stat number, 0): when stat table +0x1c < 0 it reads the accumulated layer +0xe8 (including gear / charm bonuses, same convention as the character page),
+        // Life / mana (fixed point ×256) go through the game's own stat getter main+0x5ba410(unit, stat number, 0): when stat table +0x1c < 0 it reads the accumulated layer +0xe8 (including gear / charm bonuses, same convention as the character page),
         // otherwise it reads the base layer +0x30. stat_read reads only the base layer, so with +life / +mana gear the maximum comes out low and "current > max" appears (the level 88 Sorceress's 967 was read as 809)
         module_t *mm = main_mod();
-        if (mm) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5b9290);
+        if (mm) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5ba410);
             h.hp = get(player, 6, 0) >> 8; h.hp_max = get(player, 7, 0) >> 8; h.mp = get(player, 8, 0) >> 8; h.mp_max = get(player, 9, 0) >> 8;
             { static int kl = -1; if (kl < 0) kl = getenv("DM_TEST_KEEP_LIFE") != NULL;
-              if (kl) { int cur = get(player, 6, 0), max = get(player, 7, 0); void (*set)(uint64_t, int, int, int) = (void (*)(uint64_t, int, int, int))(mm->base + 0x5bc1f0);
+              if (kl) { int cur = get(player, 6, 0), max = get(player, 7, 0); void (*set)(uint64_t, int, int, int) = (void (*)(uint64_t, int, int, int))(mm->base + 0x5bd370);
                   if (cur > 0 && max < 20000 << 8) { set(player, 7, 20000 << 8, 0); max = get(player, 7, 0); }   // a maximum no single hit reaches
                   if (cur > 0 && cur < max) set(player, 6, max, 0); } } }   // not from 0: dead stays dead
         uint32_t sp = 0, kp = 0, pm = 0; stat_read(player, 4, &sp); stat_read(player, 5, &kp); h.points = (int)(sp + kp);
-        if (mm) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5b9290); h.gold = get(player, 14, 0); h.gold_stash = get(player, 15, 0); }   // 身上金币 stat 14、箱内金币 stat 15 | gold on the character stat 14, gold in the stash stat 15
+        if (mm) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(mm->base + 0x5ba410); h.gold = get(player, 14, 0); h.gold_stash = get(player, 15, 0); }   // 身上金币 stat 14、箱内金币 stat 15 | gold on the character stat 14, gold in the stash stat 15
         if (tk_rd(player + 0xC, &pm, 4)) h.dead = dm_hud_player_mode_dead(pm);   // 单位 +0xC = 动画模式（dm_hud.h） | Unit +0xC = animation mode (dm_hud.h)
         // 技能：技能链表 [单位+0x100]：+0 首节点、+8 左键当前节点、+0x10 右键当前节点（main+0x5aed30 / 0x5aee00 选技能时写）；节点 +0 → 技能表记录（首个 i16 = 技能号）、+8 下一个
         // Skills: skill list [unit+0x100]: +0 first node, +8 current left node, +0x10 current right node (written by main+0x5aed30 / 0x5aee00 on selecting a skill); node +0 -> skills table record (first i16 = skill id), +8 next
@@ -1080,19 +1080,19 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     { static uint64_t rg; static uint32_t rt; uint32_t tq = 0; uint64_t pd = 0; char nm[64] = "";
       if (player && tk_rd(G + 0x170, &tq, 4)) { if (G != rg || tq < rt) { if (tk_rd(player + 0x10, &pd, 8) && pd && tk_rd(pd, nm, sizeof nm - 1) && nm[0]) { nm[sizeof nm - 1] = 0; LOG("进局角色：「%s」", nm); rg = G; } } rt = tq; } }
     g_player_unit = player;
-    { uint32_t tq = 0; static int once; const char *tg = getenv("DM_TEST_GOLD"); if (tg && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= 30 && !once++) ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(player, 14, atoi(tg), 0); }   // 测试开关 DM_TEST_GOLD=<数>：进局第 30 拍把身上金币设成该数（验金币数量框用；标准存档金币为 0，数量弹窗开不出来） | Test switch DM_TEST_GOLD=<amount>: at tick 30 after joining the run set the gold on person to that amount (for verifying the gold amount box; the standard save has 0 gold, so the amount popup cannot be opened)
-    // 测试开关 DM_TEST_GOTO_LEVEL=<拍>:<关卡>[;<拍>:<关卡>…]（造现场用）：到拍调原版换关 main+0x634000(游戏, 玩家, 关卡, 11)——王座进世界之石大殿那一下（0x755d38），
+    { uint32_t tq = 0; static int once; const char *tg = getenv("DM_TEST_GOLD"); if (tg && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= 30 && !once++) ((void (*)(uint64_t, int, int, int))(main->base + 0x5bd370))(player, 14, atoi(tg), 0); }   // 测试开关 DM_TEST_GOLD=<数>：进局第 30 拍把身上金币设成该数（验金币数量框用；标准存档金币为 0，数量弹窗开不出来） | Test switch DM_TEST_GOLD=<amount>: at tick 30 after joining the run set the gold on person to that amount (for verifying the gold amount box; the standard save has 0 gold, so the amount popup cannot be opened)
+    // 测试开关 DM_TEST_GOTO_LEVEL=<拍>:<关卡>[;<拍>:<关卡>…]（造现场用）：到拍调原版换关 main+0x6355a0(游戏, 玩家, 关卡, 11)——王座进世界之石大殿那一下（0x755d38），
     // 可跨幕、不要求开过那一幕的小站（新建的标准术士也能进；小站传送 0x6aaea0 对没开那幕的角色会断言 main+0x6ab2d8）
-    // Test switch DM_TEST_GOTO_LEVEL=<tick>:<level>[;<tick>:<level>...] (for test setup): at the tick call the original game's level change main+0x634000(game, player, level, 11) -- the one used going from the Throne into the Worldstone Chamber (0x755d38);
+    // Test switch DM_TEST_GOTO_LEVEL=<tick>:<level>[;<tick>:<level>...] (for test setup): at the tick call the original game's level change main+0x6355a0(game, player, level, 11) -- the one used going from the Throne into the Worldstone Chamber (0x755d38);
     // it can cross acts and does not require that act's waypoint to have been activated (a freshly created standard Warlock can enter too; waypoint travel 0x6aaea0 asserts at main+0x6ab2d8 for a character that has not unlocked that act)
     { static char q[300]; static int init; uint32_t tq = 0; if (!init) { init = 1; const char *e = getenv("DM_TEST_GOTO_LEVEL"); if (e) strlcpy(q, e, sizeof q); }
       if (q[0] && main && player && tk_rd(G + 0x170, &tq, 4)) { unsigned at = 0, to = 0; int nn = 0;
           if (sscanf(q, "%u:%u%n", &at, &to, &nn) >= 2 && tq >= at) { const char *rest = q + nn + (q[nn] == ';'); memmove(q, rest, strlen(rest) + 1);
-              ((void (*)(uint64_t, uint64_t, int, int))(main->base + 0x634000))(G, player, (int)to, 11); LOG("DM_TEST_GOTO_LEVEL：拍 %u 换到关卡 %u", tq, to); } } }
-    // 测试开关 DM_TEST_SPAWN=<拍>:<类号>:<dx>,<dy>（造现场用）：到拍在玩家格 + (dx, dy) 附近找空地刷一只怪——原版找空地 main+0x7160d0(游戏, 房间, 坐标, 3, 0x400, &房间, 4, 100)、
-    // 原版刷怪 main+0x7ce630(游戏, 房间, 1, 类号, x, y, 1, 0, 0x10)（远处 / 画面边上的首领顶部血条复现用）
-    // Test switch DM_TEST_SPAWN=<tick>:<class>:<dx>,<dy> (for test setup): at the tick, find open ground near the player cell + (dx, dy) and spawn one monster -- the original free-spot search main+0x7160d0(game, room, coords, 3, 0x400, &room, 4, 100),
-    // the original spawn main+0x7ce630(game, room, 1, class, x, y, 1, 0, 0x10) (for reproducing the boss top health bar with bosses far away / at the screen edge)
+              ((void (*)(uint64_t, uint64_t, int, int))(main->base + 0x6355a0))(G, player, (int)to, 11); LOG("DM_TEST_GOTO_LEVEL：拍 %u 换到关卡 %u", tq, to); } } }
+    // 测试开关 DM_TEST_SPAWN=<拍>:<类号>:<dx>,<dy>（造现场用）：到拍在玩家格 + (dx, dy) 附近找空地刷一只怪——原版找空地 main+0x7176a0(游戏, 房间, 坐标, 3, 0x400, &房间, 4, 100)、
+    // 原版刷怪 main+0x7cfca0(游戏, 房间, 1, 类号, x, y, 1, 0, 0x10)（远处 / 画面边上的首领顶部血条复现用）
+    // Test switch DM_TEST_SPAWN=<tick>:<class>:<dx>,<dy> (for test setup): at the tick, find open ground near the player cell + (dx, dy) and spawn one monster -- the original free-spot search main+0x7176a0(game, room, coords, 3, 0x400, &room, 4, 100),
+    // the original spawn main+0x7cfca0(game, room, 1, class, x, y, 1, 0, 0x10) (for reproducing the boss top health bar with bosses far away / at the screen edge)
     { static int st = -1, at, cls, dx, dy, count = 1; uint32_t tq = 0; if (st < 0) { const char *e = getenv("DM_TEST_SPAWN"); st = e && sscanf(e, "%d:%d:%d,%d:%d", &at, &cls, &dx, &dy, &count) >= 4 ? 0 : 1; }
       uint64_t pp = 0, room = 0; uint16_t c[4] = {0};
       if (!st && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= (uint32_t)at && tk_rd(player + 0x38, &pp, 8) && pp && tk_rd(pp, c, 8) && tk_rd(pp + 0x20, &room, 8) && room) { st = 1;
@@ -1101,7 +1101,7 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // The control port's warp and spawn (see g_req_warp above): the same two game calls, asked for while the game runs
     if (main && player && (atomic_load(&g_req_warp) || atomic_load(&g_req_spawn))) { uint32_t tq = 0; tk_rd(G + 0x170, &tq, 4);
         int lv = atomic_exchange(&g_req_warp, 0); uint64_t sp = atomic_exchange(&g_req_spawn, 0);
-        if (lv > 0) { ((void (*)(uint64_t, uint64_t, int, int))(main->base + 0x634000))(G, player, lv, 11); LOG("warp: tick %u to area %d", tq, lv); atomic_fetch_add(&g_req_done, 1); }
+        if (lv > 0) { ((void (*)(uint64_t, uint64_t, int, int))(main->base + 0x6355a0))(G, player, lv, 11); LOG("warp: tick %u to area %d", tq, lv); atomic_fetch_add(&g_req_done, 1); }
         uint64_t pp = 0, room = 0; uint16_t c[4] = {0};
         if (sp && tk_rd(player + 0x38, &pp, 8) && pp && tk_rd(pp, c, 8) && tk_rd(pp + 0x20, &room, 8) && room) {
             spawn_near(main, G, room, c, (int)(sp & 0xffff), (int)(sp >> 16 & 0xff) - 128, (int)(sp >> 24 & 0xff) - 128, (int)(sp >> 32 & 0xff), tq, "spawn"); atomic_fetch_add(&g_req_done, 1); } }
@@ -1109,15 +1109,15 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // Test switch DM_TEST_MAP_FULL=<tick>: at the tick switch to the full-screen map (same as tapping the minimap by touch, dm_ui_map_full; the minimap must already be open)
     { static int at = -1; uint32_t tq = 0; if (at < 0) { const char *e = getenv("DM_TEST_MAP_FULL"); at = e ? atoi(e) : 0; }
       if (at > 0 && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= (uint32_t)at) { at = 0; void dm_ui_map_full(int); dm_ui_map_full(1); LOG("DM_TEST_MAP_FULL：拍 %u 切全屏地图", tq); } }
-    // 测试开关 DM_TEST_KILL=<拍>：到该拍让受控玩家真死一次——调游戏服务端自己的「开始死亡模式」main+0x6cd2c0(G, 玩家, 0, 模式 0, 攻击者类型 0, 攻击者 id = 自己, 0, 0)，
+    // 测试开关 DM_TEST_KILL=<拍>：到该拍让受控玩家真死一次——调游戏服务端自己的「开始死亡模式」main+0x6ce800(G, 玩家, 0, 模式 0, 攻击者类型 0, 攻击者 id = 自己, 0, 0)，
     // 就是伤害结算在生命归零后对玩家发的那一次调用（0x7d9508），后面的死亡动画、死亡画面、重生留尸体都是游戏自己走；不是直接写血量（那样不触发死亡）
-    // Test switch DM_TEST_KILL=<tick>: at that tick make the controlled player really die once -- call the game server's own "start death mode" main+0x6cd2c0(G, player, 0, mode 0, attacker type 0, attacker id = self, 0, 0),
+    // Test switch DM_TEST_KILL=<tick>: at that tick make the controlled player really die once -- call the game server's own "start death mode" main+0x6ce800(G, player, 0, mode 0, attacker type 0, attacker id = self, 0, 0),
     // which is the very call damage resolution makes on the player after life reaches zero (0x7d9508); the death animation, death screen and respawn leaving a corpse that follow are all done by the game itself; this is not writing life directly (that does not trigger death)
     { uint32_t tq = 0, pid = 0; static int killed; const char *tk = getenv("DM_TEST_KILL");
       if (tk && main && player && !killed && tk_rd(G + 0x170, &tq, 4) && tq >= (uint32_t)atoi(tk) && tk_rd(player + 8, &pid, 4)) { killed = 1;
-          int r = ((int (*)(uint64_t, uint64_t, uint64_t, int, int, uint32_t, int, int))(main->base + 0x6cd2c0))(G, player, 0, 0, 0, pid, 0, 0); LOG("DM_TEST_KILL：拍 %u 对玩家 id %u 开始死亡模式 → %d", tq, pid, r); } }
+          int r = ((int (*)(uint64_t, uint64_t, uint64_t, int, int, uint32_t, int, int))(main->base + 0x6ce800))(G, player, 0, 0, 0, pid, 0, 0); LOG("DM_TEST_KILL：拍 %u 对玩家 id %u 开始死亡模式 → %d", tq, pid, r); } }
     { uint32_t tq = 0; static int once2; const char *ts = getenv("DM_TEST_STAT");   // 测试开关 DM_TEST_STAT=<属性号>=<值>[,…]：进局第 30 拍设玩家属性（5 剩余技能点、15 箱内金币…；验加点 / 买卖用） | Test switch DM_TEST_STAT=<stat number>=<value>[,...]: set player stats at tick 30 after joining the run (5 remaining skill points, 15 gold in stash...; for verifying point allocation / buying and selling)
-      if (ts && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= 30 && !once2++) { char buf[128]; strlcpy(buf, ts, sizeof buf); for (char *sv, *t = strtok_r(buf, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) { int a = 0, v = 0; if (sscanf(t, "%d=%d", &a, &v) == 2) ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(player, a, v, 0); } } }
+      if (ts && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= 30 && !once2++) { char buf[128]; strlcpy(buf, ts, sizeof buf); for (char *sv, *t = strtok_r(buf, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) { int a = 0, v = 0; if (sscanf(t, "%d=%d", &a, &v) == 2) ((void (*)(uint64_t, int, int, int))(main->base + 0x5bd370))(player, a, v, 0); } } }
     // 测试开关 DM_TEST_MERC_HP=<百分比>[@拍]（造现场用，缺省第 60 拍）：把佣兵当前生命设成上限的这个比例（服务端直接写属性 6，不走受伤流程：头像血条要等下一次生命变化才跟上）。
     // 设了这个变量就同时记佣兵生命读数：有变化时一行「佣兵 类号 id 生命 当前/上限」（每 25 拍最多一行，回血会一直变）。佣兵 = 怪物表里类号 271 / 338 / 359 / 560 / 561 且活着的那只。
     // Test switch DM_TEST_MERC_HP=<percent>[@tick] (for test setup, default tick 60): set the mercenary's current life to this fraction of its maximum (the server writes stat 6 directly, bypassing the damage flow: the portrait health bar only catches up on the next life change).
@@ -1126,30 +1126,30 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
       if (e && main && player && tk_rd(G + 0x170, &tq, 4)) { int pct = 50, at = 60; sscanf(e, "%d@%d", &pct, &at); uint64_t merc = 0;
           for (int b = 0; b < 128 && !merc; b++) { uint64_t u = 0; if (!tk_rd(G + 0x2630 + 8 * b, &u, 8)) continue;
               for (int k = 0; u && k < 4096; k++) { uint32_t cls = 0, mode = 0; if (tk_rd(u + 4, &cls, 4) && tk_rd(u + 0xC, &mode, 4) && (cls == 271 || cls == 338 || cls == 359 || cls == 560 || cls == 561) && mode != 0 && mode != 12) { merc = u; break; } if (!tk_rd(u + 0x158, &u, 8)) break; } }
-          if (merc) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290); int hp = get(merc, 6, 0), mx = get(merc, 7, 0);
-              if (!set_done && tq >= (uint32_t)at) { set_done = 1; ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(merc, 6, (int)((long long)mx * pct / 100), 0); hp = get(merc, 6, 0); LOG("DM_TEST_MERC_HP：拍 %u 把佣兵生命设成上限的 %d%% → %d/%d", tq, pct, hp >> 8, mx >> 8); lt = 0; }
+          if (merc) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5ba410); int hp = get(merc, 6, 0), mx = get(merc, 7, 0);
+              if (!set_done && tq >= (uint32_t)at) { set_done = 1; ((void (*)(uint64_t, int, int, int))(main->base + 0x5bd370))(merc, 6, (int)((long long)mx * pct / 100), 0); hp = get(merc, 6, 0); LOG("DM_TEST_MERC_HP：拍 %u 把佣兵生命设成上限的 %d%% → %d/%d", tq, pct, hp >> 8, mx >> 8); lt = 0; }
               // 服务端「上次发过的百分比」（[佣兵单位+0x10]+0x54）：玩家的定时事件每 30 拍轮询一次（main+0x6cd870 → 0x6c26b0 → 0x63b580，进局后第一次在第 250 拍），算出的百分比与它不同才给客户端发生命通知（包 0x7f）并更新它。
               // 佣兵页「生命」一行与头像血条靠这条通知刷新，所以这行日志 = 「服务端这一拍发了通知」的读数（查「压血后面板仍满血」用）
               // The server's "last percentage sent" ([mercenary unit+0x10]+0x54): the player's timed event polls every 30 ticks (main+0x6cd870 → 0x6c26b0 → 0x63b580, first time at tick 250 after joining the run); only when the computed percentage differs from it does it send the client a life notification (packet 0x7f) and update it.
               // The 「生命」(Life) row on the mercenary page and the portrait health bar refresh from this notification, so this log line = the readout of "the server sent a notification on this tick" (for investigating "panel still shows full life after life was pushed down")
               { static int32_t lc = -12345; uint64_t md = 0; int32_t cv = 0; if (tk_rd(merc + 0x10, &md, 8) && md && tk_rd(md + 0x54, &cv, 4) && cv != lc) { if (lc != -12345) LOG("DM_TEST_MERC_HP：拍 %u 佣兵「上次发过的百分比」%d → %d", tq, lc, cv); lc = cv; } }
               if ((hp != lhp || mx != lmx) && (!lt || tq - lt >= 25)) { uint32_t cls = 0, id = 0; tk_rd(merc + 4, &cls, 4); tk_rd(merc + 8, &id, 4); LOG("DM_TEST_MERC_HP：拍 %u 佣兵 类号 %u id %u 生命 %d/%d", tq, cls, id, hp >> 8, mx >> 8); lhp = hp; lmx = mx; lt = tq; } } } }
-    // 测试开关 DM_TEST_MERC_KILL=<拍>（造现场用）：到这一拍调游戏自己的杀怪函数（main+0x7d82b0(游戏, 佣兵, 攻击者=0, 1)）让佣兵死，走原版死亡流程（死亡动作、通知主人、头像消失、可找 NPC 复活），不是写血量。
-    // Test switch DM_TEST_MERC_KILL=<tick> (for test setup): at this tick call the game's own kill function (main+0x7d82b0(game, mercenary, attacker=0, 1)) to make the mercenary die, going through the original game's death flow (death animation, owner notified, portrait disappears, can be revived at an NPC), not by writing life.
+    // 测试开关 DM_TEST_MERC_KILL=<拍>（造现场用）：到这一拍调游戏自己的杀怪函数（main+0x7d97d0(游戏, 佣兵, 攻击者=0, 1)）让佣兵死，走原版死亡流程（死亡动作、通知主人、头像消失、可找 NPC 复活），不是写血量。
+    // Test switch DM_TEST_MERC_KILL=<tick> (for test setup): at this tick call the game's own kill function (main+0x7d97d0(game, mercenary, attacker=0, 1)) to make the mercenary die, going through the original game's death flow (death animation, owner notified, portrait disappears, can be revived at an NPC), not by writing life.
     { static int done; static uint64_t km; static uint32_t kid; static int ls = -1, lc = -1; static const char *e; static int e_got; if (!e_got) { e_got = 1; e = getenv("DM_TEST_MERC_KILL"); }   /* 只取一次：这段每拍都走 | Fetch only once: this section runs every tick */ uint32_t tq = 0;
       if (done && main && tk_rd(G + 0x170, &tq, 4)) { uint32_t id = 0, sm = 99, cm = 99;   // 杀后跟读：服务端与客户端两边这只佣兵的模式，有变化记一行（99 = 单位已不在） | Follow-up read after the kill: this mercenary's mode on both server and client, log a line on change (99 = unit no longer exists)
           if (tk_rd(km + 8, &id, 4) && id == kid) tk_rd(km + 0xC, &sm, 4); else sm = 99;
-          for (uint64_t u = *(uint64_t *)(main->base + 0x2d603a0 + 1 * 0x400 + (kid & 0x7f) * 8); u; u = *(uint64_t *)(u + 0x158)) if (*(uint32_t *)(u + 8) == kid) { cm = *(uint32_t *)(u + 0xC); break; }
+          for (uint64_t u = *(uint64_t *)(main->base + 0x2d673a0 + 1 * 0x400 + (kid & 0x7f) * 8); u; u = *(uint64_t *)(u + 0x158)) if (*(uint32_t *)(u + 8) == kid) { cm = *(uint32_t *)(u + 0xC); break; }
           if ((int)sm != ls || (int)cm != lc) { LOG("DM_TEST_MERC_KILL：拍 %u 佣兵 id %u 模式 服务端 %u 客户端 %u", tq, kid, sm, cm); ls = (int)sm; lc = (int)cm; } }
       if (e && !done && main && player && tk_rd(G + 0x170, &tq, 4) && tq >= (uint32_t)atoi(e)) { uint64_t merc = 0;
           for (int b = 0; b < 128 && !merc; b++) { uint64_t u = 0; if (!tk_rd(G + 0x2630 + 8 * b, &u, 8)) continue;
               for (int k = 0; u && k < 4096; k++) { uint32_t cls = 0, mode = 0; if (tk_rd(u + 4, &cls, 4) && tk_rd(u + 0xC, &mode, 4) && (cls == 271 || cls == 338 || cls == 359 || cls == 560 || cls == 561) && mode != 0 && mode != 12) { merc = u; break; } if (!tk_rd(u + 0x158, &u, 8)) break; } }
           if (merc) { done = 1; uint32_t cls = 0, id = 0, m0 = 0, m1 = 0; tk_rd(merc + 4, &cls, 4); tk_rd(merc + 8, &id, 4); km = merc; kid = id; tk_rd(merc + 0xC, &m0, 4);
-              ((void (*)(uint64_t, uint64_t, uint64_t, int))(main->base + 0x7d82b0))(G, merc, 0, 1); tk_rd(merc + 0xC, &m1, 4);
+              ((void (*)(uint64_t, uint64_t, uint64_t, int))(main->base + 0x7d97d0))(G, merc, 0, 1); tk_rd(merc + 0xC, &m1, 4);
               LOG("DM_TEST_MERC_KILL：拍 %u 杀佣兵 类号 %u id %u，模式 %u → %u（0 = 死亡中，12 = 已死）", tq, cls, id, m0, m1); } } }
-    // 测试开关 DM_TEST_MON_KILL=<类号>[,<类号>…][@<拍数>]（造现场用，缺省 50）：这些类号的怪活着被看见满这么多拍后，调游戏自己的杀怪函数 main+0x7d82b0(游戏, 怪, 攻击者 = 受控玩家, 1) 杀掉——
+    // 测试开关 DM_TEST_MON_KILL=<类号>[,<类号>…][@<拍数>]（造现场用，缺省 50）：这些类号的怪活着被看见满这么多拍后，调游戏自己的杀怪函数 main+0x7d97d0(游戏, 怪, 攻击者 = 受控玩家, 1) 杀掉——
     // 走原版死亡流程，任务的击杀回调照常触发、击杀算在玩家头上（打任务怪用：远古人 540 / 541 / 542、涅拉塞克 526、巴尔 544…）。每 5 拍扫一遍。
-    // Test switch DM_TEST_MON_KILL=<class>[,<class>...][@<ticks>] (for test setup, default 50): once a monster of these classes has been seen alive for this many ticks, call the game's own kill function main+0x7d82b0(game, monster, attacker = controlled player, 1) to kill it --
+    // Test switch DM_TEST_MON_KILL=<class>[,<class>...][@<ticks>] (for test setup, default 50): once a monster of these classes has been seen alive for this many ticks, call the game's own kill function main+0x7d97d0(game, monster, attacker = controlled player, 1) to kill it --
     // this goes through the original game's death flow, quest kill callbacks fire as usual and the kill is credited to the player (for quest monsters: Ancients 540 / 541 / 542, Nihlathak 526, Baal 544...). Scanned every 5 ticks.
     { static int n = -1, delay = 50, ns; static uint32_t cls[16]; static struct { uint32_t id, t0; } seen[64]; static int rr; uint32_t tq = 0;
       if (n < 0) { n = 0; const char *e = getenv("DM_TEST_MON_KILL"); char buf[160]; if (e) { strlcpy(buf, e, sizeof buf); char *at = strchr(buf, '@'); if (at) { *at = 0; delay = atoi(at + 1); } for (char *sv, *t = strtok_r(buf, ",", &sv); t && n < 16; t = strtok_r(NULL, ",", &sv)) cls[n++] = (uint32_t)atoi(t); } }
@@ -1157,7 +1157,7 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
           for (int b = 0; b < 128; b++) { uint64_t u = 0; if (!tk_rd(G + 0x2630 + 8 * b, &u, 8)) continue;
               for (int k = 0; u && k < 4096; k++) { uint32_t c = 0, mode = 0, id = 0; uint64_t nx = 0; tk_rd(u + 0x158, &nx, 8); int hit = 0; if (tk_rd(u + 4, &c, 4) && tk_rd(u + 0xC, &mode, 4) && tk_rd(u + 8, &id, 4)) for (int i = 0; i < n; i++) hit |= cls[i] == c;
                   if (hit && mode != 0 && mode != 12) { int si = -1; for (int i = 0; i < ns; i++) if (seen[i].id == id) si = i; if (si < 0) { si = ns < 64 ? ns++ : rr++ % 64; seen[si].id = id; seen[si].t0 = tq; }   /* 表满了轮着覆盖旧项（路上杀过的怪早就不在了） | When the table is full, overwrite old entries in rotation (monsters killed along the way are long gone) */
-                      if (si >= 0 && tq - seen[si].t0 >= (uint32_t)delay) { ((void (*)(uint64_t, uint64_t, uint64_t, int))(main->base + 0x7d82b0))(G, u, player, 1); uint32_t m1 = 99; tk_rd(u + 0xC, &m1, 4); LOG("DM_TEST_MON_KILL：拍 %u 杀怪 类号 %u id %u，模式 %u → %u", tq, c, id, mode, m1); seen[si].t0 = tq; } }
+                      if (si >= 0 && tq - seen[si].t0 >= (uint32_t)delay) { ((void (*)(uint64_t, uint64_t, uint64_t, int))(main->base + 0x7d97d0))(G, u, player, 1); uint32_t m1 = 99; tk_rd(u + 0xC, &m1, 4); LOG("DM_TEST_MON_KILL：拍 %u 杀怪 类号 %u id %u，模式 %u → %u", tq, c, id, mode, m1); seen[si].t0 = tq; } }
                   u = nx; } } }
     // 测试开关 DM_TEST_MON_HP=<类号>[,<类号>…]（造现场用）：这些类号的怪只要活着、生命高于 1，就把当前生命写成 1（服务端属性 6 = 256；每 5 拍扫一遍，回血也压回去），再打一下就死。
     // 用途：低级的造现场角色打不动头目（墨菲斯托 242、迪亚波罗 243、巴尔 544…），而去下一幕的门只在头目死后出现。每只怪第一次被压时记一行。
@@ -1165,10 +1165,10 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // Use: a low-level test setup character cannot hurt the bosses (Mephisto 242, Diablo 243, Baal 544...), and the door to the next act only appears after the boss dies. A line is logged the first time each monster is pushed down.
     { static int cls_n = -1; static uint32_t cls[8], seen[32]; static int ns; uint32_t tq = 0;
       if (cls_n < 0) { cls_n = 0; const char *e = getenv("DM_TEST_MON_HP"); char buf[96]; if (e) { strlcpy(buf, e, sizeof buf); for (char *sv, *t = strtok_r(buf, ",", &sv); t && cls_n < 8; t = strtok_r(NULL, ",", &sv)) cls[cls_n++] = (uint32_t)atoi(t); } }
-      if (cls_n > 0 && main && player && tk_rd(G + 0x170, &tq, 4) && tq % 5 == 0) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290);
+      if (cls_n > 0 && main && player && tk_rd(G + 0x170, &tq, 4) && tq % 5 == 0) { int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5ba410);
           for (int b = 0; b < 128; b++) { uint64_t u = 0; if (!tk_rd(G + 0x2630 + 8 * b, &u, 8)) continue;
               for (int k = 0; u && k < 4096; k++) { uint32_t c = 0, mode = 0, id = 0; int hit = 0; if (tk_rd(u + 4, &c, 4) && tk_rd(u + 0xC, &mode, 4) && tk_rd(u + 8, &id, 4)) { for (int i = 0; i < cls_n; i++) hit |= cls[i] == c;
-                      if (hit && mode != 0 && mode != 12) { int hp = get(u, 6, 0); if (hp > 256) { ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(u, 6, 256, 0);
+                      if (hit && mode != 0 && mode != 12) { int hp = get(u, 6, 0); if (hp > 256) { ((void (*)(uint64_t, int, int, int))(main->base + 0x5bd370))(u, 6, 256, 0);
                               int old = 0; for (int i = 0; i < ns; i++) old |= seen[i] == id; if (!old) { if (ns < 32) seen[ns++] = id; LOG("DM_TEST_MON_HP：拍 %u 怪 类号 %u id %u 生命 %d/%d → 1", tq, c, id, hp >> 8, get(u, 7, 0) >> 8); } } } }
                   if (!tk_rd(u + 0x158, &u, 8)) break; } } } }
     // 测试开关 DM_TEST_DUR=<值>[@拍]（造现场用，缺省第 60 拍）：把玩家身上穿着的、有耐久的装备的当前耐久都设成这个值（不超过各自上限；服务端写属性 72，客户端那份由 dm_world_pump 按物品 id 同步写，界面才看得到）。
@@ -1182,9 +1182,9 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
       if (!initialized) { initialized = 1; mode = durability_mode(getenv("DM_TEST_DUR"), &v, &at); }
       uint32_t tq = 0; uint64_t iv = 0, u = 0, next = 0; uint32_t sg = 0;
       if (mode && main && player && tk_rd(G + 0x170, &tq, 4) && tk_rd(player + 0x90, &iv, 8) && tk_rd(iv, &sg, 4) && sg == 0x01020304 && tk_rd(iv + 0x10, &u, 8)) {
-          int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290); int doset = mode == DUR_APPLY && !set_done && tq >= at; extern _Atomic int g_dm_dur_sync_n; extern uint32_t g_dm_dur_sync[16][2]; int ns = 0; state_item it;
+          int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5ba410); int doset = mode == DUR_APPLY && !set_done && tq >= at; extern _Atomic int g_dm_dur_sync_n; extern uint32_t g_dm_dur_sync[16][2]; int ns = 0; state_item it;
           for (unsigned k = 0; u && k < 1024 && state_read_item(u, &it, 0, &next); k++, u = next) { if (it.mode != 1) continue; int mx = get(u, 73, 0), dur = get(u, 72, 0); if (mx <= 0) continue;
-              if (doset) { int nv = v < mx ? v : mx; ((void (*)(uint64_t, int, int, int))(main->base + 0x5bc1f0))(u, 72, nv, 0); dur = get(u, 72, 0); if (ns < 16) { g_dm_dur_sync[ns][0] = it.id; g_dm_dur_sync[ns][1] = (uint32_t)nv; ns++; } }
+              if (doset) { int nv = v < mx ? v : mx; ((void (*)(uint64_t, int, int, int))(main->base + 0x5bd370))(u, 72, nv, 0); dur = get(u, 72, 0); if (ns < 16) { g_dm_dur_sync[ns][0] = it.id; g_dm_dur_sync[ns][1] = (uint32_t)nv; ns++; } }
               int li = -1; for (int i = 0; i < nl; i++) if (last[i].id == it.id) li = i; if (li < 0 && nl < 16) { li = nl++; last[li].id = it.id; last[li].dur = -1; }
               if (li >= 0 && last[li].dur != dur) {
                   LOG("DM_TEST_DUR：拍 %u 物品 id %u 类号 %u 耐久 %d/%d%s", tq, it.id, it.cls, dur, mx, doset ? "（本拍设的）" : "");
@@ -1200,7 +1200,7 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // 测试开关 DM_TEST_STAT_LOG=<属性号>[,…]：这些玩家属性（14 身上金币、15 箱内金币、12 等级…）有变化时记一行（买卖 / 雇佣 / 修理这类成交的判据用）
     // Test switch DM_TEST_STAT_LOG=<stat number>[,...]: log a line when these player stats (14 gold on person, 15 gold in stash, 12 level...) change (used as the criterion for completed deals such as buying and selling / hiring / repairing)
     { static int ids[8], n = -1; static int last[8]; if (n < 0) { n = 0; const char *e = getenv("DM_TEST_STAT_LOG"); char buf[64]; if (e) { strlcpy(buf, e, sizeof buf); for (char *sv, *t = strtok_r(buf, ",", &sv); t && n < 8; t = strtok_r(NULL, ",", &sv)) { ids[n] = atoi(t); last[n++] = -1; } } }
-      uint32_t tq = 0; if (n > 0 && main && player && tk_rd(G + 0x170, &tq, 4)) { int v[8], ch = 0; for (int i = 0; i < n; i++) { v[i] = ((int (*)(uint64_t, int, int))(main->base + 0x5b9290))(player, ids[i], 0); ch |= v[i] != last[i]; }
+      uint32_t tq = 0; if (n > 0 && main && player && tk_rd(G + 0x170, &tq, 4)) { int v[8], ch = 0; for (int i = 0; i < n; i++) { v[i] = ((int (*)(uint64_t, int, int))(main->base + 0x5ba410))(player, ids[i], 0); ch |= v[i] != last[i]; }
           if (ch) { char b[200]; int k = 0; for (int i = 0; i < n; i++) { k += snprintf(b + k, sizeof b - k, " %d=%d", ids[i], v[i]); if (k >= (int)sizeof b) k = (int)sizeof b - 1; last[i] = v[i]; } LOG("DM_TEST_STAT_LOG：拍 %u%s", tq, b); } } }
     // 测试开关 DM_TEST_SAVE_AT=<拍>[,<拍>…]：到这些拍请游戏走一次它自己的定时自动存盘（dm_request_save），造「局内有存档提交」的现场（iCloud 局内攒着、出局 / 切后台才传的验证用）
     // Test switch DM_TEST_SAVE_AT=<tick>[,<tick>...]: at these ticks ask the game to run its own timed autosave once (dm_request_save), setting up the "a save was committed during the run" test case (for verifying that iCloud accumulates during a run and only uploads on leaving the run / going to background)
@@ -1210,10 +1210,10 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     // Off-hand set skills (dm_actions.c): publish the current weapon set as recorded by the server [[player+0x10]+0xf0]+0x5a0 (the weapon swap packet must carry it at the end; the server's 0x6de790 compares it)
     { void dm_swapskill_srv_wset(int); uint64_t pd = 0, q = 0; uint8_t w = 0; if (player && tk_rd(player + 0x10, &pd, 8) && pd && tk_rd(pd + 0xf0, &q, 8) && q && tk_rd(q + 0x5a0, &w, 1)) dm_swapskill_srv_wset(w); }
     // 测试开关 DM_TEST_GIVE=<物品码>[:品质[:件数]][,…][@拍][;下一批…]：到拍（缺省 40）在玩家脚边地上生成物品（造现场用：洗点道具、未鉴定装备、成叠的宝石符文等）。
-    // 走游戏自己的「按物品码在某单位旁边掉一件」main+0x7c0b20(游戏, 单位, 物品码, 品质)（任务奖励用的那个：查码表、在单位旁找空地、物品等级取游戏的、调通用生成函数 0x656780）。
+    // 走游戏自己的「按物品码在某单位旁边掉一件」main+0x7c2170(游戏, 单位, 物品码, 品质)（任务奖励用的那个：查码表、在单位旁找空地、物品等级取游戏的、调通用生成函数 0x656780）。
     // 品质：2 普通（缺省）、4 魔法、5 套装、6 稀有、7 暗金；0 = 让游戏按品质比例表自己掷
     // Test switch DM_TEST_GIVE=<item code>[:quality[:count]][,...][@tick][;next batch...]: at the tick (default 40) spawn items on the ground at the player's feet (for test setup: respec items, unidentified gear, stacks of gems and runes, etc.).
-    // Uses the game's own "drop one item by item code next to a unit" main+0x7c0b20(game, unit, item code, quality) (the one used for quest rewards: looks up the code table, finds free ground next to the unit, takes the item level from the game, calls the generic spawn function 0x656780).
+    // Uses the game's own "drop one item by item code next to a unit" main+0x7c2170(game, unit, item code, quality) (the one used for quest rewards: looks up the code table, finds free ground next to the unit, takes the item level from the game, calls the generic spawn function 0x656780).
     // Quality: 2 normal (default), 4 magic, 5 set, 6 rare, 7 unique; 0 = let the game roll by its quality ratio table
     // 可分几批（用 ; 隔开，每批各带 @拍，最多 4 批）：如先发一叠符文、放进箱子之后再发塞满背包的东西 | several batches separated by ; (each with its own @tick, at most 4): e.g. a stack of runes first, and the items that fill the inventory after those are in the stash
     { uint32_t tq = 0; static int given, nb = -1, bat_at[4]; static char batch[4][256]; const char *tg = getenv("DM_TEST_GIVE");
@@ -1221,10 +1221,10 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
           for (char *s2, *b = strtok_r(all, ";", &s2); b && nb < 4; b = strtok_r(NULL, ";", &s2)) { strlcpy(batch[nb], b, sizeof batch[0]); bat_at[nb] = 40; char *ap = strrchr(batch[nb], '@'); if (ap) { *ap = 0; bat_at[nb] = atoi(ap + 1); } nb++; } } }
       for (int bi = 0; bi < nb; bi++) if (main && player && !(given & 1 << bi) && tk_rd(G + 0x170, &tq, 4)) { char buf[256]; strlcpy(buf, batch[bi], sizeof buf); int at = bat_at[bi];
           if (tq >= (uint32_t)at) { given |= 1 << bi; for (char *sv, *t = strtok_r(buf, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) { char code[8] = ""; int q = 2, n = 1; if (sscanf(t, "%4[^:]:%d:%d", code, &q, &n) < 1) continue; uint32_t c = 0x20202020; memcpy(&c, code, strlen(code) > 4 ? 4 : strlen(code)); int ok = 0, inv = 0;
-                  uint32_t cls = 0, id0 = 0; for (int i = 0; i < n && i < 64; i++) { uint64_t u = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, int))(main->base + 0x7c0b20))(G, player, c, q); if (u) { ok++; tk_rd(u + 4, &cls, 4); if (!id0) tk_rd(u + 8, &id0, 4);
-                          if (getenv("DM_TEST_GIVE_INV")) {   // DM_TEST_GIVE_INV=1：生成后当场替玩家捡进背包——把真实的捡物品包（0x16：单位 id、物品格坐标、1）交给游戏自己的收包分发 main+0x6e5b40(游戏, 玩家, 包, 长度)，前后照它的调用点（0x632634 / 0x63263c）置清「处理中」标志；背包放不下时游戏自己不捡、物品留在地上 | DM_TEST_GIVE_INV=1: right after spawning, pick it into the inventory on the player's behalf -- hand a real item pickup packet (0x16: unit id, item cell coordinates, 1) to the game's own packet dispatch main+0x6e5b40(game, player, packet, length), setting and clearing the "processing" flag before and after as its call site does (0x632634 / 0x63263c); when the inventory is full the game itself does not pick it up and the item stays on the ground
+                  uint32_t cls = 0, id0 = 0; for (int i = 0; i < n && i < 64; i++) { uint64_t u = ((uint64_t (*)(uint64_t, uint64_t, uint32_t, int))(main->base + 0x7c2170))(G, player, c, q); if (u) { ok++; tk_rd(u + 4, &cls, 4); if (!id0) tk_rd(u + 8, &id0, 4);
+                          if (getenv("DM_TEST_GIVE_INV")) {   // DM_TEST_GIVE_INV=1：生成后当场替玩家捡进背包——把真实的捡物品包（0x16：单位 id、物品格坐标、1）交给游戏自己的收包分发 main+0x6e7110(游戏, 玩家, 包, 长度)，前后照它的调用点（0x632634 / 0x63263c）置清「处理中」标志；背包放不下时游戏自己不捡、物品留在地上 | DM_TEST_GIVE_INV=1: right after spawning, pick it into the inventory on the player's behalf -- hand a real item pickup packet (0x16: unit id, item cell coordinates, 1) to the game's own packet dispatch main+0x6e7110(game, player, packet, length), setting and clearing the "processing" flag before and after as its call site does (0x632634 / 0x63263c); when the inventory is full the game itself does not pick it up and the item stays on the ground
                               uint64_t ip = 0; uint8_t pk[17] = { 0x16 }; uint32_t one = 1; tk_rd(u + 0x38, &ip, 8); memcpy(pk + 1, (void *)(u + 8), 4); if (ip) { memcpy(pk + 5, (void *)(ip + 0x10), 4); memcpy(pk + 9, (void *)(ip + 0x14), 4); } memcpy(pk + 13, &one, 4);
-                              *(uint32_t *)(G + 0x19050) = 1; ((void (*)(uint64_t, uint64_t, uint8_t *, uint32_t))(main->base + 0x6e5b40))(G, player, pk, 17); *(uint32_t *)(G + 0x19050) = 0; inv += *(uint32_t *)(u + 0xc) != 3; } } }
+                              *(uint32_t *)(G + 0x19050) = 1; ((void (*)(uint64_t, uint64_t, uint8_t *, uint32_t))(main->base + 0x6e7110))(G, player, pk, 17); *(uint32_t *)(G + 0x19050) = 0; inv += *(uint32_t *)(u + 0xc) != 3; } } }
                   LOG("DM_TEST_GIVE：拍 %u 在玩家旁生成「%s」品质 %d：%d / %d 件成功（物品类号 %u，第一件单位 id %u）%s", tq, code, q, ok, n, cls, id0, !getenv("DM_TEST_GIVE_INV") ? "" : inv == ok ? "，已全部捡进背包" : "，【注意】有没捡进背包的（留在地上）"); } } } }
     { void dm_townwp_tick(uint64_t, uint64_t, uint8_t *); if (main && player) DM_PROF(1, "s.townwp", dm_townwp_tick(G, player, (uint8_t *)main->base)); }   // 进局落在城镇小站旁（dm_townwp.c） | Land next to the town waypoint on joining a run (dm_townwp.c)
     { int dm_cloud_conflict_take(void); static int shown;   // iCloud 共享仓库分叉、本机那份收进了待合并收件箱（dm_cloudsync.c）：进局后弹一次原版系统提示（每次启动一次） | the iCloud shared stash forked and the local copy was put in the to-merge inbox (dm_cloudsync.c): one original system notice after entering a run (once per launch)
@@ -1236,7 +1236,7 @@ static void hud_tick(uint64_t G) {        // 每拍：受控玩家等级 / 本�
     dm_ipf_frame(1);
     cube_diag_tick(G, player);   // 合成读数 | Transmute readout
     if (main && player) seek_tp_step(G, player, main);
-    if (main && h.valid) h.quest_unread = *(volatile uint8_t *)(main->base + 0x2d5ff58) != 0;   // 任务提示：收到任务更新包时游戏置 1（0x306cfc），原版只在点 HUD 任务提示按钮时清（0xbbe6ec） | Quest hint: the game sets it to 1 when a quest update packet arrives (0x306cfc); the original game only clears it when the HUD quest hint button is tapped (0xbbe6ec)
+    if (main && h.valid) h.quest_unread = *(volatile uint8_t *)(main->base + 0x2d66f58) != 0;   // 任务提示：收到任务更新包时游戏置 1（0x306cfc），原版只在点 HUD 任务提示按钮时清（0xbbe6ec） | Quest hint: the game sets it to 1 when a quest update packet arrives (0x306cfc); the original game only clears it when the HUD quest hint button is tapped (0xbbe6ec)
     dm_hud_info ha = h, hb = g_hud; ha.x = ha.y = hb.x = hb.y = ha.monsters = hb.monsters = 0;   // 坐标每步都变、怪数随刷怪与击杀变，不算「变化」（否则走几步就把 200 行记满） | Coordinates change on every step and the monster count with every spawn and kill: neither counts as a "change" (otherwise a few steps would fill up the 200 lines)
     if (memcmp(&ha, &hb, sizeof ha) && logged < 200) { logged++;   // 只在变化时记一行（前 200 次）：真机 / Mac 核对读数 | Log a line only on change (first 200 times): readout for cross-checking real device / Mac
         LOG("dm_hud：区域 %d (%d,%d) Lv %d 经验 %d‰ 生命 %d/%d 法力 %d/%d 腰带 %d/%d/%d/%d 回城 %d 人数档 %d 点数 %d 新任务 %d%s%s", h.area, h.x, h.y, h.level, h.exp_permille, h.hp, h.hp_max, h.mp, h.mp_max, h.belt[0], h.belt[1], h.belt[2], h.belt[3], h.portal, h.players, h.points, h.quest_unread, h.dead ? " 已死亡" : "", h.valid ? "" : "（未读到玩家）"); }
@@ -1380,17 +1380,17 @@ static void ticks_hash(const uint64_t *regs) {
     if (g_tkleft > 0 && --g_tkleft == 0) { fclose(g_tkfp); res_report("退出"); LOG("DM_TICKS 记满，最后拍号 %u，退出", tick); dm_probe_summary("ticks_full"); DM_EV("exit", "why:s code:d", "ticks_full", 0); _exit(0); }
 }
 
-// ---------- 客户端命令包：DM_C2S_LOG=<路径>（main 0x6e5b40 命令分派入口观测门 OBS_C2S）/ DM_C2S_REPLAY=<路径> ----------
+// ---------- 客户端命令包：DM_C2S_LOG=<路径>（main 0x6e7110 命令分派入口观测门 OBS_C2S）/ DM_C2S_REPLAY=<路径> ----------
 // 格式 = dm/verify/command_packet_format.md：每条一行 {"tick":拍号,"unit":单位id|null,"len":长度,"pkt":"前 min(len,512) 字节十六进制"}。
-// 回放：收包泵投递点 0x5d3a88 的剪口（svc #0x81，仅宿主）在回放时丢弃客户端自发命令；拍入口（OBS_TICK，入口值 = T）按文件顺序
-// 把 tick = T 的包交给 0x6e5b40(G, 单位, 包, 长度)，照收包函数 0x632510 的做法在调用期间置 [G+0x19050] = 1。
-// 时序依据：收包泵（主循环，0x2c23c4 / 0x2cfa38）先于拍函数 0x5d3bc0 跑，拍号在拍函数开头（0x5d3bf8）才自增 ⇒ 记为 T 的包恰在入口值 T 的拍之前处理；
+// 回放：收包泵投递点 0x5d4e18 的剪口（svc #0x81，仅宿主）在回放时丢弃客户端自发命令；拍入口（OBS_TICK，入口值 = T）按文件顺序
+// 把 tick = T 的包交给 0x6e7110(G, 单位, 包, 长度)，照收包函数 0x633ab0 的做法在调用期间置 [G+0x19050] = 1。
+// 时序依据：收包泵（主循环，0x2c23c4 / 0x2cfa38）先于拍函数 0x5d4f50 跑，拍号在拍函数开头（0x5d3bf8）才自增 ⇒ 记为 T 的包恰在入口值 T 的拍之前处理；
 // 注入先于本拍的状态哈希（真值的拍哈希同样含这些包的效果）。
-// ---------- Client command packets: DM_C2S_LOG=<path> (observation gate OBS_C2S at the command dispatch entry main 0x6e5b40) / DM_C2S_REPLAY=<path> ----------
+// ---------- Client command packets: DM_C2S_LOG=<path> (observation gate OBS_C2S at the command dispatch entry main 0x6e7110) / DM_C2S_REPLAY=<path> ----------
 // Format = dm/verify/command_packet_format.md: one line per entry {"tick":tick number,"unit":unit id|null,"len":length,"pkt":"hex of the first min(len,512) bytes"}.
-// Replay: the cut at the receive pump delivery point 0x5d3a88 (svc #0x81, host only) drops the client's self-initiated commands during replay; the tick entry (OBS_TICK, entry value = T), in file order,
-// hands packets with tick = T to 0x6e5b40(G, unit, packet, length), setting [G+0x19050] = 1 for the duration of the call as the receive function 0x632510 does.
-// Timing basis: the receive pump (main loop, 0x2c23c4 / 0x2cfa38) runs before the tick function 0x5d3bc0, and the tick number is only incremented at the start of the tick function (0x5d3bf8) ⇒ a packet recorded as T is handled right before the tick whose entry value is T;
+// Replay: the cut at the receive pump delivery point 0x5d4e18 (svc #0x81, host only) drops the client's self-initiated commands during replay; the tick entry (OBS_TICK, entry value = T), in file order,
+// hands packets with tick = T to 0x6e7110(G, unit, packet, length), setting [G+0x19050] = 1 for the duration of the call as the receive function 0x633ab0 does.
+// Timing basis: the receive pump (main loop, 0x2c23c4 / 0x2cfa38) runs before the tick function 0x5d4f50, and the tick number is only incremented at the start of the tick function (0x5d3bf8) ⇒ a packet recorded as T is handled right before the tick whose entry value is T;
 // injection precedes this tick's state hash (the ground-truth tick hash likewise includes the effects of these packets).
 static FILE *g_c2sfp;
 static struct c2s_ent { uint32_t tick, unit, len; int has_unit, sys; uint8_t *pkt; } *g_rp; static size_t g_nrp, g_irp;
@@ -1404,12 +1404,12 @@ static void c2s_obs(const uint64_t *regs) {
     if (n >= 1 && b[0] == 0x20) cube_diag_req(regs[0], regs[1], b, n);   // 合成读数 | Transmute readout
     if (!g_c2sfp) return;                       // 门在产品里常挂（合成读数等要看），没开 DM_C2S_LOG 时不记 | The gate is always installed in the product (the transmute readout and others need it); nothing is logged when DM_C2S_LOG is off
     // 诊断开关 DM_TEST_WARP_DIAG=1（只读）：收到「与出口砖交互」包（0x40 [砖 id]）这一刻，把服务端处理函数 main+0x6dbea0 的判定逐项读出来记一行——点了出口不进时看是哪一项拒的（全部拒绝都不回包）。
-    // 判定顺序：当前动作能否被打断 main+0x6c5730(游戏, 玩家, 2, 0, 0)（0 = 放行）→ 砖对应的出口可用 main+0x5592f0(砖)（非 0 = 放行）→ 距离 main+0x5c7050(玩家, 砖)（查表距离，≤4 才当场换，>4 什么都不做）。
+    // 判定顺序：当前动作能否被打断 main+0x6c6c70(游戏, 玩家, 2, 0, 0)（0 = 放行）→ 砖对应的出口可用 main+0x55a290(砖)（非 0 = 放行）→ 距离 main+0x5c81d0(玩家, 砖)（查表距离，≤4 才当场换，>4 什么都不做）。
     // Diagnostic switch DM_TEST_WARP_DIAG=1 (read-only): at the moment an "interact with exit tile" packet (0x40 [tile id]) is received, read out each check of the server handler main+0x6dbea0 and log one line -- to see which check refused when tapping an exit does not go in (no refusal sends a reply packet).
-    // Check order: whether the current action can be interrupted main+0x6c5730(game, player, 2, 0, 0) (0 = allowed) → the exit for this tile is usable main+0x5592f0(tile) (non-zero = allowed) → distance main+0x5c7050(player, tile) (table-lookup distance; only ≤4 changes level on the spot, >4 does nothing).
+    // Check order: whether the current action can be interrupted main+0x6c6c70(game, player, 2, 0, 0) (0 = allowed) → the exit for this tile is usable main+0x55a290(tile) (non-zero = allowed) → distance main+0x5c81d0(player, tile) (table-lookup distance; only ≤4 changes level on the spot, >4 does nothing).
     if (n >= 5 && b[0] == 0x40 && regs[1] && getenv("DM_TEST_WARP_DIAG")) { module_t *mm = main_mod(); uint32_t id = b[1] | b[2] << 8 | b[3] << 16 | (uint32_t)b[4] << 24, pm = 99; uint64_t G = regs[0], pl = regs[1], tile = 0, u = 0; tk_rd(pl + 0xC, &pm, 4);
         for (int bk = 0; bk < 128 && !tile; bk++) if (tk_rd(G + 0x2230 + 5 * 0x400 + 8 * bk, &u, 8)) for (int k = 0; u && k < 4096; k++) { uint32_t i2 = 0; if (tk_rd(u + 8, &i2, 4) && i2 == id) { tile = u; break; } if (!tk_rd(u + 0x158, &u, 8)) break; }
-        int chk = mm ? ((int (*)(uint64_t, uint64_t, int, uint64_t, int))((uintptr_t)mm->base + 0x6c5730))(G, pl, 2, 0, 0) : -1, usable = mm && tile ? ((int (*)(uint64_t))((uintptr_t)mm->base + 0x5592f0))(tile) : -1, dist = mm && tile ? ((int (*)(uint64_t, uint64_t))((uintptr_t)mm->base + 0x5c7050))(pl, tile) : -1;
+        int chk = mm ? ((int (*)(uint64_t, uint64_t, int, uint64_t, int))((uintptr_t)mm->base + 0x6c6c70))(G, pl, 2, 0, 0) : -1, usable = mm && tile ? ((int (*)(uint64_t))((uintptr_t)mm->base + 0x55a290))(tile) : -1, dist = mm && tile ? ((int (*)(uint64_t, uint64_t))((uintptr_t)mm->base + 0x5c81d0))(pl, tile) : -1;
         LOG("DM_TEST_WARP_DIAG：拍 %u 收到 0x40 砖 id %u%s：玩家模式 %u，能否打断 %d（0 = 放行），出口可用 %d（非 0 = 放行），距离 %d（≤4 当场换）", tick, id, tile ? "" : "（服务端单位表里没有这块砖）", pm, chk, usable, dist); }
     fprintf(g_c2sfp, "{\"tick\":%u,\"unit\":", tick);
     if (hu) fprintf(g_c2sfp, "%u", uid); else fputs("null", g_c2sfp);
@@ -1417,21 +1417,21 @@ static void c2s_obs(const uint64_t *regs) {
     for (uint32_t i = 0; i < n; i++) fprintf(g_c2sfp, "%02x", b[i]);
     fputs("\"}\n", g_c2sfp); fflush(g_c2sfp);
 }
-// 在不在局内：服务端局循环 0x5d5120 遍历 main+0x2d665d8 起 1024 个局号槽（0 / -1 = 空），按局号查局对象、以 对象+0x10 为 G 调拍入口 0x5d3bc0。
+// 在不在局内：服务端局循环 0x5d5120 遍历 main+0x2d6d5d8 起 1024 个局号槽（0 / -1 = 空），按局号查局对象、以 对象+0x10 为 G 调拍入口 0x5d4f50。
 // 没有活的局号 ⇒ 局已结束（存盘退出、致命错误踢出等任何路径），G 已不可读：清 g_lastG。离局后拍号是固定垃圾值
-// Whether we are in a run: the server run loop 0x5d5120 walks 1024 run-number slots starting at main+0x2d665d8 (0 / -1 = empty), looks up the run object by run number, and calls the tick entry 0x5d3bc0 with object+0x10 as G.
+// Whether we are in a run: the server run loop 0x5d5120 walks 1024 run-number slots starting at main+0x2d6d5d8 (0 / -1 = empty), looks up the run object by run number, and calls the tick entry 0x5d4f50 with object+0x10 as G.
 // No live run number ⇒ the run has ended (save-and-exit, kicked by a fatal error, or any other path) and G is no longer readable: clear g_lastG. After leaving a run the tick number is a fixed garbage value
 static int game_live(void) {
     static const uint64_t *slots;
-    if (!slots) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) slots = (const uint64_t *)(g_mod[i].base + 0x2d665d8); if (!slots) return 1; }
+    if (!slots) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) slots = (const uint64_t *)(g_mod[i].base + 0x2d6d5d8); if (!slots) return 1; }
     for (int i = 0; i < 0x400; i++) if (slots[i] + 1 >= 2) return 1;
     return 0;
 }
 static int in_game(void) { if (g_lastG && !game_live()) g_lastG = 0; return g_lastG != 0; }
-// 让游戏现在就走一次它自己的定时自动存盘（前端进后台时调）：游戏每拍在拍入口函数（main+0x5d3bc0，G = 第一个参数）里判
+// 让游戏现在就走一次它自己的定时自动存盘（前端进后台时调）：游戏每拍在拍入口函数（main+0x5d4f50，G = 第一个参数）里判
 // 「现在 − 上次存盘时刻 [G+0x5800]（毫秒）> 300000」就把本局全部玩家序列化存盘并提交（main+0x5d4284–0x5d4c20）。原版没有「按 HOME / 进后台存盘」这条路
 // （收到后台焦点通知后 2.5 秒内不存），所以把上次存盘时刻拨到很久以前，下一拍它就按原路径自己存。返回 1 = 已拨（在局内）
-// Make the game run its own timed autosave right now (called when the front end goes to the background): every tick, in the tick entry function (main+0x5d3bc0, G = first argument), the game checks
+// Make the game run its own timed autosave right now (called when the front end goes to the background): every tick, in the tick entry function (main+0x5d4f50, G = first argument), the game checks
 // "now − last save time [G+0x5800] (ms) > 300000" and if so serializes, saves and commits all players of this run (main+0x5d4284–0x5d4c20). The original game has no "save on HOME / going to background" path
 // (it does not save within 2.5 seconds of receiving the background focus notification), so the last save time is set to long ago and on the next tick it saves by itself along the original path. Returns 1 = set (in a run)
 int dm_request_save(void) {
@@ -1443,7 +1443,7 @@ int dm_request_save(void) {
 }
 // 游戏是不是停着（暂停菜单这类开着：同上两个界面状态字节）。不在局内返回 0
 // Whether the game is stopped (pause menu and the like open: the same two UI state bytes as above). Returns 0 when not in a game
-int dm_game_paused(void) { uint8_t *b = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) b = (uint8_t *)g_mod[i].base; return b && in_game() && (*(volatile uint8_t *)(b + 0x2d5ff51) | *(volatile uint8_t *)(b + 0x2d5ff67)); }
+int dm_game_paused(void) { uint8_t *b = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) b = (uint8_t *)g_mod[i].base; return b && in_game() && (*(volatile uint8_t *)(b + 0x2d66f51) | *(volatile uint8_t *)(b + 0x2d66f67)); }
 // 测试用：按 id 取服务端物品单位（物品表 G+0x2e30，128 桶、next=+0x158）；不在局内 / 没找到返回 0
 // For tests: get a server item unit by id (item table G+0x2e30, 128 buckets, next=+0x158); returns 0 when not in a run / not found
 uint64_t dm_diag_srv_item(uint32_t id) { if (!in_game()) return 0; uint64_t u = 0; tk_rd(g_lastG + 0x2e30 + 8 * (id & 0x7f), &u, 8); for (int k = 0; u && k < 4096; k++) { uint32_t ty = 0, uid = 0; if (!tk_rd(u, &ty, 4) || !tk_rd(u + 8, &uid, 4)) return 0; if (ty == 4 && uid == id) return u; if (!tk_rd(u + 0x158, &u, 8)) return 0; } return 0; }
@@ -1460,7 +1460,7 @@ static long long ev_tick(void) {
 static _Atomic int g_holding;   // DM_TICK_HOLD 冻结中（定义见下） | DM_TICK_HOLD freeze in progress (defined below)
 // For the hid script: when not in a run, or while DM_TICK_HOLD is frozen (the tick number does not advance, so tick-counted delays never come due -- a save-and-exit key sequence %1 once waited 451 s), return UINT64_MAX and the script counts by presented frames instead
 uint64_t dm_server_tick(void) { return in_game() && !atomic_load(&g_holding) ? dm_cur_tick() : UINT64_MAX; }
-static void c2s_sys_obs(const uint64_t *regs) {         // 观测门 4：0x6310b0(buf = u32 客户端号 + 包, 包长) | Observation gate 4: 0x6310b0(buf = u32 client number + packet, packet length)
+static void c2s_sys_obs(const uint64_t *regs) {         // 观测门 4：0x6325d0(buf = u32 客户端号 + 包, 包长) | Observation gate 4: 0x6325d0(buf = u32 client number + packet, packet length)
     uint32_t len = (uint32_t)regs[1], cid; if (tk_rd(regs[0], &cid, 4) && !g_sysclient_set) { g_sysclient = cid; g_sysclient_set = 1; }
     if (!g_c2sfp) return;
     uint8_t b[512]; uint32_t n = len < 512 ? len : 512; if (!tk_rd(regs[0] + 4, b, n)) n = 0;
@@ -1479,25 +1479,25 @@ static int rp_window(void) { uint32_t t = cur_tick(); return g_rp && g_nrp && g_
 // (0x6ced34 → packet 0x95; 0x7bdb2c → player data +0x204 → 0x7bce14 extrapolates +0x208 / 0x7e70c4 → packet 0xa5); it does not enter in-tick state and does not control tick pacing;
 // 0x6d only replies 0x2d / 0x8f and records the server wall clock at +0x518. Injecting the ground-truth ones = returning another timeline's acknowledgements to the host client: under cvd5 load it got kicked at tick 244 (a ground-truth heartbeat)
 static int sys_clock_msg(uint8_t id) { return id == 0x6f || id == 0x6d; }
-void c2s_deliver_sys(uint64_t *regs) {   // svc #0x82：收包泵 → 0x6310b0(buf, 包长) | svc #0x82: receive pump → 0x6310b0(buf, packet length)
+void c2s_deliver_sys(uint64_t *regs) {   // svc #0x82：收包泵 → 0x6325d0(buf, 包长) | svc #0x82: receive pump → 0x6325d0(buf, packet length)
     uint8_t id = 0; tk_rd(regs[0] + 4, &id, 1);
     if (rp_window() && !sys_clock_msg(id)) { if (!g_sysdrop++) LOG("DM_C2S_REPLAY：拍 %u 起丢弃客户端自发的系统类消息（首条）", cur_tick()); return; }
     static void (*sysm)(uint64_t, uint64_t);
     if (!sysm) { module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
-                 sysm = (void (*)(uint64_t, uint64_t))(m->base + 0x6310b0); }
+                 sysm = (void (*)(uint64_t, uint64_t))(m->base + 0x6325d0); }
     sysm(regs[0], regs[1]);
 }
 // 产品规则：背包放不下时，拾取自动进赫拉迪克方块。游戏自己有「地上物品直接捡进方块」的命令包 0x5f（手柄版专门操作发的，
 // 服务端 0x6e4850 自己复核方块位置与空位后落位并通知客户端）；这里只在投递前把满足条件的普通拾取包 0x16 换成 0x5f，物品移动全走原版路径。
-// 条件全用游戏自己的查询函数判断：自动找位（装备位 / 腰带 / 背包，0x646840）失败 + 背包里有方块（0x565e50）+ 方块页有位（0x55f620 页 3）。
+// 条件全用游戏自己的查询函数判断：自动找位（装备位 / 腰带 / 背包，0x647de0）失败 + 背包里有方块（0x566df0）+ 方块页有位（0x5605c0 页 3）。
 // 卷轴 / 书 / 可堆叠物不换（原版里背包满时它们还能入书或合并）；拾到光标（标志 0）不换；任一条件不成立原包原样投递。DM_CUBE_PICKUP=0 关。
 // 0x16：[16][u32 物品id][u32 x][u32 y][u32 标志]；0x5f：[5f][u32 物品id][u32 方块id][u32 x][u32 y][u32 方块在背包 x|y<<16][u32 方块内目标 x|y<<16]
 // Product rule: when the inventory is full, pickups go into the Horadric Cube automatically. The game has its own "pick a ground item straight into the cube" command packet 0x5f (sent by a controller-only action;
 // the server's 0x6e4850 re-checks the cube position and free space itself, then places the item and notifies the client); here we only swap a qualifying ordinary pickup packet 0x16 for 0x5f before delivery, so all item movement goes through the original game's path.
-// All conditions are checked with the game's own query functions: auto-placement (equipment slots / belt / inventory, 0x646840) fails + there is a cube in the inventory (0x565e50) + the cube page has room (0x55f620 page 3).
+// All conditions are checked with the game's own query functions: auto-placement (equipment slots / belt / inventory, 0x647de0) fails + there is a cube in the inventory (0x566df0) + the cube page has room (0x5605c0 page 3).
 // Scrolls / tomes / stackables are not swapped (in the original game they can still go into a tome or merge when the inventory is full); pickup to cursor (flag 0) is not swapped; if any condition fails the original packet is delivered unchanged. DM_CUBE_PICKUP=0 turns it off.
 // 0x16: [16][u32 item id][u32 x][u32 y][u32 flag]; 0x5f: [5f][u32 item id][u32 cube id][u32 x][u32 y][u32 cube position in inventory x|y<<16][u32 target inside cube x|y<<16]
-typedef struct { uint64_t a; uint32_t b, c; uint8_t ok; uint8_t pad[47]; } autoplace_res;   // 0x646840 的结果（经 x8 返回），+0x10 = 是否找到位置 | Result of 0x646840 (returned via x8), +0x10 = whether a position was found
+typedef struct { uint64_t a; uint32_t b, c; uint8_t ok; uint8_t pad[47]; } autoplace_res;   // 0x647de0 的结果（经 x8 返回），+0x10 = 是否找到位置 | Result of 0x647de0 (returned via x8), +0x10 = whether a position was found
 static int cube_pickup_rewrite(const uint64_t *regs, uint8_t out[4 + 25]) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_CUBE_PICKUP"); on = !(e && !strcmp(e, "0")); }
     uint8_t in[4 + 17]; uint32_t id, flag;
@@ -1511,23 +1511,23 @@ static int cube_pickup_rewrite(const uint64_t *regs, uint8_t out[4 + 25]) {
         if (!tk_rd(u + 0x158, &u, 8)) return 0;
     }
     uint32_t mode = 0; if (!u || !tk_rd(u + 0xC, &mode, 4) || mode != 3) return 0;   // 3 = 在地上 | 3 = on the ground
-    int (*is_type)(uint64_t, int) = (void *)(m->base + 0x574bc0); int (*stackable)(uint64_t) = (void *)(m->base + 0x5722f0);
+    int (*is_type)(uint64_t, int) = (void *)(m->base + 0x575b60); int (*stackable)(uint64_t) = (void *)(m->base + 0x573290);
     if (is_type(u, 0x16) || is_type(u, 0x12) || stackable(u)) return 0;
     if (!tk_rd(p + 0xd8, &game, 8) || !game || !tk_rd(p + 0x90, &inv, 8) || !inv) return 0;
-    if (((autoplace_res (*)(uint64_t, uint64_t, uint64_t))(m->base + 0x646840))(game, p, u).ok) return 0;
-    uint64_t cube = ((uint64_t (*)(uint64_t))(m->base + 0x565e50))(p); if (!cube) return 0;
+    if (((autoplace_res (*)(uint64_t, uint64_t, uint64_t))(m->base + 0x647de0))(game, p, u).ok) return 0;
+    uint64_t cube = ((uint64_t (*)(uint64_t))(m->base + 0x566df0))(p); if (!cube) return 0;
     uint32_t tx = 0, ty = 0, cid = 0, cx = 0, cy = 0;
-    if (!((int (*)(uint64_t, uint64_t, int, uint32_t *, uint32_t *, int))(m->base + 0x55f620))(inv, u, 9, &tx, &ty, 3)) return 0;
+    if (!((int (*)(uint64_t, uint64_t, int, uint32_t *, uint32_t *, int))(m->base + 0x5605c0))(inv, u, 9, &tx, &ty, 3)) return 0;
     if (!tk_rd(cube + 8, &cid, 4) || !tk_rd(cube + 0x38, &pp, 8) || !pp || !tk_rd(pp + 0x10, &cx, 4) || !tk_rd(pp + 0x14, &cy, 4)) return 0;
     uint32_t cxy = (cx & 0xffff) | cy << 16, txy = (tx & 0xffff) | ty << 16;
     memcpy(out, in, 4); out[4] = 0x5f; memcpy(out + 5, &id, 4); memcpy(out + 9, &cid, 4); memcpy(out + 13, in + 9, 8); memcpy(out + 21, &cxy, 4); memcpy(out + 25, &txy, 4);
-    static int logged; if (logged++ < 40) { uint32_t code = ((uint32_t (*)(uint64_t))(m->base + 0x570260))(u); int dm_potpick_auto(uint32_t);
+    static int logged; if (logged++ < 40) { uint32_t code = ((uint32_t (*)(uint64_t))(m->base + 0x571200))(u); int dm_potpick_auto(uint32_t);
         LOG("规则：背包放不下，拾取物品 %u（%.4s，%s）改进方块 %u（方块格 %u,%u）", id, (const char *)&code, dm_potpick_auto(id) ? "药水自动拾取发的" : "玩家点的", cid, tx & 0xffff, ty); }
     return 1;
 }
-// 药水自动拾取的服务端一道（说明见 dm_potpick.c 文件头）：自动拾取发出的 0x16 在处理这一刻用原版腰带找位 main+0x561de0(物品栏, 物品, &槽, 1)
+// 药水自动拾取的服务端一道（说明见 dm_potpick.c 文件头）：自动拾取发出的 0x16 在处理这一刻用原版腰带找位 main+0x562d80(物品栏, 物品, &槽, 1)
 // 对服务端状态再核一次，放不进腰带就丢包（返回 1），药留在地上——不进背包、不进魔盒。玩家自己点的 0x16 不在自动拾取的表里，不经过这里。
-// Server-side pass of potion auto-pickup (see the dm_potpick.c file header): at the moment a 0x16 sent by auto-pickup is handled, check server state once more with the original game's belt slot search main+0x561de0(inventory object, item, &slot, 1);
+// Server-side pass of potion auto-pickup (see the dm_potpick.c file header): at the moment a 0x16 sent by auto-pickup is handled, check server state once more with the original game's belt slot search main+0x562d80(inventory object, item, &slot, 1);
 // if it does not fit in the belt, drop the packet (return 1) and the potion stays on the ground -- not into the inventory, not into the cube. A 0x16 the player tapped themselves is not in the auto-pickup table and does not pass through here.
 static int potpick_gate(const uint64_t *regs) {
     int dm_potpick_auto(uint32_t); uint8_t in[4 + 17]; uint32_t id;
@@ -1537,13 +1537,13 @@ static int potpick_gate(const uint64_t *regs) {
     if (!m || !in_game() || !p || !tk_rd(G + 0x2e30 + 8 * (id & 0x7f), &u, 8)) return 0;
     for (int k = 0; u && k < 4096; k++) { uint32_t t = 0, i = 0; if (!tk_rd(u, &t, 4) || !tk_rd(u + 8, &i, 4)) return 0; if (t == 4 && i == id) break; if (!tk_rd(u + 0x158, &u, 8)) return 0; }
     uint32_t mode = 0, slot = 0; if (!u || !tk_rd(u + 0xC, &mode, 4) || mode != 3 || !tk_rd(p + 0x90, &inv, 8) || !inv) return 0;
-    uint32_t code = ((uint32_t (*)(uint64_t))(m->base + 0x570260))(u);
-    if (((int (*)(uint64_t, uint64_t, uint32_t *, int))(m->base + 0x561de0))(inv, u, &slot, 1)) { static int ok; if (ok++ < 40) LOG("药水自动拾取：物品 %u（%.4s）到服务端时腰带放得进（槽 %u），放行", id, (const char *)&code, slot); return 0; }
+    uint32_t code = ((uint32_t (*)(uint64_t))(m->base + 0x571200))(u);
+    if (((int (*)(uint64_t, uint64_t, uint32_t *, int))(m->base + 0x562d80))(inv, u, &slot, 1)) { static int ok; if (ok++ < 40) LOG("药水自动拾取：物品 %u（%.4s）到服务端时腰带放得进（槽 %u），放行", id, (const char *)&code, slot); return 0; }
     static int dr; if (dr++ < 40) LOG("药水自动拾取：物品 %u（%.4s）到服务端时腰带已放不下 → 不捡，留在地上（丢包第 %d 次）", id, (const char *)&code, dr);
     return 1;
 }
 static int dm_move_allowed(void) { extern _Atomic uint64_t g_dm_move_allow_until_ns; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec < atomic_load(&g_dm_move_allow_until_ns); }   // 由目标触发的走近（dm_world.c） | Approach triggered by a target (dm_world.c)
-void c2s_deliver(uint64_t *regs) {   // svc #0x81：收包泵 → 0x632510(包, 长度, 标志, 回调) | svc #0x81: receive pump → 0x632510(packet, length, flags, callback)
+void c2s_deliver(uint64_t *regs) {   // svc #0x81：收包泵 → 0x633ab0(包, 长度, 标志, 回调) | svc #0x81: receive pump → 0x633ab0(packet, length, flags, callback)
     { uint8_t lop = 0xff; if (dm_lat_on() && regs[0] && regs[1] >= 1 && tk_rd(regs[0] + 4, &lop, 1) && lop != 0x6d) DM_LAT("c2s %02x", lop); }
     // 只按拍号区间 [文件首拍, 末拍] 丢（之前的进局装载期命令、之后的存盘退出放行，与真值局一致：那些命令真值客户端照发、只是没录进文件）。
     // 去掉原先的「!g_lastG（尚未见到拍入口）也丢」：那是按到达时序判的——装载期客户端命令赶在服务端第一拍之前到达就被丢，
@@ -1564,7 +1564,7 @@ void c2s_deliver(uint64_t *regs) {   // svc #0x81：收包泵 → 0x632510(包, 
         static int dropped; if (dropped++ < 10) LOG("产品规则：丢弃非摇杆来源的点地移动包 0x%02x（第 %d 条）", op, dropped); return; } }
     static void (*recv)(uint64_t, uint64_t, uint64_t, uint64_t);
     if (!recv) { module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
-                 recv = (void (*)(uint64_t, uint64_t, uint64_t, uint64_t))(m->base + 0x632510); }
+                 recv = (void (*)(uint64_t, uint64_t, uint64_t, uint64_t))(m->base + 0x633ab0); }
     if (potpick_gate(regs)) return;
     uint8_t cube[4 + 25]; if (cube_pickup_rewrite(regs, cube)) { recv((uint64_t)(uintptr_t)cube, 25, regs[2], regs[3]); return; }
     // 捡物品包（0x16）记一行去向（腰带案：玩家手动点地上的药捡起来原先不打日志，线上日志缺这一环）：物品码、谁发的、处理完落在哪个容器 / 页 / 格。
@@ -1578,7 +1578,7 @@ void c2s_deliver(uint64_t *regs) {   // svc #0x81：收包泵 → 0x632510(包, 
     uint32_t pk_id = 0, pk_code = 0; int pk_auto = 0;
     { uint8_t in[4 + 17]; int dm_potpick_auto(uint32_t); module_t *m = main_mod();
       if (m && in_game() && regs[1] == 17 && tk_rd(regs[0], in, sizeof in) && in[4] == 0x16) { memcpy(&pk_id, in + 5, 4); uint64_t u = dm_diag_srv_item(pk_id);
-          if (u) { pk_code = ((uint32_t (*)(uint64_t))(m->base + 0x570260))(u); pk_auto = dm_potpick_auto(pk_id); } else pk_id = 0; } }
+          if (u) { pk_code = ((uint32_t (*)(uint64_t))(m->base + 0x571200))(u); pk_auto = dm_potpick_auto(pk_id); } else pk_id = 0; } }
     recv(regs[0], regs[1], regs[2], regs[3]);
     if (pk_id) { static uint32_t win, used, skipped; uint32_t t = cur_tick(); if (t - win >= 25) { win = t; used = 0; }
         if (used >= 4) skipped++;
@@ -1608,10 +1608,10 @@ static void c2s_inject(uint64_t G) {
     while (g_irp < g_nrp && g_rp[g_irp].tick < tick) { LOG("【红】DM_C2S_REPLAY：第 %zu 条拍号 %u 已过（当前 %u），丢弃", g_irp + 1, g_rp[g_irp].tick, tick); g_irp++; }
     static void (*disp)(uint64_t, uint64_t, uint64_t, uint32_t);
     if (!disp) { module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
-                 disp = (void (*)(uint64_t, uint64_t, uint64_t, uint32_t))(m->base + 0x6e5b40); }
+                 disp = (void (*)(uint64_t, uint64_t, uint64_t, uint32_t))(m->base + 0x6e7110); }
     static void (*sysm)(uint64_t, uint64_t);
     if (!sysm) { module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
-                 sysm = (void (*)(uint64_t, uint64_t))(m->base + 0x6310b0); }
+                 sysm = (void (*)(uint64_t, uint64_t))(m->base + 0x6325d0); }
     size_t end = g_irp; while (end < g_nrp && g_rp[end].tick == tick) end++;
     for (size_t k = g_irp; k < end; k++) if (g_rp[k].sys && g_rp[k].len && !sys_clock_msg(g_rp[k].pkt[0])) {   // 收包泵先抽干系统类队列，再处理命令包：同一拍里照此顺序 | The receive pump drains the system-class queue first, then handles command packets: keep that order within the same tick
         struct c2s_ent *e = &g_rp[k]; uint8_t *buf = malloc(4 + e->len);
@@ -1662,7 +1662,7 @@ static void c2s_load(const char *path) {
 // 用途：存盘退出按键钉在拍 E 入口按下，暂停（= 存盘）必落在拍 E。实测不冻结时同样在拍 N 按键，暂停落在 N 或 N+1（395→396、409→410、400→400）；10 秒兜底报红
 // DM_TICK_HOLD=E:SHOT（截图用）：拍 E 冻结，冻结期间第一张截图写盘完成（dm_shot_written，成败都算）即解冻，不等 UI 消息
 // 冻结只停客体时钟还不够：主循环 0x2c1340 每帧先取一次时刻快照 t（0x2c1b34），再反复调拍分派 0x5d5120(t)，直到「下一拍时限
-// [main+0x2d685d8] > t」才停（每跑一拍时限 +40，0x5d51fc）。服务端落后 ≥40 ms 时，同一帧会用冻结前的快照连跑补拍，
+// [main+0x2d6f5d8] > t」才停（每跑一拍时限 +40，0x5d51fc）。服务端落后 ≥40 ms 时，同一帧会用冻结前的快照连跑补拍，
 // 冻结拍 E 之后照样跑 E+1（负载 28 下暂停拍 402 对目标 401）。所以冻结时把时限抬到不可达，解冻时还原为
 // max(原值 + 40, 解冻时刻 + 40)：无积压时 = 原值 + 40，与不冻结相同；有积压时免掉补拍（真值局拍 E 之后不再有拍）。
 // DM_TICK_HOLD=tick[:UI substring] (for the test driver): freeze the guest clock on entering that tick, and unfreeze only when the UI substring (default PausePanelMessage:ExitGame) is seen ⇒ the next tick cannot be reached in between.
@@ -1670,7 +1670,7 @@ static void c2s_load(const char *path) {
 // Use: the save-and-exit key press is pinned to the entry of tick E, so the pause (= save) must land on tick E. Measured without freezing, pressing likewise at tick N, the pause lands on N or N+1 (395→396, 409→410, 400→400); a 10-second fallback reports a failure
 // DM_TICK_HOLD=E:SHOT (for screenshots): freeze at tick E, unfreeze as soon as the first screenshot during the freeze has been written to disk (dm_shot_written, success or failure both count), without waiting for a UI message
 // Freezing only the guest clock is not enough: the main loop 0x2c1340 takes one time snapshot t per frame (0x2c1b34), then repeatedly calls the tick dispatch 0x5d5120(t) until "next tick deadline
-// [main+0x2d685d8] > t" (each tick run adds +40 to the deadline, 0x5d51fc). When the server is ≥40 ms behind, the same frame runs catch-up ticks using the pre-freeze snapshot,
+// [main+0x2d6f5d8] > t" (each tick run adds +40 to the deadline, 0x5d51fc). When the server is ≥40 ms behind, the same frame runs catch-up ticks using the pre-freeze snapshot,
 // so E+1 still runs after the frozen tick E (under load 28, pause tick 402 vs target 401). So on freeze the deadline is raised to unreachable, and on unfreeze restored to
 // max(original + 40, unfreeze time + 40): with no backlog = original + 40, same as without freezing; with backlog the catch-up ticks are skipped (in the ground-truth run there are no ticks after tick E).
 static uint32_t g_hold_tick; static char g_hold_ui[96] = "PausePanelMessage:ExitGame"; static _Atomic int g_holding; static uint64_t g_hold_t0;
@@ -1680,7 +1680,7 @@ static volatile uint32_t *g_hold_dl; static uint32_t g_hold_dl0; static int32_t 
 static _Atomic uint32_t g_hold_entry;
 static uint32_t guest_ms(void) { return (uint32_t)(guest_ns() / 1000000); }
 static volatile uint32_t *hold_dl(void) {
-    if (!g_hold_dl) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) g_hold_dl = (volatile uint32_t *)(g_mod[i].base + 0x2d685d8);
+    if (!g_hold_dl) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) g_hold_dl = (volatile uint32_t *)(g_mod[i].base + 0x2d6f5d8);
     return g_hold_dl;
 }
 // 快照 t 是局内毫秒（时限从 0 起、每拍 +40，实测拍 200 时限 = 8000），原点 O 不直接可读：t = 客体毫秒 − O。
@@ -1869,22 +1869,22 @@ static void poschk(uint64_t G) {
 // ---------- 面板开着时冻结世界（面板开着整个游戏冻结，免得开着面板被打死；药水回复、佣兵、在飞的投射物原样冻住，关面板继续） ----------
 // 缺省关：DM_PANEL_FREEZE=1 才按面板冻（dm_cursor.c 每帧读面板树发布 g_dm_frz_want）；测试开关 DM_TEST_FREEZE="<拍>:<拍数>[;…]" 到拍后冻这么多次拍入口。两个都没设就不挂门、行为与没有这段一样。
 // 做法：四个入口观测门，全部只换入口参数，不动局内时钟——
-//   服务端：拍入口 main+0x5d3bf0 无条件给拍号 +1，这里在入口先减 1 抵掉；世界模拟总入口 main+0x5eb2c0 只读 G+0x170 拍号与 G+0x188 事件队列，把 x0 换成队列为空的替身（门 10），真队列原样留着。
+//   服务端：拍入口 main+0x5d3bf0 无条件给拍号 +1，这里在入口先减 1 抵掉；世界模拟总入口 main+0x5ec7e0 只读 G+0x170 拍号与 G+0x188 事件队列，把 x0 换成队列为空的替身（门 10），真队列原样留着。
 //   拍入口其余部分照走：收包照处理（面板里的买卖 / 穿脱 / 存取照常成交）、给客户端的发包、自动存盘判定（切后台照常存）。拍号停在最后执行过的那一拍；拍入口里有几段按拍号取模的周期任务，拍号是 20 / 12 / 11 / 1500 的倍数时晚一拍再冻。
-//   客户端：逐单位的逐拍更新 main+0x4b7230（门 11，替身只带「跳过」标志 [+0x124] 第 23 位）、逐单位的每帧更新 main+0x4b74d0（门 12，替身类型 9）、渲染每帧入口 main+0x2c3c90（门 13：把世界帧时长 [main+0x20cebb8] 写 0、世界累计时间 [main+0x3114208] 写回冻结那一刻，原版暂停在 0x2c1574 做的是同一件事）。
+//   客户端：逐单位的逐拍更新 main+0x4b81d0（门 11，替身只带「跳过」标志 [+0x124] 第 23 位）、逐单位的每帧更新 main+0x4b8470（门 12，替身类型 9）、渲染每帧入口 main+0x2c4d90（门 13：把世界帧时长 [main+0x20d5c48] 写 0、世界累计时间 [main+0x311b208] 写回冻结那一刻，原版暂停在 0x2c1574 做的是同一件事）。
 //   渲染侧握手 mtl_world_frozen(1 / 0)（dm/gfx/nvn/nvn_mtl.m）：冻结后第二帧起不画世界，只画界面与末尾合成。
 // ---------- Freeze the world while a panel is open (with a panel open the whole game is frozen, so you do not get killed with a panel open; potion recovery, mercenaries and projectiles in flight are frozen as they are and continue when the panel closes) ----------
 // Off by default: only DM_PANEL_FREEZE=1 freezes by panel (dm_cursor.c reads the panel tree every frame and publishes g_dm_frz_want); the test switch DM_TEST_FREEZE="<tick>:<tick count>[;...]" freezes that many tick entries once the tick is reached. With neither set no gates are attached and behavior is the same as without this section.
 // Approach: four entry observation gates, all of which only swap entry arguments and do not touch the in-run clock --
-//   Server: the tick entry main+0x5d3bf0 unconditionally adds 1 to the tick number, so here 1 is subtracted at entry to cancel it; the world simulation main entry main+0x5eb2c0 reads only the tick number at G+0x170 and the event queue at G+0x188, so x0 is swapped for a stand-in whose queue is empty (gate 10), and the real queue is left as is.
+//   Server: the tick entry main+0x5d3bf0 unconditionally adds 1 to the tick number, so here 1 is subtracted at entry to cancel it; the world simulation main entry main+0x5ec7e0 reads only the tick number at G+0x170 and the event queue at G+0x188, so x0 is swapped for a stand-in whose queue is empty (gate 10), and the real queue is left as is.
 //   The rest of the tick entry runs as usual: received packets are processed as usual (buy/sell / equip/unequip / deposit/withdraw inside panels complete as usual), packets are sent to the client, and the autosave decision runs (going to the background saves as usual). The tick number stays at the last executed tick; the tick entry has several periodic tasks taken modulo the tick number, so when the tick number is a multiple of 20 / 12 / 11 / 1500 the freeze starts one tick later.
-//   Client: the per-unit per-tick update main+0x4b7230 (gate 11, the stand-in carries only the "skip" flag, bit 23 of [+0x124]), the per-unit per-frame update main+0x4b74d0 (gate 12, stand-in type 9), the render per-frame entry main+0x2c3c90 (gate 13: writes 0 to the world frame duration [main+0x20cebb8] and writes the world accumulated time [main+0x3114208] back to the moment of freezing, the same thing the original game's pause does at 0x2c1574).
+//   Client: the per-unit per-tick update main+0x4b81d0 (gate 11, the stand-in carries only the "skip" flag, bit 23 of [+0x124]), the per-unit per-frame update main+0x4b8470 (gate 12, stand-in type 9), the render per-frame entry main+0x2c4d90 (gate 13: writes 0 to the world frame duration [main+0x20d5c48] and writes the world accumulated time [main+0x311b208] back to the moment of freezing, the same thing the original game's pause does at 0x2c1574).
 //   Render-side handshake mtl_world_frozen(1 / 0) (dm/gfx/nvn/nvn_mtl.m): from the second frame after freezing the world is not drawn, only the UI and the final composite.
 _Atomic int g_dm_frozen;
 _Atomic int g_dm_frz_want;   // dm_cursor.c 每帧发布：算冻结的面板有没有在屏上 | Published every frame by dm_cursor.c: whether a panel that counts for freezing is on screen
 void mtl_world_frozen(int on) __attribute__((weak));
 static uint32_t frz_snapshot(uint64_t G, int *nmon, int *php) {   // 冻没冻住的读数：全部怪 / 佣兵的 id、格坐标、模式、生命折成一个校验值，外加玩家生命 | Reading for whether the freeze held: the id, cell coordinates, mode and life of all monsters / mercenaries folded into one checksum, plus the player's life
-    module_t *main = main_mod(); int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5b9290); uint32_t h = 2166136261u; int n = 0;
+    module_t *main = main_mod(); int (*get)(uint64_t, int, int) = (int (*)(uint64_t, int, int))(main->base + 0x5ba410); uint32_t h = 2166136261u; int n = 0;
     for (int b = 0; b < 128; b++) { uint64_t u = 0; if (!tk_rd(G + 0x2630 + 8 * b, &u, 8)) continue;
         for (int k = 0; u && k < 4096; k++) { uint32_t v[3] = {0}; uint64_t pp = 0; uint16_t c[4] = {0}; tk_rd(u + 8, &v[0], 4); tk_rd(u + 0xC, &v[1], 4); v[2] = (uint32_t)get(u, 6, 0); if (tk_rd(u + 0x38, &pp, 8) && pp) tk_rd(pp, c, 8);
             for (int i = 0; i < 3; i++) h = (h ^ v[i]) * 16777619u; h = (h ^ c[1]) * 16777619u; h = (h ^ c[3]) * 16777619u; n++; if (!tk_rd(u + 0x158, &u, 8)) break; } }
@@ -1893,7 +1893,7 @@ static uint32_t frz_snapshot(uint64_t G, int *nmon, int *php) {   // 冻没冻�
 static void freeze_world_obs(const uint64_t *rc) { uint64_t *r = (uint64_t *)rc; static uint64_t fq[0x1500 / 8], fg[0x200 / 8]; if (atomic_load(&g_dm_frozen)) { fg[0x170 / 8] = 0; fg[0x188 / 8] = (uint64_t)(uintptr_t)fq; r[0] = (uint64_t)(uintptr_t)fg; } }
 static void freeze_client_obs(const uint64_t *rc) { uint64_t *r = (uint64_t *)rc; static uint32_t fu[0x200 / 4]; if (atomic_load(&g_dm_frozen) && r[0]) { fu[0x124 / 4] = 1u << 23; r[0] = (uint64_t)(uintptr_t)fu; } }
 static void freeze_anim_obs(const uint64_t *rc) { uint64_t *r = (uint64_t *)rc; static uint32_t fu[0x200 / 4]; if (atomic_load(&g_dm_frozen) && r[0]) { fu[0] = 9; r[0] = (uint64_t)(uintptr_t)fu; } }
-static void freeze_render_obs(const uint64_t *rc) { (void)rc; static uint64_t t0; static int was; module_t *m = main_mod(); if (!m) return; uint32_t *dt = (uint32_t *)((uintptr_t)m->base + 0x20cebb8); uint64_t *wt = (uint64_t *)((uintptr_t)m->base + 0x3114208);
+static void freeze_render_obs(const uint64_t *rc) { (void)rc; static uint64_t t0; static int was; module_t *m = main_mod(); if (!m) return; uint32_t *dt = (uint32_t *)((uintptr_t)m->base + 0x20d5c48); uint64_t *wt = (uint64_t *)((uintptr_t)m->base + 0x311b208);
     if (atomic_load(&g_dm_frozen)) { if (!was) { was = 1; t0 = *wt; } *dt = 0; *wt = t0; } else was = 0; }
 static _Atomic int g_frz_by_panel;   // 当前这次冻结是面板引起的（不是测试时间窗） | The current freeze was caused by a panel (not a test time window)
 // 每个出图帧调（dm_cursor.c 面板状态泵）：解冻本来在拍入口做，但拍入口不走的时候轮不到——面板冻着时切到暂停菜单（原版暂停，拍停）、点「保存并退出」、换角色，
@@ -1920,7 +1920,7 @@ static int freeze_attach(void) {   // 挂冻结用的四个入口门（产物里
 static _Atomic int g_bgsave; static uint8_t g_bg_pause[2];
 static int save_unpause_begin(void) {   // 1 = 冻住世界并放开了暂停；0 = 游戏没停着（不用做）；-1 = 产物没有冻结门，做不了 | 1 = froze the world and released the pause; 0 = the game is not stopped (nothing to do); -1 = the product has no freeze gates, cannot do it
     uint8_t *b = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) b = (uint8_t *)g_mod[i].base;
-    if (!b || !in_game()) return 0; volatile uint8_t *f = b + 0x2d5ff51, *g = b + 0x2d5ff67; if (!*f && !*g) return 0;
+    if (!b || !in_game()) return 0; volatile uint8_t *f = b + 0x2d66f51, *g = b + 0x2d66f67; if (!*f && !*g) return 0;
     if (!freeze_attach()) { LOG("【红】停着存盘：游戏停着，但产物里没有冻结门 10–13，不放开暂停（这次存不了）"); return -1; }
     atomic_store(&g_frz_by_panel, 0); atomic_store(&g_bgsave, 1); atomic_store(&g_dm_frozen, 1);   // 先冻、后放开：放开后的第一拍世界就已经是空跑 | Freeze first, then release: the world is already idle on the first tick after release
     int nm = 0, hp = 0; uint32_t h = g_lastG ? frz_snapshot(g_lastG, &nm, &hp) : 0;
@@ -1931,7 +1931,7 @@ static int save_unpause_begin(void) {   // 1 = 冻住世界并放开了暂停；
 static void save_unpause_end(void) {
     if (!atomic_load(&g_bgsave)) return;
     uint8_t *b = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) b = (uint8_t *)g_mod[i].base;
-    if (b) { *(volatile uint8_t *)(b + 0x2d5ff51) = g_bg_pause[0]; *(volatile uint8_t *)(b + 0x2d5ff67) = g_bg_pause[1]; }   // 先恢复暂停、后解冻：解冻后的拍不再走 | Restore the pause first, then unfreeze: ticks after unfreezing no longer advance
+    if (b) { *(volatile uint8_t *)(b + 0x2d66f51) = g_bg_pause[0]; *(volatile uint8_t *)(b + 0x2d66f67) = g_bg_pause[1]; }   // 先恢复暂停、后解冻：解冻后的拍不再走 | Restore the pause first, then unfreeze: ticks after unfreezing no longer advance
     int nm = 0, hp = 0; uint32_t h = g_lastG ? frz_snapshot(g_lastG, &nm, &hp) : 0;
     atomic_store(&g_bgsave, 0); atomic_store(&g_dm_frozen, 0);
     LOG("停着存盘：恢复原版暂停、解冻（怪 / 佣兵 %d 个，快照 %08x，玩家生命 %d）", nm, h, hp);
@@ -2143,7 +2143,7 @@ static void loadscreen_on_uimsg(const char *cat, const char *act, const char *ar
     // 我们的底栏直接开任务面板、不经原版的任务提示按钮，提示字节没人清：任务面板一打开就清（= 已读）。本回调在客户端主线程，与游戏自己读写这个字节同线程
     // Whether the character creation naming panel is open (hle_swkbd.c / the front-end input box use it to block characters according to the game's character name rules: the game itself accepts only 2–15 English letters, see the header comment of hle_swkbd.c)
     // Our bottom bar opens the quest panel directly, without going through the original game's quest hint button, so nobody clears the hint byte: it is cleared as soon as the quest panel opens (= read). This callback is on the client main thread, the same thread on which the game itself reads and writes this byte
-    if (!strcmp(cat, "PanelManager") && !strcmp(arg, "QuestLogPanelExpansion") && (!strcmp(act, "OpenPanel") || !strcmp(act, "OpenExclusivePanel"))) { module_t *qm = main_mod(); if (qm) *(volatile uint8_t *)(qm->base + 0x2d5ff58) = 0; }
+    if (!strcmp(cat, "PanelManager") && !strcmp(arg, "QuestLogPanelExpansion") && (!strcmp(act, "OpenPanel") || !strcmp(act, "OpenExclusivePanel"))) { module_t *qm = main_mod(); if (qm) *(volatile uint8_t *)(qm->base + 0x2d66f58) = 0; }
     { void dm_textinput_on_uimsg(const char *, const char *, const char *); dm_textinput_on_uimsg(cat, act, arg); }
     { void dm_update_on_uimsg(const char *, const char *, const char *); dm_update_on_uimsg(cat, act, arg); }
     { void dm_beltauto_on_uimsg(const char *, const char *, const char *); dm_beltauto_on_uimsg(cat, act, arg); }   // 开背包自动补腰带（dm_beltauto.c） | Auto-refill the belt when the inventory opens (dm_beltauto.c)
@@ -2195,7 +2195,7 @@ static void *shotui_wait_loadscreen(void *arg) {
         pthread_mutex_lock(&g_shotgate_mu); int closed = !g_loadscreen_open && !g_loadscreen_unload_pending; pthread_mutex_unlock(&g_shotgate_mu);
         if (closed && now_ns() >= not_before) {
             LOG("SHOT 前置：读取画面已撤 拍 %s 等待 %llu ms", a->label, (unsigned long long)((now_ns() - start) / 1000000));
-            { module_t *mm = main_mod(); if (mm) LOG("SHOT 时原版手柄光标 (%d,%d)（0,0 = 该界面没有自由光标，走焦点导航）", *(int32_t *)(mm->base + 0x2d128f8), *(int32_t *)(mm->base + 0x2d128fc)); }
+            { module_t *mm = main_mod(); if (mm) LOG("SHOT 时原版手柄光标 (%d,%d)（0,0 = 该界面没有自由光标，走焦点导航）", *(int32_t *)(mm->base + 0x2d198f8), *(int32_t *)(mm->base + 0x2d198fc)); }
             dm_gfx_shot_at(g_shotui[a->index].off, g_shotui[a->index].path); free(a); return NULL;
         }
         if (now_ns() - start >= 15ull * 1000000000ull) { LOG("读取画面未撤（等待 15 秒）"); free(a); return NULL; }

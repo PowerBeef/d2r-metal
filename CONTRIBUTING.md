@@ -75,7 +75,7 @@ Everything under the workspace `$DM_ROOT` (default `~/dm-work`) lives outside th
 
 New comments and documentation are in English. Many existing comments are bilingual (Chinese, then English); when you edit one, replace the pair with the English text; don't add new Chinese comments.
 
-Every source file opens with a comment saying what it does; the feature files in `dm/host` also name the addresses in the game program they rely on (offsets into the original 3.3.94012 image).
+Every source file opens with a comment saying what it does; the feature files in `dm/host` also name the addresses in the game program they rely on (offsets into the original 3.4.95035 image).
 
 `dm/third_party/` holds other people's code, kept as it was published; this rule does not apply there.
 

@@ -29,7 +29,7 @@ RE = DM_ROOT / 're'
 PROJECT_DIR, PROJECT = RE / 'ghidra', 'd2r'
 BASE = 0x7100000000
 ELF = RE / 'in' / 'main.elf'
-NSO = DM_ROOT / 'data/switch/3.3.94012/Update/ExeFS/main'
+NSO = DM_ROOT / 'data/switch/3.4.95035/Update/ExeFS/main'
 NORETURN = ('_ZN2nn4diag6detail9AbortImpl', '_ZN2nn6detail21UnexpectedDefaultImpl', 'nndetailDiagAbortFormatImpl', '__cxa_rethrow')
 BIG_FN = 0x4000                     # 超过 16 KiB 的函数反编译给更长时限 | Functions over 16 KiB get a longer decompile timeout
 

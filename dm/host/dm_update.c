@@ -1,11 +1,11 @@
-// 选角页的构建号与新版本提示。地址为 3.3.94012 原映像偏移。
+// 选角页的构建号与新版本提示。地址为 3.4.95035 原映像偏移。
 // 画面上的东西全是游戏自己的控件：布局覆盖层在主菜单面板（MainMenuPanel，选角页那一层）下加了七个（dm/ios/tools/touch_layout.py 的 _UPDATE）——
 //   TouchBuild 构建号（左下角常显）；TouchUpdNote + TouchUpdSmall 普通更新的一行字与小「更新」；
 //   TouchUpdBg / TouchUpdTitle / TouchUpdDesc / TouchUpdBig 建议立即更新的底板、红字标题、说明与大「更新」（「进入游戏」正上方）。
 // 布局里字是空的、按钮与底板在屏幕外；这里在游戏主线程上写字、把要显示的挪回原位。没有这些控件（Mac 宿主跑原版布局）或没人调 dm_update_init = 什么都不做。
 // 两个「更新」按钮发 PanelManager:ClosePanel:TouchUpdate，这里收到后转给外壳登记的回调（iOS：交系统打开安装链接，dm/ios/Sources/dm_update.m）。
 // 联网、比新旧、一天一次都在外壳那边；这里只认 dm_update_offer 给的结果。
-// Build number and new version notice on the character select page. Addresses are offsets in the 3.3.94012 original image.
+// Build number and new version notice on the character select page. Addresses are offsets in the 3.4.95035 original image.
 // Everything on screen is the game's own widgets: the layout overlay adds seven under the main menu panel (MainMenuPanel, the character select page layer) (_UPDATE in dm/ios/tools/touch_layout.py) -
 //   TouchBuild build number (always shown at the bottom left); TouchUpdNote + TouchUpdSmall the one line of text and small 「更新」(Update) for an ordinary update;
 //   TouchUpdBg / TouchUpdTitle / TouchUpdDesc / TouchUpdBig the backplate, red title, description and large 「更新」(Update) for a recommended immediate update (right above 「进入游戏」(Play)).
@@ -75,15 +75,15 @@ void dm_update_pump(void) {   // 取手柄处每帧调（游戏主线程） | Ca
     // 手柄模式（原版手柄主菜单，没有光标点不了按钮）：有新版本提示、人停在主菜单（选角列表没开、没在建角）时，Y = 更新；「Y 更新」写在提示字那一行末尾（原版主菜单的提示条每帧由它自己重建，加进去的条目留不住）
     // Controller mode (the original controller main menu, which has no cursor to tap buttons with): when there is a new version notice and the player is on the main menu (character list not open, not creating a character), Y = update; "Y Update" is written at the end of the hint text line (the original main menu's legend is rebuilt by itself every frame, so an entry added to it does not stay)
     { int dm_padmode_current(void), dm_padmode_busy(void); uint64_t dm_padmode_page_keys(uint64_t);
-      uint8_t *pb = tb(); uint64_t pr = pb ? *(uint64_t *)(pb + 0x2f05458) : 0; int have; pthread_mutex_lock(&g_mu); have = g_offer.build > 0; pthread_mutex_unlock(&g_mu);
+      uint8_t *pb = tb(); uint64_t pr = pb ? *(uint64_t *)(pb + 0x2f0c458) : 0; int have; pthread_mutex_lock(&g_mu); have = g_offer.build > 0; pthread_mutex_unlock(&g_mu);
       if (have && pr && dm_padmode_current() && !dm_padmode_busy()) { uint64_t mm = find(pr, "MainMenuPanel", 0), lg = mm ? find(mm, "MainMenuLegend", 0) : 0, cs = find(pr, "CharacterSelectPanel", 0), cc = find(pr, "CharacterCreatePanel", 0), st = find(pr, "SettingsPanel", 0);
           if (mm && *(uint8_t *)(mm + 0x50) && lg && find(mm, "TouchBuild", 0) && !(cs && *(uint8_t *)(cs + 0x50)) && !(cc && *(uint8_t *)(cc + 0x50)) && !(st && *(uint8_t *)(st + 0x50))) {
               if (dm_padmode_page_keys(0x8) & 0x8) { LOG("更新：手柄主菜单按了 Y（更新）"); if (g_on_click) g_on_click(); } } } }
     if (atomic_exchange(&g_fg, 0)) {   // 选角列表面板在且显示着（可见位 +0x50）、构建号控件也在 = 人停在选角页 | Character select list panel present and shown (visible bit +0x50) and the build number widget also present = the user is sitting on the character select page
-        uint8_t *fb = tb(); uint64_t fr = fb ? *(uint64_t *)(fb + 0x2f05458) : 0, fm = fr ? find(fr, "MainMenuPanel", 0) : 0, fl = fr ? find(fr, "CharacterSelectPanel", 0) : 0;
+        uint8_t *fb = tb(); uint64_t fr = fb ? *(uint64_t *)(fb + 0x2f0c458) : 0, fm = fr ? find(fr, "MainMenuPanel", 0) : 0, fl = fr ? find(fr, "CharacterSelectPanel", 0) : 0;
         if (fm && find(fm, "TouchBuild", 0) && fl && *(uint8_t *)(fl + 0x50)) { atomic_store(&g_appear, 1); atomic_store(&g_dirty, 30); LOG("更新：回到前台时停在选角页，重查一次新版本"); } }
     int left = atomic_load(&g_dirty); if (left <= 0) return;
-    uint8_t *b = tb(); uint64_t root = b ? *(uint64_t *)(b + 0x2f05458) : 0, mm = root ? find(root, "MainMenuPanel", 0) : 0, bw = mm ? find(mm, "TouchBuild", 0) : 0;
+    uint8_t *b = tb(); uint64_t root = b ? *(uint64_t *)(b + 0x2f0c458) : 0, mm = root ? find(root, "MainMenuPanel", 0) : 0, bw = mm ? find(mm, "TouchBuild", 0) : 0;
     if (!bw) return;   // 主菜单面板还没建（或跑的是没有这些控件的布局）：留着，建好那帧再写 | Main menu panel not built yet (or running a layout without these widgets): keep it, and write on the frame it is built
     if (atomic_exchange(&g_appear, 0) && g_on_select) g_on_select();   // 外壳这时给左安全区、查一次新版本 | At this point the shell supplies the left safe area and checks once for a new version
     if (atomic_load(&g_safe_l) < 0) return;
@@ -95,7 +95,7 @@ void dm_update_pump(void) {   // 取手柄处每帧调（游戏主线程） | Ca
     // 这份控件在布局里不带锚点（touch_layout.pad_mainmenu），位置全由这里按屏宽（布局单位：2160 = 屏高）算
     // Controller mode (the original controller main menu): the bottom left holds the original button ribbon and legend, so these two lines go to the top right instead, right-aligned. The original controller main menu panel's rectangle is 0×0 (nothing to compute an anchor from),
     // so these widgets carry no anchor in the layout (touch_layout.pad_mainmenu), and their position is computed entirely here from the screen width (layout units: 2160 = screen height)
-    int vw = *(int32_t *)(b + 0x211da38), vh = *(int32_t *)(b + 0x211da3c), xr = vh > 0 ? (int)((long)vw * 2160 / vh) : 3840;
+    int vw = *(int32_t *)(b + 0x2124af8), vh = *(int32_t *)(b + 0x2124afc), xr = vh > 0 ? (int)((long)vw * 2160 / vh) : 3840;
     if (pad) place(bw, xr - 420 - bx, 60); else place(bw, bx, 2046);
   // 触屏：左下角那行，离屏幕左边 79 单位，有安全区时贴安全线内 6 单位
   // Touch: the line at the bottom left, 79 units from the left edge of the screen, or 6 units inside the safe line when there is a safe area
@@ -126,20 +126,20 @@ void dm_update_pump(void) {   // 取手柄处每帧调（游戏主线程） | Ca
 // Same conditions as the Y key: an ordinary update hint exists, the main menu panel is showing, and character selection / creation / settings are not open. Called on the game main thread (where touch_mac.c reads the gamepad); nx / ny = normalised picture coordinates. Returns 1 = hit and handled
 int dm_update_click_at(float nx, float ny) {
     if (g_own < 0) return 0; int have, dm_padmode_busy(void); pthread_mutex_lock(&g_mu); have = g_offer.build > 0 && !g_offer.urgent; pthread_mutex_unlock(&g_mu);
-    uint8_t *b = tb(); uint64_t pr = b ? *(uint64_t *)(b + 0x2f05458) : 0; if (!have || !pr || dm_padmode_busy()) return 0;   // 不另判是不是手柄版：只有 Mac App 会初始化更新提示（g_own ≥ 0），它一直是手柄版 | no separate check for the gamepad layout: only the Mac App initialises the update hint (g_own >= 0), and it is always the gamepad layout
+    uint8_t *b = tb(); uint64_t pr = b ? *(uint64_t *)(b + 0x2f0c458) : 0; if (!have || !pr || dm_padmode_busy()) return 0;   // 不另判是不是手柄版：只有 Mac App 会初始化更新提示（g_own ≥ 0），它一直是手柄版 | no separate check for the gamepad layout: only the Mac App initialises the update hint (g_own >= 0), and it is always the gamepad layout
     uint64_t mm = find(pr, "MainMenuPanel", 0), cs = find(pr, "CharacterSelectPanel", 0), cc = find(pr, "CharacterCreatePanel", 0), st = find(pr, "SettingsPanel", 0);
     if (!mm || !*(uint8_t *)(mm + 0x50) || !find(mm, "TouchBuild", 0) || (cs && *(uint8_t *)(cs + 0x50)) || (cc && *(uint8_t *)(cc + 0x50)) || (st && *(uint8_t *)(st + 0x50))) return 0;
-    int vw = *(int32_t *)(b + 0x211da38), vh = *(int32_t *)(b + 0x211da3c), xr = vh > 0 ? (int)((long)vw * 2160 / vh) : 3840, sl = atomic_load(&g_safe_l), bx = sl + 6 > 79 ? sl + 6 : 79;
+    int vw = *(int32_t *)(b + 0x2124af8), vh = *(int32_t *)(b + 0x2124afc), xr = vh > 0 ? (int)((long)vw * 2160 / vh) : 3840, sl = atomic_load(&g_safe_l), bx = sl + 6 > 79 ? sl + 6 : 79;
     float x = nx * xr, y = ny * 2160; if (x < xr - 1400 - bx || x > xr - bx + 20 || y < 100 || y > 230) return 0;
     LOG("更新：鼠标点了主菜单的新版本提示"); if (g_on_click) g_on_click(); return 1;
 }
 #endif
-// 文字框（TextBoxWidget，虚表 main+0x20ba4c8）设文本 = 游戏自己到处内联的两步（如 0x38f5bc–0x38f5cc、0x3d8480–0x3d849c）：
-// 字符串赋值 0x136e5c(控件+0x88, 字节, 字节数)，再 0xadc434(控件) 刷新省略号截断串。绘制每帧现取 +0x88 现量现画，不用另调重排。不是文字框就不动
-// Setting text on a text box (TextBoxWidget, vtable main+0x20ba4c8) = the two steps the game itself inlines everywhere (e.g. 0x38f5bc-0x38f5cc, 0x3d8480–0x3d849c):
-// string assign 0x136e5c(widget+0x88, bytes, byte count), then 0xadc434(widget) to refresh the ellipsis-truncated string. Drawing fetches +0x88, measures and draws fresh every frame, so no separate re-layout call is needed. If it is not a text box, leave it alone
+// 文字框（TextBoxWidget，虚表 main+0x20c1558）设文本 = 游戏自己到处内联的两步（如 0x38f5bc–0x38f5cc、0x3d8480–0x3d849c）：
+// 字符串赋值 0x136e5c(控件+0x88, 字节, 字节数)，再 0xae18a4(控件) 刷新省略号截断串。绘制每帧现取 +0x88 现量现画，不用另调重排。不是文字框就不动
+// Setting text on a text box (TextBoxWidget, vtable main+0x20c1558) = the two steps the game itself inlines everywhere (e.g. 0x38f5bc-0x38f5cc, 0x3d8480–0x3d849c):
+// string assign 0x136e5c(widget+0x88, bytes, byte count), then 0xae18a4(widget) to refresh the ellipsis-truncated string. Drawing fetches +0x88, measures and draws fresh every frame, so no separate re-layout call is needed. If it is not a text box, leave it alone
 static void set_text(uint8_t *b, uint64_t w, const char *s) {
-    if (*(uint64_t *)w - (uint64_t)(uintptr_t)b != 0x20ba4c8) return;
+    if (*(uint64_t *)w - (uint64_t)(uintptr_t)b != 0x20c1558) return;
     size_t n = strlen(s); if (*(uint64_t *)(w + 0x90) == n && !memcmp(*(const char **)(w + 0x88), s, n)) return;
-    ((void *(*)(uint64_t, const char *, uint64_t))(b + 0x136e5c))(w + 0x88, s, n); ((void (*)(uint64_t))(b + 0xadc434))(w);
+    ((void *(*)(uint64_t, const char *, uint64_t))(b + 0x136e5c))(w + 0x88, s, n); ((void (*)(uint64_t))(b + 0xae18a4))(w);
 }

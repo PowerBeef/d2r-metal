@@ -18,7 +18,7 @@ class ProfileTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='dbprofile ')
         root = Path(self.tmp.name)
-        nso = root / 'data/switch/3.3.94012/Update/ExeFS/main'
+        nso = root / 'data/switch/3.4.95035/Update/ExeFS/main'
         nso.parent.mkdir(parents=True)
         nso.write_bytes(b'NSO0' + bytes(0x3c) + bytes(range(32)) + bytes(64))
         (root / 're/export').mkdir(parents=True)

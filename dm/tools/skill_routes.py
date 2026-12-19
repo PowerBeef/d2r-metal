@@ -20,7 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')
-ROMFS_DATA = os.path.join(DM_ROOT, 'data', 'switch', '3.3.94012', 'Update', 'RomFS', 'data')
+ROMFS_DATA = os.path.join(DM_ROOT, 'data', 'switch', '3.4.95035', 'Update', 'RomFS', 'data')
 # class code -> the figure's widget name on the character creation screen
 CLASSES = {'ama': 'Amazon', 'sor': 'Sorceress', 'nec': 'Necromancer', 'pal': 'Paladin', 'bar': 'Barbarian', 'dru': 'Druid', 'ass': 'Assassin', 'war': 'Warlock'}
 CODES = {'ama': 0, 'sor': 1, 'nec': 2, 'pal': 3, 'bar': 4, 'dru': 5, 'ass': 6, 'war': 7}   # the game's class numbers, as the skill switch's log line prints them

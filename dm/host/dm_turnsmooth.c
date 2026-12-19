@@ -3,15 +3,15 @@
 // 原版客户端每个渲染帧把全部单位的路径坐标按「距上一逻辑拍的时间」原地向前外推（主循环 main+0x2c28e8 → 0x461f10），画完帧尾恢复。
 // 跑动中急转向时，逻辑在那一拍直接按新方向走，之前沿旧方向多推出去的那段被一帧收回：60 帧下转 90° 那一帧画面倒退约 6 像素、
 // 掉头那一帧走平时 2.5 帧的量（镜头直接读这份坐标，所以是整个画面跳一下）。原版自带一套「位置误差平滑」（路径 +0x2a8 / +0x2ac 的浮点误差
-// 每帧加回坐标、在走的单位每拍线性收 0.16 格，0x463f40 → 0x5a1810），但只在起步 / 停步时算误差（0x4639c0，排在逻辑拍循环之前），转向接不住。
-// 这里在误差平滑函数入口（观测门 OBS_ERR_SMOOTH，main+0x463f40：外推刚做完、误差还没加）给本地玩家补上转向那一帧的误差：
+// 每帧加回坐标、在走的单位每拍线性收 0.16 格，0x464f10 → 0x5a1810），但只在起步 / 停步时算误差（0x4639c0，排在逻辑拍循环之前），转向接不住。
+// 这里在误差平滑函数入口（观测门 OBS_ERR_SMOOTH，main+0x464f10：外推刚做完、误差还没加）给本地玩家补上转向那一帧的误差：
 //   误差 +=（旧方向 − 新方向）× 每拍位移 × 上一帧外推的拍比例（正是被收回的那段），每轴夹 ±0.4 格（原版同一个上限），之后由原版逐帧衰减。
 // 只在「上一帧与这一帧都在走、方向转过了 TURN_COS 对应的角度」那一帧写一次；转向同时停下的帧不写（原版只在单位在走时衰减，停着写会冻成静止偏移）。
 // 逻辑位置、发包、存档都不受影响：改的是外推后的显示坐标上的误差量，帧尾原版照常恢复真值。
 // 缺省开；测试开关 DM_TURN_SMOOTH=0 关（改前改后对照用）、=2 挂门只看不写，DM_TEST_TURN_LOG=1 每次补误差 / 停步各记一行，DM_TEST_TURN_TRACE=1 每帧记一行外推坐标与误差（dm/ios/tools/turn_trace.py 出逐帧位移表）。产物没有这个门（r42 之前）就不处理。
 //
 // 手柄转身手感（本地玩家，看 Mac 上的对比片定的：「去掉并配 360」，真机未看）：
-// 3D 模型的朝向由模型朝向组件每帧更新（main+0x9da5b0，观测门 OBS_MODEL_YAW），参数是组件实例里的浮点。原版手柄跑动中掉头（朝向差超过 +0x38 = 100°）
+// 3D 模型的朝向由模型朝向组件每帧更新（main+0x9df980，观测门 OBS_MODEL_YAW），参数是组件实例里的浮点。原版手柄跑动中掉头（朝向差超过 +0x38 = 100°）
 // 会切到一段「原地转身」动画：身体先压低蹬地再转过来，画面约 12 帧（60 帧），这期间逻辑位置已经在往回走——看着像倒着滑一下；
 // 转 90° 走限速跟随，转速 = 下限 + 剩余角度 ÷ 180 ×（上限 − 下限），手柄下限 +0x10 / +0x18 = 180 度 / 秒，约 14 帧。
 // 这里对本地玩家：手柄门限抬到 YAW_TURN_OFF（不再播那段动画，掉头也走限速跟随、朝向单调转过去），手柄两组下限取 max(原值, YAW_PAD_MIN)。
@@ -22,14 +22,14 @@
 // On every rendered frame the original client extrapolates the path coordinates of all units forward in place by "the time since the last logic tick" (main loop main+0x2c28e8 -> 0x461f10) and restores them at the end of the frame.
 // On a sharp turn while running, the logic moves along the new direction on that tick, and the part pushed out along the old direction is taken back within one frame: at 60 fps the picture steps back about 6 pixels on the frame of a 90-degree turn,
 // and on the frame of a U-turn it moves as much as 2.5 normal frames (the camera reads these coordinates directly, so the whole picture jumps). The original has its own "position error smoothing" (float errors at path +0x2a8 / +0x2ac,
-// added back to the coordinates every frame and reduced linearly by 0.16 tiles per tick while the unit is walking, 0x463f40 -> 0x5a1810), but it computes the error only when starting / stopping (0x4639c0, placed before the logic tick loop), so turns are not covered.
-// Here, at the entry of the error-smoothing function (observation gate OBS_ERR_SMOOTH, main+0x463f40: extrapolation just done, error not yet added), the error of the turning frame is supplied for the local player:
+// added back to the coordinates every frame and reduced linearly by 0.16 tiles per tick while the unit is walking, 0x464f10 -> 0x5a1810), but it computes the error only when starting / stopping (0x4639c0, placed before the logic tick loop), so turns are not covered.
+// Here, at the entry of the error-smoothing function (observation gate OBS_ERR_SMOOTH, main+0x464f10: extrapolation just done, error not yet added), the error of the turning frame is supplied for the local player:
 //   error += (old direction - new direction) x displacement per tick x the tick fraction extrapolated in the previous frame (exactly the part taken back), clamped to +-0.4 tiles per axis (the same limit as the original), and then decayed frame by frame by the original.
 // Written once, only on the frame where "the previous frame and this frame are both walking and the direction has turned past the angle of TURN_COS"; frames that turn and stop at the same time are not written (the original decays only while the unit walks, so writing while stopped would freeze into a static offset).
 // Logical position, packets and saves are unaffected: what changes is the error on the displayed coordinates after extrapolation, and the original restores the true values at the end of the frame as usual.
 // On by default; test switch DM_TURN_SMOOTH=0 turns it off (for before / after comparison), =2 hooks the gate but only observes, DM_TEST_TURN_LOG=1 logs one line per supplied error / per stop, DM_TEST_TURN_TRACE=1 logs one line per frame with the extrapolated coordinates and the error (dm/ios/tools/turn_trace.py prints a per-frame displacement table). Build outputs without this gate (before r42) are left alone.
 // Gamepad turning feel (local player; decided from a side-by-side clip on a Mac, not looked at on a device):
-// The facing of the 3D model is updated every frame by the model facing component (main+0x9da5b0, observation gate OBS_MODEL_YAW); the parameters are floats in the component instance. In the original, a U-turn while running with a gamepad (facing difference above +0x38 = 100 degrees)
+// The facing of the 3D model is updated every frame by the model facing component (main+0x9df980, observation gate OBS_MODEL_YAW); the parameters are floats in the component instance. In the original, a U-turn while running with a gamepad (facing difference above +0x38 = 100 degrees)
 // switches to a "turn in place" animation: the body crouches, pushes off and then turns around, about 12 frames on screen (at 60 fps), while the logical position is already heading back - it looks like sliding backwards for a moment;
 // a 90-degree turn uses rate-limited following, turning speed = minimum + remaining angle / 180 x (maximum - minimum), with the gamepad minimum +0x10 / +0x18 = 180 degrees / second, about 14 frames.
 // Here, for the local player: the gamepad threshold is raised to YAW_TURN_OFF (that animation no longer plays; a U-turn also uses rate-limited following and the facing turns monotonically), and the two gamepad minimums become max(original, YAW_PAD_MIN).
@@ -51,11 +51,11 @@
 static uint8_t *g_b; static int g_log, g_dry, g_trace; static float g_yaw_min; static int g_yaw_trace, g_yaw_stat, g_yaw_native; static struct { unsigned off; float v; } g_set[8]; static int g_nset;
 static struct { uint64_t path; int ok, moving; int32_t x, y, dx, dy; float tau; double per_tick; } g_p;
 
-static uint64_t local_player(void) { return ((uint64_t (*)(uint32_t))(g_b + 0x45f9d0))(*(uint32_t *)(uintptr_t)(g_b + 0x2d20e4c)); }
+static uint64_t local_player(void) { return ((uint64_t (*)(uint32_t))(g_b + 0x4609a0))(*(uint32_t *)(uintptr_t)(g_b + 0x2d27e4c)); }
 
 static void ts_obs(const uint64_t *regs) {
     float frame = *(const float *)(const void *)&regs[32];   /* s0 = 本帧帧长折成的拍数（不出拍的帧是 0） | s0 = this frame's length expressed in ticks (0 on frames that produce no tick) */
-    uint64_t G = *(uint64_t *)(uintptr_t)(g_b + 0x2d20b80); float tau = G ? (float)(*(uint32_t *)(uintptr_t)(G + 8) - *(uint32_t *)(uintptr_t)(G + 0xc)) / 40.0f : 0;   /* 这一帧外推用的拍比例 | the tick fraction used for extrapolation in this frame */
+    uint64_t G = *(uint64_t *)(uintptr_t)(g_b + 0x2d27b80); float tau = G ? (float)(*(uint32_t *)(uintptr_t)(G + 8) - *(uint32_t *)(uintptr_t)(G + 0xc)) / 40.0f : 0;   /* 这一帧外推用的拍比例 | the tick fraction used for extrapolation in this frame */
     uint64_t pl = local_player(), pp = pl ? *(uint64_t *)(uintptr_t)(pl + 0x38) : 0;
     if (!G || !pp || !*(uint8_t *)(uintptr_t)(pp + 0x260)) { g_p.ok = 0; return; }
     int32_t x = *(int32_t *)(uintptr_t)pp, y = *(int32_t *)(uintptr_t)(pp + 4), dx, dy; memcpy(&dx, (void *)(uintptr_t)(pp + 0x8e), 4); memcpy(&dy, (void *)(uintptr_t)(pp + 0x92), 4);

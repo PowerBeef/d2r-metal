@@ -21,12 +21,12 @@ static int checks, fails;
 static uint64_t ptr(void *p) { return (uint64_t)(uintptr_t)p; }
 static uint64_t pressed(void) { return atomic_exchange(&g_alone_mask, 0); }
 int main(void) {
-    unsigned char *base = calloc(1, 0x2f05460); if (!base) return 2;
+    unsigned char *base = calloc(1, 0x2f0c460); if (!base) return 2;
     g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = base; module_t *m = &g_mod[0];
     static _Alignas(8) unsigned char root[128], am[160]; static uint64_t child;
-    child = ptr(am); *(uint64_t *)am = ptr(base) + 0x20c58a0; *(const char **)(am + 8) = "AutoMap";
+    child = ptr(am); *(uint64_t *)am = ptr(base) + 0x20cc930; *(const char **)(am + 8) = "AutoMap";
     *(uint64_t *)(root + 0x58) = ptr(&child); *(uint64_t *)(root + 0x60) = 1;
-    int32_t *cfg = (int32_t *)(base + 0x2d479f4), *mini = (int32_t *)(base + 0x2d5c748), *open_on_load = (int32_t *)(base + 0x2d485b4);
+    int32_t *cfg = (int32_t *)(base + 0x2d4e9f4), *mini = (int32_t *)(base + 0x2d63748), *open_on_load = (int32_t *)(base + 0x2d4f5b4);
 
     // In a run with Automap Size at Full Screen, already shown full screen: nothing to switch
     *cfg = 0; *mini = 0; am[0x50] = 1; ui_map_pump(m, ptr(root));

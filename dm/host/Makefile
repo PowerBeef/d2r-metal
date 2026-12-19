@@ -102,16 +102,16 @@ LIBDEFLATE=../third_party/libdeflate/lib/deflate_decompress.c ../third_party/lib
 .DEFAULT_GOAL := dmhost   # 下面先写了表头生成规则，缺省目标要明说（否则 make 只生成表头、不编宿主） | The header generation rules are written first below, so the default goal must be stated explicitly (otherwise make only generates the headers and does not build the host)
 print-macos-min:
 	@echo $(MACOS_MIN)
-# 由原版表生成的头文件：不进仓库，构建时从玩家自己的游戏文件（Switch 版 3.3.94012 的 Update/RomFS）生成；路径用环境变量 DM_ROMFS_SRC 指定
-# Headers generated from the original game's tables: not checked into the repository, generated at build time from the player's own game files (Update/RomFS of Switch version 3.3.94012); the path is given by the environment variable DM_ROMFS_SRC
-ROMFS?=$(or $(DM_ROMFS_SRC),$(DM_ROOT)/data/switch/3.3.94012/Update/RomFS)
+# 由原版表生成的头文件：不进仓库，构建时从玩家自己的游戏文件（Switch 版 3.4.95035 的 Update/RomFS）生成；路径用环境变量 DM_ROMFS_SRC 指定
+# Headers generated from the original game's tables: not checked into the repository, generated at build time from the player's own game files (Update/RomFS of Switch version 3.4.95035); the path is given by the environment variable DM_ROMFS_SRC
+ROMFS?=$(or $(DM_ROMFS_SRC),$(DM_ROOT)/data/switch/3.4.95035/Update/RomFS)
 GENH=dm_hud_exp.h
 # The Mac host reads the same table at start (dm_tables.h) instead of compiling it in, so it builds without the game's files and can be shipped
 # (dm/tools/install.py generates it on the player's Mac). It is made next to dmhost when the game files are here; the iOS app keeps the header
 TABLES=tables/hud_exp.tsv
 # Make's wildcard splits a path at spaces and can match just its first directory.
 HAVE_ROMFS:=$(shell test -f "$(ROMFS)/data/build_manifest.psv" && echo yes)
-NEED_ROMFS=@test -f "$(ROMFS)/data/build_manifest.psv" || { echo "🔴 没找到游戏文件：$(ROMFS)/data/build_manifest.psv。把 Switch 版 3.3.94012 的 Update/RomFS 放到这里，或用环境变量 DM_ROMFS_SRC 指过去（见 dm/README.md「从你的游戏文件生成资源」）"; exit 1; }
+NEED_ROMFS=@test -f "$(ROMFS)/data/build_manifest.psv" || { echo "🔴 没找到游戏文件：$(ROMFS)/data/build_manifest.psv。把 Switch 版 3.4.95035 的 Update/RomFS 放到这里，或用环境变量 DM_ROMFS_SRC 指过去（见 dm/README.md「从你的游戏文件生成资源」）"; exit 1; }
 dm_hud_exp.h: ../ios/tools/gen_hud_exp.py ../ios/tools/romfs_art.py
 	$(NEED_ROMFS)
 	python3 ../ios/tools/gen_hud_exp.py "$(ROMFS)" > $@.tmp && mv $@.tmp $@
@@ -127,7 +127,7 @@ HOST_SOURCES = $(SRC) $(GFX) $(LIBDEFLATE)
 compdb:
 	@python3 ../tools/compdb.py "$$(xcrun --find clang)" -isysroot "$$(xcrun --sdk macosx --show-sdk-path)" $(HOST_FLAGS) -- $(HOST_SOURCES)
 
-dmhost: $(SRC) $(GFX) $(LIBDEFLATE) dm.h hle.h dm_input.h dm_s3lv.h dm_screen_mac.h dm_gpuheap.h dm_geom.h front.h touch_mac.h dm_cursor.h dm_movie_decode.h dm_i18n_tab.h app_mac_overlay.h ../ios/Sources/dm_touch_controls.[ch] ../ios/Sources/dm_vkbd.h ../ios/Sources/dm_vkbd_ui.h $(GFX_H) dm_tables.h | $(if $(HAVE_ROMFS),$(TABLES))
+dmhost: $(SRC) $(GFX) $(LIBDEFLATE) dm.h hle.h dm_renderer_layout.h dm_input.h dm_s3lv.h dm_screen_mac.h dm_gpuheap.h dm_geom.h front.h touch_mac.h dm_cursor.h dm_movie_decode.h dm_i18n_tab.h app_mac_overlay.h ../ios/Sources/dm_touch_controls.[ch] ../ios/Sources/dm_vkbd.h ../ios/Sources/dm_vkbd_ui.h $(GFX_H) dm_tables.h | $(if $(HAVE_ROMFS),$(TABLES))
 	clang $(HOST_FLAGS) -o $@ $(HOST_SOURCES) $(MOVIE_LIBS) -framework Cocoa -framework QuartzCore -framework Metal -framework MetalFX -framework AudioToolbox -framework CoreAudio -framework ImageIO -framework UniformTypeIdentifiers -framework GameController -framework Network -framework IOKit
 # 消毒器版宿主（调试用，不在缺省目标里）：make dmhost_asan（地址 + 未定义行为）/ dmhost_ubsan / dmhost_tsan；只插桩宿主代码，游戏程序不插桩。
 # 场景运行器经 SCN_DMHOST 用它：SCN_DMHOST=dm/host/dmhost_asan python3 dm/tools/scenario.py run …（dm/verify/debugging.md）
@@ -138,5 +138,5 @@ dmhost: $(SRC) $(GFX) $(LIBDEFLATE) dm.h hle.h dm_input.h dm_s3lv.h dm_screen_ma
 SAN_asan=-fsanitize=address,undefined -mllvm -asan-stack=0
 SAN_ubsan=-fsanitize=undefined
 SAN_tsan=-fsanitize=thread
-dmhost_asan dmhost_ubsan dmhost_tsan: $(SRC) $(GFX) $(LIBDEFLATE) dm.h hle.h dm_input.h dm_s3lv.h dm_screen_mac.h dm_gpuheap.h dm_geom.h front.h touch_mac.h dm_cursor.h dm_movie_decode.h dm_i18n_tab.h app_mac_overlay.h ../ios/Sources/dm_touch_controls.[ch] ../ios/Sources/dm_vkbd.h ../ios/Sources/dm_vkbd_ui.h $(GFX_H) dm_tables.h | $(if $(HAVE_ROMFS),$(TABLES))
+dmhost_asan dmhost_ubsan dmhost_tsan: $(SRC) $(GFX) $(LIBDEFLATE) dm.h hle.h dm_renderer_layout.h dm_input.h dm_s3lv.h dm_screen_mac.h dm_gpuheap.h dm_geom.h front.h touch_mac.h dm_cursor.h dm_movie_decode.h dm_i18n_tab.h app_mac_overlay.h ../ios/Sources/dm_touch_controls.[ch] ../ios/Sources/dm_vkbd.h ../ios/Sources/dm_vkbd_ui.h $(GFX_H) dm_tables.h | $(if $(HAVE_ROMFS),$(TABLES))
 	clang $(CFLAGS) $(SAN_$(@:dmhost_%=%)) -fno-omit-frame-pointer -I. -I../gfx/nvn/include -fobjc-arc -o $@ $(SRC) $(GFX) $(LIBDEFLATE) $(MOVIE_LIBS) -framework Cocoa -framework QuartzCore -framework Metal -framework MetalFX -framework AudioToolbox -framework CoreAudio -framework ImageIO -framework UniformTypeIdentifiers -framework GameController -framework Network -framework IOKit

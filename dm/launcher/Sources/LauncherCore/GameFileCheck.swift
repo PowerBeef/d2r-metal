@@ -7,7 +7,7 @@ import Foundation
 /// Unpacking checks everything again by content (dm/tools/extract_game.sh, dm/tools/install.py).
 public enum GameFileCheck {
     /// The game update for this build, independent of the launcher's release number.
-    public static let requiredUpdate = "1.0.34.0"
+    public static let requiredUpdate = "1.0.35.0"
     public enum Verdict: Equatable, Sendable {
         case ok(String)          // the right file; what was recognized
         case note(String)        // usable, with something to know (checked again while unpacking)
@@ -16,7 +16,7 @@ public enum GameFileCheck {
     }
 
     static let base: UInt64 = 0x0100_7260_1435_2000      // the game's title id; the update is base | 0x800, add-ons (base & ~0xFFF) + 0x1000 + n
-    static let mainSHA256 = "55fd909bb7230b002357e5b0d8499c11f06888f345c49e69eb4734df44a27d0e"   // ExeFS/main of 1.0.34.0, as in setup.sh
+    static let mainSHA256 = "bfe6f4d733ca56b9ca52fdda108f33284337b63d8490d166acc06d63aa2b4b5a"   // ExeFS/main of 1.0.35.0, as in setup.sh
 
     // MARK: packages
 
@@ -29,8 +29,8 @@ public enum GameFileCheck {
             // A filename can warn early, but only the extracted program identifies the build.
             if expected == .update, case .ok = verdict {
                 let name = url.lastPathComponent.lowercased()
-                if name.contains("[v2293760]") || name.contains("1.0.35.0") {
-                    return .note("Update labeled 1.0.35.0. This port requires 1.0.34.0. Installation checks the program files.")
+                if name.contains("[v2228224]") || name.contains("1.0.34.0") {
+                    return .note("Update labeled 1.0.34.0. This port requires 1.0.35.0. Installation checks the program files.")
                 }
             }
             return verdict
@@ -98,14 +98,14 @@ public enum GameFileCheck {
 
     public static func folder(_ url: URL) -> Verdict {
         let fm = FileManager.default
-        let candidates = [url, url.appendingPathComponent("Update"), url.appendingPathComponent("data/switch/3.3.94012/Update")]
+        let candidates = [url, url.appendingPathComponent("Update"), url.appendingPathComponent("data/switch/3.4.95035/Update")]
         guard let root = candidates.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("ExeFS/main").path) }) else {
             return .wrong("No ExeFS/main here (choose the folder that holds ExeFS and RomFS)")
         }
         for name in ["sdk", "subsdk0"] where !fm.fileExists(atPath: root.appendingPathComponent("ExeFS/\(name)").path) { return .wrong("ExeFS/\(name) is missing") }
         guard fm.fileExists(atPath: root.appendingPathComponent("RomFS/data/build_manifest.psv").path) else { return .wrong("RomFS/data/build_manifest.psv is missing") }
         guard let sum = try? sha256(root.appendingPathComponent("ExeFS/main")) else { return .wrong("Can't read ExeFS/main") }
-        return sum == mainSHA256 ? .ok("Version 1.0.34.0, extracted") : .wrong("ExeFS/main is not from version 1.0.34.0")
+        return sum == mainSHA256 ? .ok("Version 1.0.35.0, extracted") : .wrong("ExeFS/main is not from version 1.0.35.0")
     }
 
     static func sha256(_ file: URL) throws -> String {

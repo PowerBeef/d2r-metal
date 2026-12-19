@@ -6,6 +6,7 @@
 // Environment switches: DM_OPMODE=0 handheld / 1 console (default 1, corresponding to the console-mode render profile); DM_LANG=language code (default zh-Hans).
 #include "dm_cursor.h"
 #include "hle.h"
+#include "dm_renderer_layout.h"
 #include "dm_uiscreen.h"
 
 // The operation mode is runtime state (changed at run time only by DM_OE_SCRIPT test scripts and the unit test t_oe): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
@@ -128,11 +129,11 @@ HLE_FORCE("_ZN2nn2oe20SetFocusHandlingModeENS0_17FocusHandlingModeE", "前后台
 
 // Notification: returns bool (w0); the host has no system notifications
 // ---------- 3D internal render scale ----------
-// The game has a built-in static 3D render scale: renderer object (global pointer [main+0x31e0848]) member +0x66a4 (float, always 1.0 in the original game).
-// The resolution-change function main+0x8582f0(output width, output height) -> main+0x1627ef0 rebuilds the 3D targets at "scale x output size"
-// (+0xee78 / +0xee7c), while the UI layer and Final Result are still built at the output size (+0xee88 / +0xee8c), and at the end the game's own upscale
+// The game has a built-in static 3D render scale: renderer object (global pointer [main+0x31e7848]) member +0x66bc (float, always 1.0 in the original game).
+// The resolution-change function main+0x85b340(output width, output height) -> main+0x1627ef0 rebuilds the 3D targets at "scale x output size"
+// (+0xee98 / +0xee9c), while the UI layer and Final Result are still built at the output size (+0xeea8 / +0xeeac), and at the end the game's own upscale
 // shader ps_upsample_p (or MetalFX, nvn_mtl.m mfx3d_draw) scales back to the output size.
-// The startup flow does not call 0x8582f0, so it must be called once proactively; the call site must be where the game main thread fetches system
+// The startup flow does not call 0x85b340, so it must be called once proactively; the call site must be where the game main thread fetches system
 // notifications, the same context in which the game itself handles mode switches (calling it inside the present HLE self-deadlocks: the render lock is
 // already held by the present path).
 // The configured value: DM_3D_SCALE=0.5-1.0, else the 3D Resolution setting (dm_video.c), else 0.75 on phones and 1.0 on the Mac host. During the
@@ -363,26 +364,26 @@ static void scale3d_tick(void) {
     // At 100% the game has no upscale pass, and the temporal scaler (nvn_mv.inc) takes that pass's place: 99% is too small a step to see, and the scaler then antialiases
     if (want >= 1.0f && !dm_nvn_ruler_truth() && dm_video_temporal_active()) want = 0.99f;
     if (want == cur || !main || dm_nvn_frame_count() < 30) return;
-    uintptr_t renderer = *(uintptr_t *)(main->base + 0x31e0848); if (!renderer) return;
-    uint32_t ow = *(uint32_t *)(renderer + 0xee88), oh = *(uint32_t *)(renderer + 0xee8c); if (!ow || !oh) return;
+    uintptr_t renderer = *(uintptr_t *)(main->base + RENDERER_GLOBAL); if (!renderer) return;
+    uint32_t ow = *(uint32_t *)(renderer + RENDERER_OUTPUT_WIDTH), oh = *(uint32_t *)(renderer + RENDERER_OUTPUT_HEIGHT); if (!ow || !oh) return;
     { extern void mtl_rt_force_full(int) __attribute__((weak)); if (mtl_rt_force_full) mtl_rt_force_full(4); }   // 运行时外推：换比例前后几帧一律全画（主通道换尺寸那帧不能外推） | runtime extrapolation: the few frames before and after a scale change are all drawn in full (the frame where the main pass changes size cannot be extrapolated)
-    float *scale = (float *)(renderer + 0x66a4); dm_guest_write_prepare(scale, sizeof *scale); *scale = want;
-    ((void (*)(uint32_t, uint32_t))(main->base + 0x8582f0))(ow, oh);
+    float *scale = (float *)(renderer + RENDERER_SCALE); dm_guest_write_prepare(scale, sizeof *scale); *scale = want;
+    ((void (*)(uint32_t, uint32_t))(main->base + 0x85b340))(ow, oh);
     cur = want; atomic_store(&g_scale3d_cur, want);
-    LOG("3D 渲染比例 %.2f：3D 目标 %ux%u，输出 %ux%u（帧 %llu）", want, *(uint32_t *)(renderer + 0xee78), *(uint32_t *)(renderer + 0xee7c),
-        *(uint32_t *)(renderer + 0xee88), *(uint32_t *)(renderer + 0xee8c), (unsigned long long)dm_nvn_frame_count());
+    LOG("3D 渲染比例 %.2f：3D 目标 %ux%u，输出 %ux%u（帧 %llu）", want, *(uint32_t *)(renderer + RENDERER_RENDER_WIDTH), *(uint32_t *)(renderer + RENDERER_RENDER_HEIGHT),
+        *(uint32_t *)(renderer + RENDERER_OUTPUT_WIDTH), *(uint32_t *)(renderer + RENDERER_OUTPUT_HEIGHT), (unsigned long long)dm_nvn_frame_count());
     // One scale3d event per rebuild of the 3D targets (dm/verify/event_stream.md): from / to = the Frame Drops level of the last rebuild and of this one
     // (to = lv), r10 / r60 = the drop rates of the controller step this rebuild applies (s3_ev_rates; 0 with no step behind it: the boot rebuild,
     // a new 3D Resolution, Keep)
     { double r10, r60; s3_ev_rates(&r10, &r60);
       DM_EV("scale3d", "from:d to:d lv:d scale:f pct:u tw:u th:u ow:u oh:u r10:f r60:f", cur_lv, lv, lv, round(want * 1000) / 1000.0, (unsigned long long)lroundf(want * 100),
-            (unsigned long long)*(uint32_t *)(renderer + 0xee78), (unsigned long long)*(uint32_t *)(renderer + 0xee7c),
-            (unsigned long long)*(uint32_t *)(renderer + 0xee88), (unsigned long long)*(uint32_t *)(renderer + 0xee8c),
+            (unsigned long long)*(uint32_t *)(renderer + RENDERER_RENDER_WIDTH), (unsigned long long)*(uint32_t *)(renderer + RENDERER_RENDER_HEIGHT),
+            (unsigned long long)*(uint32_t *)(renderer + RENDERER_OUTPUT_WIDTH), (unsigned long long)*(uint32_t *)(renderer + RENDERER_OUTPUT_HEIGHT),
             round(r10 * 10) / 10.0, round(r60 * 10) / 10.0);
       cur_lv = lv; }
 }
-// Upscale sharpen (MFX-7): the game's own 3D upscale (ps_upsample_p, Standard upscaling below 100%) sharpens by the float renderer+0x6618. The game's
-// dynamic-resolution code (main+0x16640b4) raises it as the scale falls, but this host sets the scale itself through +0x66a4, so the field stayed at the
+// Upscale sharpen (MFX-7): the game's own 3D upscale (ps_upsample_p, Standard upscaling below 100%) sharpens by the float renderer+0x6630. The game's
+// dynamic-resolution code (main+0x16640b4) raises it as the scale falls, but this host sets the scale itself through +0x66bc, so the field stayed at the
 // 0.06 the game starts with. sharpen_tick writes the game's own rule for the 3D scale in use: 0.06 + 0.64 x (1 - scale), the extra part clamped at the
 // game's 2/3 floor (0.22 at 75%, 0.273 at 2/3 and below, 0.06 at 100%). It checks every tick, so a rewrite by the game is caught. MetalFX replaces that pass
 // and ignores the field. Chosen by the user on 2026-11-03 from a 75% screenshot pair; DM_UPSHARP=0 leaves the field to the game
@@ -393,15 +394,15 @@ static void sharpen_tick(void) {
     if (!on) return;
     if (!main) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i];
     if (!main || dm_nvn_frame_count() < 30) return;
-    uintptr_t renderer = *(uintptr_t *)(main->base + 0x31e0848); if (!renderer) return;
-    float *sh = (float *)(renderer + 0x6618), want = s3_sharpen(atomic_load(&g_scale3d_cur));
+    uintptr_t renderer = *(uintptr_t *)(main->base + RENDERER_GLOBAL); if (!renderer) return;
+    float *sh = (float *)(renderer + RENDERER_SHARPEN), want = s3_sharpen(atomic_load(&g_scale3d_cur));
     if (*sh == want) return;
     float was = *sh; dm_guest_write_prepare(sh, sizeof *sh); *sh = want;
     static float logged = -1; if (want != logged) { logged = want; LOG("upscale sharpen: %.3f -> %.3f for the 3D scale %.2f (frame %llu)", was, want, atomic_load(&g_scale3d_cur), (unsigned long long)dm_nvn_frame_count()); }
 }
-// Anti-aliasing mode: the game's own byte renderer+0x6614 (0 none / 1 FXAA / 2 SMAA / 3 SMAA T2x; the console config is 1). The scene setup (main+0x162f738)
+// Anti-aliasing mode: the game's own byte renderer+0x662c (0 none / 1 FXAA / 2 SMAA / 3 SMAA T2x; the console config is 1). The scene setup (main+0x162f738)
 // copies it into each frame's settings block, and the post-processing node (main+0x166e710) picks FXAA (1) or SMAA (>= 2) from it. The targets SMAA needs
-// (edges, blending weights, plus previous colour / depth / velocity and luma history for T2x) are created by the SMAA pass (main+0x16aa23c) on first use, so no
+// (edges, blending weights, plus previous colour / depth / velocity and luma history for T2x) are created by the SMAA pass (main+0x16b0adc) on first use, so no
 // rebuild call is needed. T2x needs a velocity target the console build never creates, so 3 (and the unused 4-5) crash inside the game: only 0-2 are ever written.
 // The picture setting (dm_video.c dm_video_aa_mode) always answers 1 or 2 on the CLI host, the Mac App and iOS, so the host always writes the byte; only
 // DM_AA_MODE=off leaves it to the game (or to a test's control-port mem write). DM_AA_MODE=0, 1 or 2 forces the mode; anything else is refused with a red line
@@ -416,14 +417,14 @@ static int aa_env_parse(const char *e) {
     if (!e[1] && *e >= '3' && *e <= '5') return AA_ENV_CRASH;
     return AA_ENV_BAD;
 }
-// The game stencils out the 3D under opaque interface pixels (renderer+0x66b4 set: ps_ui_stencil_p, main+0x16d8e0c), which leaves a black interface-shaped hole in the world. The world is
+// The game stencils out the 3D under opaque interface pixels (renderer+0x66cc set: ps_ui_stencil_p, main+0x16d8e0c), which leaves a black interface-shaped hole in the world. The world is
 // reprojected by the temporal scaler and warped by the frame interpolator, where that hole moves and shows past the interface's edge, so it is drawn whole with them
 static void ui_stencil_tick(void) {
     static module_t *main; static int saved = -1;
     if (!main) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i];
     if (!main || dm_nvn_frame_count() < 30) return;
-    uintptr_t renderer = *(uintptr_t *)(main->base + 0x31e0848); if (!renderer) return;
-    volatile uint8_t *f = (volatile uint8_t *)(renderer + 0x66b4); int want_off = dm_video_temporal_active();
+    uintptr_t renderer = *(uintptr_t *)(main->base + RENDERER_GLOBAL); if (!renderer) return;
+    volatile uint8_t *f = (volatile uint8_t *)(renderer + RENDERER_STENCIL); int want_off = dm_video_temporal_active();
     if (want_off && *f) { if (saved < 0) { saved = *f; LOG("UI stencil off (temporal scaler; was %d, frame %llu)", saved, (unsigned long long)dm_nvn_frame_count()); } dm_guest_write_prepare((void *)f, 1); *f = 0; }
     else if (!want_off && saved >= 0) { dm_guest_write_prepare((void *)f, 1); *f = (uint8_t)saved; saved = -1; }
 }
@@ -431,15 +432,15 @@ static void aa_tick(void) {
     ui_stencil_tick();
     static int force = -2; static module_t *main;
     if (force == -2) { const char *e = getenv("DM_AA_MODE"); force = aa_env_parse(e);
-        if (force == AA_ENV_CRASH) LOG("【红】DM_AA_MODE=%s refused: modes 3-5 (SMAA T2x) crash the game in its SMAA pass (main+0x16aa23c), which copies from a velocity target the console build never creates; the picture setting decides", e);
+        if (force == AA_ENV_CRASH) LOG("【红】DM_AA_MODE=%s refused: modes 3-5 (SMAA T2x) crash the game in its SMAA pass (main+0x16b0adc), which copies from a velocity target the console build never creates; the picture setting decides", e);
         else if (force == AA_ENV_BAD) LOG("【红】DM_AA_MODE=%s is not 0, 1, 2 or off: ignored, the picture setting decides", e);
         if (force == AA_ENV_CRASH || force == AA_ENV_BAD) force = AA_ENV_UNSET; }
     if (force == AA_ENV_OFF) return;   // DM_AA_MODE=off: leave the byte to the game (or to a test's control-port mem write)
     int want = force >= 0 ? force : dm_video_temporal_active() ? 0 : dm_video_aa_mode(); if (want < 0 || want > 2) return;   // the temporal scaler antialiases: the game's own AA off with it
     if (!main) for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) main = &g_mod[i];
     if (!main || dm_nvn_frame_count() < 30) return;
-    uintptr_t renderer = *(uintptr_t *)(main->base + 0x31e0848); if (!renderer) return;
-    uint8_t *aa = (uint8_t *)(renderer + 0x6614); if (*aa == want) return;
+    uintptr_t renderer = *(uintptr_t *)(main->base + RENDERER_GLOBAL); if (!renderer) return;
+    uint8_t *aa = (uint8_t *)(renderer + RENDERER_AA); if (*aa == want) return;
     uint8_t was = *aa; dm_guest_write_prepare(aa, 1); *aa = (uint8_t)want;
     LOG("抗锯齿：游戏的档位 %u → %d（0 无 / 1 FXAA / 2 SMAA / 3 SMAA T2x，帧 %llu）", was, want, (unsigned long long)dm_nvn_frame_count());
 }
@@ -453,10 +454,10 @@ HLE_FORCE("_ZN2nn2oe25TryPopNotificationMessageEPj", "系统通知队列；前�
     if (ok) { *msg = g_mq[g_mqh]; g_mqh = (g_mqh + 1) % MQ; g_mqn--; }
     pthread_mutex_unlock(&g_mq_lock);
     // 分辨率参数位在线程槽里，游戏在取通知的线程上读它们来改出图尺寸（收到 31「性能模式变化」时，main+0xe10ddc 起；30 只更新一个标志）。
-    // 读的时机：处理函数每次进来、第一条通知取到之后读一次（0xe10d5c / 0xe10d60），后面循环里再取到的通知用的还是这次读的值。所以每取走一条都把此刻该给的值写进当前线程的槽——
+    // 读的时机：处理函数每次进来、第一条通知取到之后读一次（0xe174cc / 0xe174d0），后面循环里再取到的通知用的还是这次读的值。所以每取走一条都把此刻该给的值写进当前线程的槽——
     // 只在取走 31 时写不够：31 排在别的通知（如焦点 15）后面时，参数位在取 15 之后就读过了（iOS 包：前端没切成 16:9，Mac 宿主那局 31 正好排第一）。
     // The resolution parameter bits live in the thread slot, and the game reads them on the thread that fetches notifications to change the render size (on receiving 31 "performance mode changed", from main+0xe10ddc; 30 only updates a flag).
-    // When they are read: each time the handler is entered, once after the first notification is fetched (0xe10d5c / 0xe10d60), and notifications fetched later in the loop still use the values from that read. So every time one is taken, the value due at this moment is written into the current thread's slot --
+    // When they are read: each time the handler is entered, once after the first notification is fetched (0xe174cc / 0xe174d0), and notifications fetched later in the loop still use the values from that read. So every time one is taken, the value due at this moment is written into the current thread's slot --
     // writing only when 31 is taken is not enough: when 31 is queued behind another notification (e.g. focus 15), the parameter bits have already been read after fetching 15 (iOS app: the front end did not switch to 16:9, in the Mac host run 31 happened to be queued first).
     if (ok) for (int i = 0; i < 2; i++) if (g_keyres[i]) pthread_setspecific(g_keyres[i], (void *)dm_game_res(i));
     if (ok && *msg == MSG_PERFMODE) dm_uiscreen_res_reread();

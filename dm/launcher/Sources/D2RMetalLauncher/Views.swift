@@ -148,7 +148,7 @@ struct SetupCards: View {
                     VStack(spacing: 0) {
                         row(.base, title: "Base game", detail: "The game package, .nsp or .xci")
                         Hairline()
-                        row(.update, title: "Update 1.0.34.0",
+                        row(.update, title: "Update 1.0.35.0",
                             detail: model.baseGame?.pathExtension.lowercased() == "xci" ? "Not needed if your .xci already holds it" : "The update package (v2228224), .nsp")
                         Hairline()
                         row(.dlc, title: "Reign of the Warlock", detail: "Optional: its data already ships in the update")

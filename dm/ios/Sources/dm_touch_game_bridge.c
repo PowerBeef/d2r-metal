@@ -1,7 +1,7 @@
 #include "dm_touch_game_state.h"
 #include "dm_touch_game_identity.h"
 #include "../../host/dm.h"
-enum { OBS_BINDING_GETTER=6, MAPPING_OFFSET=0x2d13cbc, BINDING_OFFSET=0x2d5f0c0 };
+enum { OBS_BINDING_GETTER=6, MAPPING_OFFSET=0x2d1acbc, BINDING_OFFSET=0x2d660c0 };
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static dm_tg_snapshot latest;
 static dm_tg_group group;
@@ -38,7 +38,7 @@ int dm_touch_game_hide_own_glyph(uint64_t widget) {
             static unsigned char object[0xc91];uint64_t vt=0;uint32_t slot=UINT32_MAX;
             if(widget<=UINT64_MAX-0xc90 && dm_tg_vm_read(widget,object,sizeof object)) {
                 memcpy(&vt,object,8);memcpy(&slot,object+0xb18,4);
-                if(vt==(uint64_t)m->base+0x208a5f8 && slot==i && !object[0xc90])match=1;
+                if(vt==(uint64_t)m->base+0x2091688 && slot==i && !object[0xc90])match=1;
             }
             break;
         }
@@ -57,10 +57,10 @@ static int live_check;   /* 真游戏里才开（要调游戏函数）；单测�
 void dm_touch_game_live_check(int on) { live_check=on; }
 /* 槽里绑的技能玩家现在还有没有（摘掉给技能的装备后，那颗钮回到空位；装备穿回来原版把绑定接回、钮自己回来——所以不清原版绑定表，只在快照里按空位报）。
    判法照原版选用技能时那段 main+0x43f1ac–0x43f23c：技能链表 [玩家+0x100] 里找「技能号、物品号（槽 +4；-1 = 自己学的）都相同」的节点，
-   等级 = 节点 +0x38（自己学的再加装备加成 0x5b1710），夹到版本上限后 > 0 才算有。读不到玩家 / 版本不认 = 不改判。只在游戏线程调（观测门里）
+   等级 = 节点 +0x38（自己学的再加装备加成 0x5b2890），夹到版本上限后 > 0 才算有。读不到玩家 / 版本不认 = 不改判。只在游戏线程调（观测门里）
    Whether the player still has the skill bound in the slot (after taking off the gear that grants the skill, that button goes back to an empty slot; when the gear is put back on, the original game reconnects the binding and the button comes back by itself -- so the original binding table is not cleared, and the slot is only reported as empty in the snapshot).
       The check follows the original game's code for selecting a skill at main+0x43f1ac–0x43f23c: in the skill linked list [player+0x100], find the node whose "skill number and item number (slot +4; -1 = self-learned) are both the same",
-      level = node +0x38 (for a self-learned one, plus the gear bonus 0x5b1710), and it counts as owned only if > 0 after clamping to the version cap. Player unreadable / version not recognized = verdict unchanged. Called only on the game thread (inside the observation gate) */
+      level = node +0x38 (for a self-learned one, plus the gear bonus 0x5b2890), and it counts as owned only if > 0 after clamping to the version cap. Player unreadable / version not recognized = verdict unchanged. Called only on the game thread (inside the observation gate) */
 static int skill_live(const unsigned char *b,uint32_t id,int32_t item) {
     /* 原版通用操作不在角色的已学 / 物品技能链里，可用性留给原版判断；不豁免怪物技能或已卸下装备的技能。 | Native general actions are not in the character's learned / item skill chain; leave their availability to the game. Monster skills and skills from removed gear are not exempted. */
     switch(id) {
@@ -69,13 +69,13 @@ static int skill_live(const unsigned char *b,uint32_t id,int32_t item) {
     default: break;
     }
     if(id==UINT32_MAX || id==359 || id==219 || id==220)return 1;   /* 空位、回城卷轴 / 书（原版取槽时自己换号，按数量判）不归这里 | Empty slots and town portal scrolls / tomes (the original game swaps the number itself when fetching the slot, judged by quantity) are not handled here */
-    uint64_t pl=((uint64_t(*)(uint32_t))(b+0x45f9d0))(*(const uint32_t*)(b+0x2d20e4c)); if(!pl)return 1;
+    uint64_t pl=((uint64_t(*)(uint32_t))(b+0x4609a0))(*(const uint32_t*)(b+0x2d27e4c)); if(!pl)return 1;
     uint8_t ver=*(uint8_t*)(pl+0x1bd); if(ver<1 || ver>3)return 1;
     uint64_t l=*(uint64_t*)(pl+0x100),n=l?*(uint64_t*)l:0;
     for(int k=0;n && k<1024;k++,n=*(uint64_t*)(n+8)) { uint64_t r=*(uint64_t*)n;
         if(!r || *(int16_t*)r!=(int16_t)id || *(int32_t*)(n+0x44)!=item)continue;
-        int lv=*(int32_t*)(n+0x38); if(item==-1)lv+=((int(*)(uint64_t,uint64_t,int))(b+0x5b1710))(pl,n,0);
-        int cap=**(int32_t**)(*(uint64_t*)(b+0x2d64a18+(uint64_t)ver*16)+0x1500); if(lv<0)lv=0; if(lv>cap)lv=cap;
+        int lv=*(int32_t*)(n+0x38); if(item==-1)lv+=((int(*)(uint64_t,uint64_t,int))(b+0x5b2890))(pl,n,0);
+        int cap=**(int32_t**)(*(uint64_t*)(b+0x2d6ba18+(uint64_t)ver*16)+0x1500); if(lv<0)lv=0; if(lv>cap)lv=cap;
         return lv>0; }
     { int dm_swapskill_equipped(int32_t); return item!=-1 && dm_swapskill_equipped(item); }   /* 副手组技能：物品还穿在换手那组上 = 按下会先换武器再放（dm_actions.c），照常显示、角标「II」 | Off-hand set skill: the item is still worn on the weapon-swap set = pressing will swap weapons first and then cast (dm_actions.c); shown as usual, with corner badge "II" */
 }

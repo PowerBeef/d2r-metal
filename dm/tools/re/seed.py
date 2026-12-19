@@ -8,7 +8,7 @@
 #      类型描述符 type_<类>、类型对象虚表 vt_Type_<类>、工厂 <类>_Create、只登记一个类的取类型函数 <类>_GetType；
 #      消息频道与各频道动作做成 8 字节枚举（值 = 名字的 FNV-1a 64），$DM_ROOT/re/enums.tsv 里的枚举（如 ControllerAction）做成 4 字节枚举。
 #   ⑦ 数据表 $DM_ROOT/re/export/tables.json（tables.py）：每张表一个记录结构体 txt_<表>（/dm/tables，字段 = 列名，标志位并成一个 u32 并在注释里列位），
-#      表根对象结构体 DataTables（每张表的记录指针与行数），三个表根指针（[main+0x2d64a18 + 版本 × 16]，版本 1–3）标成 g_tables_v1..v3 并带类型。
+#      表根对象结构体 DataTables（每张表的记录指针与行数），三个表根指针（[main+0x2d6ba18 + 版本 × 16]，版本 1–3）标成 g_tables_v1..v3 并带类型。
 #   ⑧ 批量起名 $DM_ROOT/re/names_auto.tsv（autoname.py）里 high / medium 的行，排在 names.tsv 之后（names.tsv 的地址与手工名不碰）。
 #   用法（由 re.sh seed 调用；工程不能被别的进程打开）：seed.py [--dry-run]
 # Writes what the repository already knows into the engine-analysis database (the Ghidra project); safe to rerun: the same result is not written twice, and hand-given names (USER_DEFINED) are never touched.
@@ -21,7 +21,7 @@
 #      type descriptors type_<Class>, type-object vtables vt_Type_<Class>, factories <Class>_Create, getters that register a single class <Class>_GetType;
 #      message channels and each channel's actions become 8-byte enums (value = FNV-1a 64 of the name), the enums in $DM_ROOT/re/enums.tsv (e.g. ControllerAction) 4-byte enums.
 #   ⑦ The data tables $DM_ROOT/re/export/tables.json (tables.py): one record structure txt_<table> per table (/dm/tables, fields = column names, flag bits merged into a u32 listed in its comment),
-#      the table root structure DataTables (each table's record pointer and row count), and the three root pointers ([main+0x2d64a18 + version × 16], versions 1-3) named g_tables_v1..v3 and typed.
+#      the table root structure DataTables (each table's record pointer and row count), and the three root pointers ([main+0x2d6ba18 + version × 16], versions 1-3) named g_tables_v1..v3 and typed.
 #   (8) The high / medium rows of the bulk names $DM_ROOT/re/names_auto.tsv (autoname.py), after names.tsv (addresses in names.tsv and hand names are left alone).
 #   Afterwards it adds the names it wrote or found in place to log/seed_names.tsv (offset, name, kind; kept across runs) and stamps the inputs it read
 #   in log/stamps.json (dbprofile.py), so the export knows where each name came from and which inputs the database saw.
@@ -404,7 +404,7 @@ def seed_reflection(s, program):
         getters.setdefault(c['getter'], []).append(c)
         if c['desc_vtable'] is not None:
             f = mem.getLong(ghidra_db.addr(program, c['desc_vtable'] + 0x10)) - ghidra_db.BASE
-            if 0 <= f < 0x1b786a0 and program.getFunctionManager().getFunctionAt(ghidra_db.addr(program, f)) is not None: factories.setdefault(f, []).append(c)
+            if 0 <= f < 0x1b7f5a0 and program.getFunctionManager().getFunctionAt(ghidra_db.addr(program, f)) is not None: factories.setdefault(f, []).append(c)
     for c in classes:
         n = ident(c['name'])
         if c['desc'] is not None: s.name(c['desc'], f'type_{n}', 'reflect')

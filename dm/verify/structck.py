@@ -134,7 +134,7 @@ for off, ob, nb, why in cuts:
 #   the x0..x7 return values and x19..x28 / sp are preserved by the host gate contract (checked gate by gate by gatefn).
 _hreg = {}
 for l in open(os.path.join(os.path.dirname(__file__), '..', 'host', 'hle.h'), encoding='utf-8'):
-    m = re.match(r'//\s+(0x[0-9a-fA-F]+)\s.*?\s(0x[0-9a-fA-F]+)\s*[（(]([^）)]*)', l)   # the English table: '0x8a  ...  dm_townwp.c  0x5d8040 (bl 0x5596c0 call site; ...'
+    m = re.match(r'//\s+(0x[0-9a-fA-F]+)\s.*?\s(0x[0-9a-fA-F]+)\s*[（(]([^）)]*)', l)   # the English table: '0x8a  ...  dm_townwp.c  0x5d93d0 (bl 0x55a660 call site; ...'
     if m: _hreg[int(m[1], 16)] = (int(m[2], 16), m[3])
 def _bl(w, o): return o + 4 * (((w & 0x3FFFFFF) ^ 0x2000000) - 0x2000000) if w & 0xFC000000 == 0x94000000 else None
 for a, n in _hostcall.items():
@@ -493,10 +493,10 @@ if params:
     for k, vs in _kc.items():
         if len(vs) != 1: bad(f'参数门键 {k} 对应多个原常数 {[hex(v) for v in vs]}（同一槽给不出唯一原值）')
     print('参数门 ' + ', '.join(f'{a:#x}={k}:原值 {v:#x}' for (a, k), v in par_const.items()))
-    # 参数寄存器的下游不得再被常数掩码：编译器会把「值只可能是这几个常数」折进后续指令——运行模式通知处理 0xe10e48 的
+    # 参数寄存器的下游不得再被常数掩码：编译器会把「值只可能是这几个常数」折进后续指令——运行模式通知处理 0xe175b8 的
     # mov w9,#0x740; and x9,x25,x9 就是 1280|1600 推出的掩码，换成参数后宽度被掩成 768 / 64。从每个参数位起按函数内线性顺序做污点传播
     # （mov / csel 类传递，其余写入清除；不跟分支，属保守近似），被污染的寄存器遇到 and / ands / bic 且另一操作数是立即数或 mov 立即数造的寄存器即报
-    # Downstream of a parameter register there must be no further masking by a constant: the compiler folds "the value can only be one of these constants" into later instructions - in the operation mode notification handler at 0xe10e48,
+    # Downstream of a parameter register there must be no further masking by a constant: the compiler folds "the value can only be one of these constants" into later instructions - in the operation mode notification handler at 0xe175b8,
     # mov w9,#0x740; and x9,x25,x9 is exactly a mask derived from 1280|1600, and once replaced by a parameter the width gets masked to 768 / 64. From each parameter site, do taint propagation in linear order within the function
     # (mov / csel kinds propagate, other writes clear; branches are not followed, a conservative approximation); report when a tainted register meets and / ands / bic whose other operand is an immediate or a register built by a mov immediate
     _fsl = sorted(_fs)

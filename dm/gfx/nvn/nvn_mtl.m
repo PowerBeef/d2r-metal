@@ -6562,9 +6562,9 @@ static void copy_t2t(const p_copy_t2t *c) {
     PD("t src=%llu lv%u sl%u xyz=%d,%d,%d dst=%llu lv%u sl%u xyz=%d,%d,%d size=%d,%d,%d", c->src->serial, sl, sz0, c->sr.xoffset, c->sr.yoffset, c->sr.zoffset,
        c->dst->serial, dl, dz0, c->dr.xoffset, c->dr.yoffset, c->dr.zoffset, c->sr.width, c->sr.height, c->sr.depth);
     // A compressed array copy larger than its source would read past it (a release build doesn't check: stripes on floors). The game asks for one only when its material arrays are bigger than its
-    // assets, which no setting of ours does (renderer+0x664c stays at the Switch's 7: docs/ENGINE_CHANGES.md EC-020); a test that raises it (DM_TEST_RCFG) gets a red line and no copy
+    // assets, which no setting of ours does (renderer+0x6664 stays at the Switch's 7: docs/ENGINE_CHANGES.md EC-020); a test that raises it (DM_TEST_RCFG) gets a red line and no copy
     if (d.textureType == MTLTextureType2DArray && fmt_compressed(c->src->d.format) && ((NSUInteger)c->sr.width << sl) > s.width) {
-        RED_ONCE("array copy: %dx%d at level %u of a %lux%lu source: the material arrays are bigger than the assets (renderer+0x664c raised?), not copied", c->sr.width, c->sr.height, sl, (unsigned long)s.width, (unsigned long)s.height);
+        RED_ONCE("array copy: %dx%d at level %u of a %lux%lu source: the material arrays are bigger than the assets (renderer+0x6664 raised?), not copied", c->sr.width, c->sr.height, sl, (unsigned long)s.width, (unsigned long)s.height);
         return;
     }
     int s3 = c->src->d.target == 2, d3 = c->dst->d.target == 2, nz = c->sr.depth ? c->sr.depth : 1;
@@ -6649,14 +6649,14 @@ static const char *cctx_snap(void) {
 }
 // ---------- 世界冻结时不画世界（面板开着时整个游戏可以冻结） ----------
 // 「世界已冻结」状态位 g_frz_on 由 mtl_world_frozen() 置（宿主的冻结握手调它；测试时可用 DM_NVN_TEST_FRZ=1 顶替，也可经 DM_NVN_UB 的 @set:g_frz_on 同进程切）。
-// 这里不自己判面板开没开。一帧的结构（3.3.94012 局内，逐通道转储）：界面趟 →［界面模板趟］→ 阴影 / 深度 / 光照 / 透明 / 后处理约 40 趟 → 末尾合成趟（写窗口贴图）。
+// 这里不自己判面板开没开。一帧的结构（3.4.95035 局内，逐通道转储）：界面趟 →［界面模板趟］→ 阴影 / 深度 / 光照 / 透明 / 后处理约 40 趟 → 末尾合成趟（写窗口贴图）。
 // 置位后的第一帧 = 完整帧：照常全画，只丢界面模板趟的绘制（模板全 0 = 没有被面板挡住的像素）——后处理平时不写被面板挡住的像素，面板缩小会露出旧内容；
 // 第二帧起 = 冻结帧：从第一个不带颜色附件的通道起、到写窗口贴图的通道之前，设目标 / 清除 / 绘制 / 贴图间拷贝 / 计算全不执行，场景结果留着完整帧那一份，界面趟与末尾合成趟照画。
 // 帧的界线按通道认：写过窗口贴图之后第一条不带窗口贴图的设目标 = 新一帧开始，状态位在这里锁存。认不出结构（一帧里没有不带颜色的通道）= 什么都不跳。
 // 状态常量 / 缓冲更新 / 事件 / 计数器 / 贴图上传照常执行（界面趟要用，游戏在等）。
 // ---------- Do not draw the world while the world is frozen (the whole game can be frozen while a panel is open) ----------
 // The "world frozen" status bit g_frz_on is set by mtl_world_frozen() (the host's freeze handshake calls it; in tests DM_NVN_TEST_FRZ=1 can stand in, or it can be switched in-process via @set:g_frz_on of DM_NVN_UB).
-// This code does not judge by itself whether a panel is open. Structure of a frame (3.3.94012 in-game, per-pass dump): UI pass -> [UI stencil pass] -> about 40 passes of shadows / depth / lighting / transparency / post-processing -> final compositing pass (writes the window texture).
+// This code does not judge by itself whether a panel is open. Structure of a frame (3.4.95035 in-game, per-pass dump): UI pass -> [UI stencil pass] -> about 40 passes of shadows / depth / lighting / transparency / post-processing -> final compositing pass (writes the window texture).
 // The first frame after the bit is set = full frame: draw everything as usual, dropping only the draws of the UI stencil pass (stencil all 0 = no pixels blocked by the panel) -- post-processing normally does not write pixels blocked by the panel, so a shrinking panel would expose old content;
 // from the second frame on = frozen frame: from the first render pass without a color attachment up to before the render pass that writes the window texture, set-target / clear / draw / texture-to-texture copy / compute are all not executed, the scene result stays as the full frame's copy, and the UI pass and the final compositing pass are drawn as usual.
 // Frame boundaries are identified by render pass: the first set-target without the window texture after the window texture has been written = start of a new frame, and the status bit is latched here. Unrecognized structure (no render pass without color in a frame) = skip nothing.

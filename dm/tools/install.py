@@ -2,7 +2,7 @@
 # Install engine of the D2R Metal Launcher (docs/LAUNCHER.md): builds the Mac app on the player's own Mac from their own game files, with the prebuilt tools
 # of a GitHub release, and on an update redoes only what the release changed. Standard library only: it runs with the tools pack's Python (python3 -I -B).
 #
-# The install root is a workspace like ~/dm-work (it is the DM_ROOT of every step): the game files under data/switch/3.3.94012/Update and the build outputs
+# The install root is a workspace like ~/dm-work (it is the DM_ROOT of every step): the game files under data/switch/3.4.95035/Update and the build outputs
 # under build/, so the repository's own scripts (extract_game.sh, product.sh, dmx.py, dmsh_build.py, c1_guard.py, gen_romfs_overlay.py) run on it unchanged.
 # Nothing here needs Xcode, Homebrew, .NET or a compiler: the shader chain is of the source form (dmsh_chain.py --update-lock --runtime) and the app
 # compiles its libraries with macOS's own Metal compiler, warmed once by D2RMobile --warm-shaders.
@@ -24,16 +24,16 @@
 import argparse, contextlib, datetime, errno, fcntl, glob, hashlib, importlib.util, json, os, platform, plistlib, re, shutil, signal, subprocess, sys
 import threading, time, traceback
 
-VERSION = '3.3.94012'
-EXEFS_SHA = {'main': '55fd909bb7230b002357e5b0d8499c11f06888f345c49e69eb4734df44a27d0e',   # the three program files of 1.0.34.0 (= setup.sh, extract_game.sh)
+VERSION = '3.4.95035'
+EXEFS_SHA = {'main': 'bfe6f4d733ca56b9ca52fdda108f33284337b63d8490d166acc06d63aa2b4b5a',   # the three program files of 1.0.35.0 (= setup.sh, extract_game.sh)
              'sdk': '1c9f198a91c0bcfee5cf8f5b53fb941895e91334dfb766ce79fc68576797f017',
              'subsdk0': '67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2'}
-# The resource archives the game reads and their byte counts in 1.0.34.0: the same table as dm/host/romfs_validate.c (test_install.py checks they agree).
+# The resource archives the game reads and their byte counts in 1.0.35.0: the same table as dm/host/romfs_validate.c (test_install.py checks they agree).
 # A short or missing archive is a damaged install, found by size alone (a stat each), never by reading the 8 GB
 ROMFS_SIZES = {'00-00000001.data': 1073741824, '00-00000002.data': 1073741821, '00-00000003.data': 1026342790, '00-00000004.data': 3664822,
-               '00-00000005.data': 391990840, '00-00000006.data': 3794407, '01-00000001.data': 344377972, '01-00000002.data': 37189352,
-               '02-00000001.data': 368762692, '02-00000002.data': 23206186, '03-00000001.data': 251620752, '03-00000002.data': 55071917,
-               '04-00000001.data': 118831405, '04-00000002.data': 8915855, '05-00000001.data': 478931036, '05-00000002.data': 92048235,
+               '00-00000005.data': 392518366, '00-00000006.data': 3794559, '01-00000001.data': 344377972, '01-00000002.data': 37205060,
+               '02-00000001.data': 368762692, '02-00000002.data': 23213783, '03-00000001.data': 251620752, '03-00000002.data': 55071907,
+               '04-00000001.data': 118831405, '04-00000002.data': 8915612, '05-00000001.data': 478931036, '05-00000002.data': 92085048,
                '17-00000001.data': 204495617, '17-00000002.data': 4496514}
 APP_NAME = 'D2R Metal.app'
 BUNDLE_ID = 'org.d2rmobile.mac'   # the data-bearing id: saves, settings and the Metal cache of earlier builds carry over
@@ -312,7 +312,7 @@ def write_atomic(final, build):
 # ---------- the steps: each returns (stamp: what it was built from, ran: whether it did any work) or raises Fail ----------
 
 def game_ok(c):
-    """Why the root's game files are not usable, or None when they are: the three program files of 1.0.34.0 and the resources (romfs_ok)"""
+    """Why the root's game files are not usable, or None when they are: the three program files of 1.0.35.0 and the resources (romfs_ok)"""
     return check_game_folder(c.game)
 
 
@@ -320,7 +320,7 @@ def check_game_folder(folder):
     for name, want in EXEFS_SHA.items():
         p = os.path.join(folder, 'ExeFS', name)
         if not os.path.isfile(p): return f'ExeFS/{name} is missing'
-        if sha256(p) != want: return f'ExeFS/{name} is not from version 1.0.34.0 ({VERSION})'
+        if sha256(p) != want: return f'ExeFS/{name} is not from version 1.0.35.0 ({VERSION})'
     return romfs_ok(os.path.join(folder, 'RomFS', 'data'))
 
 
@@ -368,7 +368,7 @@ def step_unpack(c, a):
     elif a.game:
         c.run('unpack', ['bash', c.dm('tools', 'extract_game.sh'), *[os.path.abspath(os.path.expanduser(p)) for p in a.game], os.path.abspath(os.path.expanduser(a.keys))])
     else:
-        raise Fail(f'no game files yet for update 1.0.34.0 ({VERSION}). Choose the base game and update (--game … --keys …) or an extracted folder (--from …).', code='no_game')
+        raise Fail(f'no game files yet for update 1.0.35.0 ({VERSION}). Choose the base game and update (--game … --keys …) or an extracted folder (--from …).', code='no_game')
     why = game_ok(c)
     if why: raise Fail(why, code='game_damaged')
     return 'game ' + EXEFS_SHA['main'][:16], True

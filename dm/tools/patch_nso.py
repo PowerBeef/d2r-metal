@@ -47,55 +47,56 @@ for i, (fo, mo, sz) in enumerate(segs):
 TEXT_END = segs[0][2]
 RO_OFF, DATA_OFF = segs[1][1], segs[2][1]
 KEY_PAGE_OFF = (len(IMG) + 0x3FFF) & ~0x3FFF
+ORIGINAL_SIZE = len(IMG)  # Exclude generated padding from the original-image digest.
 IMG.extend(bytes(0x4000))
 PATCH_OFF = (len(IMG) + 0xFFFF) & ~0xFFFF
 
 # ---- 已登记剪口：{NSO 构建号: [(偏移, 原字节, 新字节, 理由)]} ----
-# 联网剪口（排除范围：战网 / 联机）：取自社区离线修复（LFS Mod Offline Fix for v2228224，与官方 94012 main 只差 7 个字）。
+# 联网剪口（排除范围：战网 / 联机）：取自社区离线修复（LFS Mod Offline Fix for v2293760，与官方 94012 main 只差 7 个字）。
 # 只取放行离线的两处：30 天检查里的 lt→gt 与它改读的设置键。那份补丁另在 0x5b14dc、0x5f3184 两处做了同样的 lt→gt，与联网无关、改的是游戏逻辑
 # （一处改了德鲁伊变身后马上能放哪些技能，一处让术士召唤物走路不播跑动动画），不取。
 # 实测系统服务层（nifm 无网 / DNS 黑洞 / 账号服务）绕不过：游戏自己直接发战网请求、按「上次在线」时间放行离线。
 # ---- Registered cuts: {NSO build ID: [(offset, original bytes, new bytes, reason)]} ----
-# Networking cuts (excluded scope: Battle.net / online play): taken from a community offline fix (LFS Mod Offline Fix for v2228224, which differs from the official 94012 main in only 7 words).
+# Networking cuts (excluded scope: Battle.net / online play): taken from a community offline fix (LFS Mod Offline Fix for v2293760, which differs from the official 94012 main in only 7 words).
 # Only the two that allow offline play are taken: the lt->gt in the 30-day check and the setting key it reads instead. That fix makes the same lt->gt at 0x5b14dc and 0x5f3184 too; those have nothing to do with going online and change game logic
 # (one changes which skills a Druid can cast right after shapeshifting, the other stops the Warlock's summons from playing their running animation), so they are left out.
 # Measured: the system service layer (nifm offline / DNS black hole / account service) cannot get around it: the game itself sends Battle.net requests directly and allows offline play according to the "last online" time.
-CUTS = {'db0507f36b84200ac05f75d76ed5026f': [
+CUTS = {'721f42ea94fe5f6f1af00ba3836032a8': [
     # Base rewrite shared by every build output: the game's GPU heap budget (heap 0: render targets, depth, display textures) 260 MiB -> 768 MiB
-    (0x8524c4, '0808a2d2', '0800a6d2', 'GPU heap 0 budget in the device config: mov x8,#0x10400000 (260 MiB) -> mov x8,#0x30000000 (768 MiB); the movk #0xa0,lsl #48 and '
+    (0x855514, '0808a2d2', '0800a6d2', 'GPU heap 0 budget in the device config: mov x8,#0x10400000 (260 MiB) -> mov x8,#0x30000000 (768 MiB); the movk #0xa0,lsl #48 and '
      'str [sp,#0x238] after it are unchanged. Heap 0 is reserved whole at boot (first fit, never grows) and texture creation does not check for a failed '
-     'allocation: a full heap returns null from main+0x174b018 and main+0x17417a4 reads it. 260 MiB failed above about 3.45 Mpx (2736x1260 ok, 2864x1240 '
+     'allocation: a full heap returns null from main+0x174b018 and main+0x1748044 reads it. 260 MiB failed above about 3.45 Mpx (2736x1260 ok, 2864x1240 '
      'crashed); 512 MiB (the previous value) failed at 3840x2160 at every 3D scale, the Mac Native output for 4K / 5K screens; 768 MiB boots 3840x2160 to 3840x2880 '
      'with the 3D at 67-100%, Ultra shadows and SMAA. Budget only, no game logic (tick-identical replays); the host adds the extra 256 MiB to the '
      'application pool (hle_svc.c APP_POOL_ADD_MB) so the main heap keeps its free space'),
     # The upload heap: per-frame constants and draw data, in 8 MiB blocks, plus vertex and index data
-    (0x8524d0, '0820a3d2', '0800a5d2', 'Upload heap budget in the device config: mov x8,#0x19000000 (400 MiB) -> mov x8,#0x28000000 (640 MiB); the movk #0x10,lsl #48 (the readback heap, 1 MiB) and the store after it '
-     'are unchanged. The heap is reserved whole at boot and never grows, and buffer creation does not check for a failed allocation: a full heap returns null from main+0x174b018 and main+0x173e808 reads it. '
+    (0x855520, '0820a3d2', '0800a5d2', 'Upload heap budget in the device config: mov x8,#0x19000000 (400 MiB) -> mov x8,#0x28000000 (640 MiB); the movk #0x10,lsl #48 (the readback heap, 1 MiB) and the store after it '
+     'are unchanged. The heap is reserved whole at boot and never grows, and buffer creation does not check for a failed allocation: a full heap returns null from main+0x174b018 and main+0x17450a8 reads it. '
      'Each monster on screen takes about 2.6 MiB here (three frames of its draw data), on top of about 240 MiB: about 80 at once crashed at any picture setting. 640 MiB holds about 155; more would leave the main heap under the original 138 MB free on a device that can only reserve 4864 MiB. Budget only, no game logic; '
      'the host adds the same 240 MiB to the application pool (hle_svc.c) so the main heap keeps its free space'),
-    (0x1979bc, 'e8a79f1a', 'e8d79f1a', '离线放行窗口：读存档设置键（0x1d53e80 处字串）的上次在线时刻，'
+    (0x1979bc, 'e8a79f1a', 'e8d79f1a', '离线放行窗口：读存档设置键（0x1d5af9b 处字串）的上次在线时刻，'
      '「当前时刻 − 上次在线 < 0x0009356907420000 ns（= 30 天）」置位 [x20+0x2c]；lt→gt'),
-    (0x1d53e80, '55736572204c617374204f6e6c696e6500', '566f6963654c616e677561676500000000',
+    (0x1d5af9b, '55736572204c617374204f6e6c696e6500', '566f6963654c616e677561676500000000',
      '只读字串 "User Last Online" → "VoiceLanguage"：第 1 处改读一个必定存在的设置键，「上次在线」取到小数值，差值恒超 30 天，配合 gt 恒放行'),
     # 产品剪口：开场 Logo 与「按 A 开始」页剪掉，启动直达主菜单（装载画面保留）
     # Product cut: the opening Logo and the 「按 A 开始」(Press A to Start) page are cut, and startup goes straight to the main menu (the loading screen is kept)
-    (0x8019ec, '280f0034', 'e8feff34', '前端引导首次进入分支：cbz w8,#0x801bd0（LogoMenuPanel → Logo 视频 → 标题页）改为 cbz w8,#0x8019c8'
-     '（落到直达路径的 0x23e5e0(1) → 0xb156a0 进主菜单；跳过 0x8019bc 起置联机模式 [0x2d7badc]=1 的两条，联机模式保持启动初值 0 = 离线，'
+    (0x803e8c, '280f0034', 'e8feff34', '前端引导首次进入分支：cbz w8,#0x801bd0（LogoMenuPanel → Logo 视频 → 标题页）改为 cbz w8,#0x8019c8'
+     '（落到直达路径的 0x23e5e0(1) → 0xb156a0 进主菜单；跳过 0x8019bc 起置联机模式 [0x2d82adc]=1 的两条，联机模式保持启动初值 0 = 离线，'
      '不触发 0x80ec44 的联网检查、断网弹窗与回标题页）；r4 版目标 0x8019bc 会置联机模式 1，实测仍回标题页并弹断网框'),
     # Cuts for host-native implementations (host only; equivalence is proven by per-block decoding matching 5511/5511)
-    (0x1b0ee60, 'fc6fbaa9fa6701a9', '011000d4c0035fd6', 'TACT BLTE 块 zlib 解码入口（DecodeZlib）→ svc #0x80 ; ret：宿主用 libdeflate 实现'
+    (0x1b15d60, 'fc6fbaa9fa6701a9', '011000d4c0035fd6', 'TACT BLTE 块 zlib 解码入口（DecodeZlib）→ svc #0x80 ; ret：宿主用 libdeflate 实现'
      '（hle_tact.c，调用号登记在 hle.h SVC_HOST_TACT_ZLIB）；改写器先打剪口再扫描，svc #0x80 自动成为宿主门，门块保存恢复 x30，ret 回原调用者', '仅宿主'),
     # 宿主测试开关的落点（仅宿主）：缺省宿主原样转调，行为不变
     # Hook points for host test switches (host only): by default the host forwards as is, behavior unchanged
-    (0x5d3a88, 'a27a0194', '211000d4', '收包泵 0x5d3960 投递客户端命令包的调用点 bl 0x632510 → svc #0x81：宿主缺省以原参数原样调用 0x632510（返回值调用方不用）；'
+    (0x5d4e18, '267b0194', '211000d4', '收包泵 0x5d3960 投递客户端命令包的调用点 bl 0x633ab0 → svc #0x81：宿主缺省以原参数原样调用 0x633ab0（返回值调用方不用）；'
      'DM_C2S_REPLAY 时丢弃客户端自发命令、改由拍入口按文件注入（diag.c，调用号登记在 hle.h SVC_HOST_C2S_DELIVER）', '仅宿主'),
-    (0x5d39c8, 'ba750194', '411000d4', '收包泵 0x5d3960 投递系统类消息的调用点 bl 0x6310b0 → svc #0x82：宿主缺省以原参数原样调用 0x6310b0（返回值调用方不用）；'
+    (0x5d4d58, '1e760194', '411000d4', '收包泵 0x5d3960 投递系统类消息的调用点 bl 0x6325d0 → svc #0x82：宿主缺省以原参数原样调用 0x6325d0（返回值调用方不用）；'
      'DM_C2S_REPLAY 时，回放文件首拍起丢弃宿主客户端自发的系统类消息（之前的加入消息放行），改由拍入口按文件注入（diag.c，调用号登记在 hle.h SVC_HOST_C2S_SYS）', '仅宿主'),
     # 屏幕比例（仅宿主，配合下方 PARAMS 分辨率参数位）：输出分辨率上限 {u32 宽, u32 高}，只被分辨率选择的三处读写
     # （0xe12e28 / 0xe10d70 读：选中值的宽或高超上限即不换；0xe12f54 初始化选完后写成选中值）；初值 1920x1080 → 4096x2160，让按屏幕比例放宽的宽度能通过
     # Screen aspect (host only, together with the resolution parameter slots in PARAMS below): output resolution cap {u32 width, u32 height}, read or written at only three places in resolution selection
     # (0xe12e28 / 0xe10d70 read: if the selected value's width or height exceeds the cap, no switch is made; 0xe12f54 writes it to the selected value after initialization finishes selecting); initial value 1920x1080 → 4096x2160, so that a width widened to the screen aspect can pass
-    (0x211da30, '8007000038040000', '0010000070080000', '输出分辨率上限初值 1920x1080 → 4096x2160（数据段）：宿主按屏幕比例给的宽度（如 iPhone 19.5:9 的 1956x900）'
+    (0x2124af0, '8007000038040000', '0010000070080000', '输出分辨率上限初值 1920x1080 → 4096x2160（数据段）：宿主按屏幕比例给的宽度（如 iPhone 19.5:9 的 1956x900）'
      '须不超上限才会被选中；Mac 前端仍给原值 1600x900 / 1280x720，行为不变', '仅宿主'),
     # 运行模式通知处理（0xe10d30）给「窗口尺寸变化」事件的宽度：原码 mov w9,#0x740; and x9,x25,x9——编译器知道宽只可能是 1280（0x500）/ 1600（0x640），
     # 把「取低 32 位」优化成了 & (0x500|0x640)。KRES0 / KRES1 参数位换掉了那两个常数，这个推导出来的掩码没跟着改：2868 & 0x740 = 768、2296 & 0x740 = 64
@@ -103,8 +104,8 @@ CUTS = {'db0507f36b84200ac05f75d76ed5026f': [
     # The width that the operation-mode notification handler (0xe10d30) gives to the "window size changed" event: original code mov w9,#0x740; and x9,x25,x9 -- the compiler knew the width could only be 1280 (0x500) / 1600 (0x640),
     # and optimized "take the low 32 bits" into & (0x500|0x640). The KRES0 / KRES1 parameter slots replaced those two constants, but this derived mask was not changed along with them: 2868 & 0x740 = 768, 2296 & 0x740 = 64
     # (after switching docked / handheld while running, the output width was 64 / 768; the iOS overheating downgrade takes exactly this path). Changed to take the low 32 bits directly: same result for the original game's two widths, correct for any width
-    (0xe10e48, '09e880522903098a', 'e903192a1f2003d5', '运行模式通知发窗口尺寸事件的宽度：mov w9,#0x740; and x9,x25,x9 → mov w9,w25; nop（取低 32 位，不再用原版两档宽度推出的常数掩码）', '仅宿主'),
-    (0xe12e88, '09e880528902098a', 'e903142a1f2003d5', '启动初始化选分辨率（0xe12d70）同一处掩码：mov w9,#0x740; and x9,x20,x9 → mov w9,w20; nop（structck 参数门下游掩码检查查出；启动时事件接收对象通常未建，平时不显形）', '仅宿主'),
+    (0xe175b8, '09e880522903098a', 'e903192a1f2003d5', '运行模式通知发窗口尺寸事件的宽度：mov w9,#0x740; and x9,x25,x9 → mov w9,w25; nop（取低 32 位，不再用原版两档宽度推出的常数掩码）', '仅宿主'),
+    (0xe195f8, '09e880528902098a', 'e903142a1f2003d5', '启动初始化选分辨率（0xe12d70）同一处掩码：mov w9,#0x740; and x9,x20,x9 → mov w9,w20; nop（structck 参数门下游掩码检查查出；启动时事件接收对象通常未建，平时不显形）', '仅宿主'),
     # 产品剪口（复刻排除清单「经典画面切换」）：经典画面切换 0xb15d60 的两条状态写入 → nop。
     # 画面过渡状态在 0x2dc0758 起（+4 起点、+8 目标、+0xc 进度；1.0 = 新画面）；全程序写它的只有 0x852280（启动初始化写 1）、0x85cb20（强制回新画面写 1）、
     # 0x856be0（只写 +0xc）与 0xb15d60（不在局内或局版本 1 / 2 时按当前系数在 0 / 1 间翻转目标）——后者是唯一能把目标推向 0 的地方；
@@ -115,79 +116,79 @@ CUTS = {'db0507f36b84200ac05f75d76ed5026f': [
     # 0x856be0 (writes only +0xc) and 0xb15d60 (when not in a run, or when the run version is 1 / 2, flips the target between 0 / 1 according to the current coefficient) -- the last is the only place that can push the target toward 0;
     # the callers 0x36a5a0 / 0x4035e8 / 0xc25f48 / 0xc2725c are all toggle actions (the video option LegacyGraphicsMode, the character creation page's ToggleLegacy, the console version's ClassicToggle and the key LegacyToggle all converge here).
     # What is cut is two plain stores, containing no calls: the list of synchronization primitives and external side effects of the cut part is empty (the cut rule). The hint branch for run version 3 in a run (from 0xb15e2c) is untouched
-    (0xb15e20, '0281002d', '1f2003d5', '经典画面切换写起点 / 目标（stp s2, s0, [x8, #4]）→ nop：目标恒为 1.0（新画面）'),
-    (0xb15e24, '1f0d00b9', '1f2003d5', '经典画面切换清进度（str wzr, [x8, #0xc]）→ nop'),
+    (0xb1b2a0, '0281002d', '1f2003d5', '经典画面切换写起点 / 目标（stp s2, s0, [x8, #4]）→ nop：目标恒为 1.0（新画面）'),
+    (0xb1b2a4, '1f0d00b9', '1f2003d5', '经典画面切换清进度（str wzr, [x8, #0xc]）→ nop'),
     # 宽屏（仅宿主，配合 PARAMS 的 KASPECT 宽高比上限）：界面画布宽 = min(屏宽, 4560 = 2160 × 19/9) 的上限放开到 0xffff。
     # 原版 16:9 下屏宽 3840 单位 < 4560，结果不变；iPhone 1952x900 下屏宽约 4685 单位，原先被夹到 4560、两侧各留约 26 像素
     # Widescreen (host only, together with the KASPECT aspect ratio cap in PARAMS): the cap in UI canvas width = min(screen width, 4560 = 2160 × 19/9) is opened up to 0xffff.
     # In the original game at 16:9 the screen width of 3840 units < 4560, so the result is unchanged; on iPhone 1952x900 the screen width is about 4685 units, which used to be clamped to 4560, leaving about 26 pixels on each side
-    (0xb1a660, '083a8252', 'e8ff9f52', '界面画布宽上限 mov w8, #4560 → mov w8, #0xffff（画布宽 = 屏宽）', '仅宿主'),
-    # （撤销：原 r13 / r15 起的「SetLanguage 0x317298 清空 + 重装字符串表」剪口 0x3172f8 / 0x3173e4（原为排除简中以外的语言而设），
+    (0xb1fae0, '083a8252', 'e8ff9f52', '界面画布宽上限 mov w8, #4560 → mov w8, #0xffff（画布宽 = 屏宽）', '仅宿主'),
+    # （撤销：原 r13 / r15 起的「SetLanguage 0x318298 清空 + 重装字符串表」剪口 0x3172f8 / 0x3173e4（原为排除简中以外的语言而设），
     # 因英文版撤销——原版切语言要靠这次重装。）
     # 产品剪口：字符串表 A（legacy，0x2d70ff0 / 0x2d71010）的装载整段跳过。装载函数 0x7f64f0(w0 = 是否装 legacy)
-    # 在 0x7f669c tbz w23 处分支：不装时成功标志置 1（0x7f6800），与 17 个 strings-legacy/*.json 全部装成功的结果相同。
-    # 无读者证明：全程序引用表 A 的 128 个函数里 124 个同时读选表标志 [0x2d71098] 并按「标志 = 0 → 表 B（0x2d71030 / 0x2d71050）」选表
+    # 在 0x7f848c tbz w23 处分支：不装时成功标志置 1（0x7f6800），与 17 个 strings-legacy/*.json 全部装成功的结果相同。
+    # 无读者证明：全程序引用表 A 的 128 个函数里 124 个同时读选表标志 [0x2d71098] 并按「标志 = 0 → 表 B（0x2d78030 / 0x2d71050）」选表
     # （如 0x13b7d8 csel），其余 4 个是表自身的静态构造 0x7f8f80、装载 0x7f64f0、插表 0x7f72e0、清空 0x7f5b60。标志唯一写入点 0xb1bcf4
     # 写 !obj[0xb9]，obj[0xb9] 由画面过渡状态 0x2dc0758 与 1.0 比较得出——r14 已剪掉唯一能把目标推离 1.0 的经典画面切换；标志在 .bss
     # （初值 0），r15 cvd5 全程探针 0xb1bcfc 命中 0 次（写入点从未执行）⇒ 全程只读表 B。被剪树 = 17 次 0x7f72e0 单文件装载，同上方
     # 语言重装剪口的补证（同一 0xdf67f0 读事务，成对、无外部等待者）
-    # (Reverted: the cuts 0x3172f8 / 0x3173e4 for "SetLanguage 0x317298 clear + reload string tables" in place since r13 / r15 (originally set up to exclude languages other than Simplified Chinese),
+    # (Reverted: the cuts 0x3172f8 / 0x3173e4 for "SetLanguage 0x318298 clear + reload string tables" in place since r13 / r15 (originally set up to exclude languages other than Simplified Chinese),
     # reverted because of the English version -- switching language in the original game relies on this reload.)
     # Product cut: the loading of string table A (legacy, 0x2d70ff0 / 0x2d71010) is skipped as a whole. The load function 0x7f64f0(w0 = whether to load legacy)
-    # branches at the tbz w23 at 0x7f669c: when not loading, the success flag is set to 1 (0x7f6800), the same result as all 17 strings-legacy/*.json loading successfully.
-    # No-reader proof: of the 128 functions in the whole program that reference table A, 124 also read the table-select flag [0x2d71098] and select the table by "flag = 0 → table B (0x2d71030 / 0x2d71050)"
+    # branches at the tbz w23 at 0x7f848c: when not loading, the success flag is set to 1 (0x7f6800), the same result as all 17 strings-legacy/*.json loading successfully.
+    # No-reader proof: of the 128 functions in the whole program that reference table A, 124 also read the table-select flag [0x2d71098] and select the table by "flag = 0 → table B (0x2d78030 / 0x2d71050)"
     # (e.g. the csel at 0x13b7d8); the other 4 are the table's own static constructor 0x7f8f80, load 0x7f64f0, table insert 0x7f72e0 and clear 0x7f5b60. The flag's only write site 0xb1bcf4
     # writes !obj[0xb9], and obj[0xb9] is obtained by comparing the picture transition state 0x2dc0758 with 1.0 -- r14 already cut the classic picture toggle, the only thing that can push the target away from 1.0; the flag is in .bss
     # (initial value 0), and the probe at 0xb1bcfc over the whole r15 cvd5 run hit 0 times (the write site never executed) ⇒ only table B is read throughout. The cut tree = 17 single-file loads via 0x7f72e0; same as the supplementary proof of
     # the language reload cut above (the same 0xdf67f0 read transaction, paired, no external waiters)
-    (0x7f669c, '370b0036', '59000014', '字符串表装载 tbz w23, #0（是否装 legacy 表 A）→ b 0x7f6800：表 A 无读者（选表标志恒 0 → 表 B），整段 17 个 legacy 文件不装'),
-    # Granny 段解码（BitKnit2）两条流式段读取路径的逐块解码调用点：宿主缺省原样转调 0x11f4af0（预解码方案 A 的替换落点，hle_granny.c）
-    # The per-block decode call sites of the two streaming segment read paths of Granny segment decoding (BitKnit2): by default the host forwards as is to 0x11f4af0 (the replacement hook point of pre-decode plan A, hle_granny.c)
-    (0x11f02dc, '05120094', '611000d4', '段读取 0x11f0110 逐块解码 bl 0x11f4af0(ctx, 块, 长度) → svc #0x83：宿主缺省以原参数原样调用并回填 w0（hle.h SVC_HOST_GRANNY_A）', '仅宿主'),
-    # 掉落光（仅宿主）：物品取外观定义路径 bl 0xa14dc4(资源管理器, 单位, x8 输出字符串) → svc #0x87：宿主原样代调，
+    (0x7f848c, '370b0036', '59000014', '字符串表装载 tbz w23, #0（是否装 legacy 表 A）→ b 0x7f6800：表 A 无读者（选表标志恒 0 → 表 B），整段 17 个 legacy 文件不装'),
+    # Granny 段解码（BitKnit2）两条流式段读取路径的逐块解码调用点：宿主缺省原样转调 0x11fb260（预解码方案 A 的替换落点，hle_granny.c）
+    # The per-block decode call sites of the two streaming segment read paths of Granny segment decoding (BitKnit2): by default the host forwards as is to 0x11fb260 (the replacement hook point of pre-decode plan A, hle_granny.c)
+    (0x11f6a4c, '05120094', '611000d4', '段读取 0x11f0110 逐块解码 bl 0x11fb260(ctx, 块, 长度) → svc #0x83：宿主缺省以原参数原样调用并回填 w0（hle.h SVC_HOST_GRANNY_A）', '仅宿主'),
+    # 掉落光（仅宿主）：物品取外观定义路径 bl 0xa1a194(资源管理器, 单位, x8 输出字符串) → svc #0x87：宿主原样代调，
     # 对模式 3 / 5（地上 / 掉落中）的物品按规则把路径改指覆盖层里的带光变体（dm_dropfilter.c svc_ground_asset；hle.h SVC_HOST_GROUND_ASSET）
-    # 一档掉落音（仅宿主）：落地取掉落音 bl 0x470c20(物品, &触发帧) → svc #0x88：宿主原样代调，一档物品换成提示音（dm_dropfilter.c svc_drop_sound）
-    # Drop light (host only): the item's appearance definition path lookup bl 0xa14dc4(resource manager, unit, x8 output string) → svc #0x87: the host forwards the call as is,
+    # 一档掉落音（仅宿主）：落地取掉落音 bl 0x471bf0(物品, &触发帧) → svc #0x88：宿主原样代调，一档物品换成提示音（dm_dropfilter.c svc_drop_sound）
+    # Drop light (host only): the item's appearance definition path lookup bl 0xa1a194(resource manager, unit, x8 output string) → svc #0x87: the host forwards the call as is,
     # and for items in mode 3 / 5 (on the ground / dropping) repoints the path by rule to the lit variant in the overlay (dm_dropfilter.c svc_ground_asset; hle.h SVC_HOST_GROUND_ASSET)
-    # Tier-one drop sound (host only): fetching the drop sound on landing bl 0x470c20(item, &trigger frame) → svc #0x88: the host forwards the call as is, and tier-one items get a notification sound instead (dm_dropfilter.c svc_drop_sound)
-    (0x468f2c, '3d1f0094', '011100d4', '物品落地取掉落音调用点 bl 0x470c20 → svc #0x88：宿主原样代调后按规则把一档物品的掉落音换成提示音（其余原样）', '仅宿主'),
-    (0x8fa590, '0d6a0494', 'e11000d4', '物品外观路径调用点 bl 0xa14dc4 → svc #0x87：宿主原样代调后按规则改指地上物品的带光变体（存储 / 穿戴 / 腰带 / 镶嵌不碰）', '仅宿主'),
-    # 进局出生点（进局落在城镇小站旁、尸体与人同处；仅宿主）：玩家进局函数 0x5d7f70 里给玩家、给尸体各取一次出生点，都是 bl 0x5596c0(数据版本, 幕, 关卡, 格类型 0, &x, &y, 单位尺寸)
+    # Tier-one drop sound (host only): fetching the drop sound on landing bl 0x471bf0(item, &trigger frame) → svc #0x88: the host forwards the call as is, and tier-one items get a notification sound instead (dm_dropfilter.c svc_drop_sound)
+    (0x469efc, '3d1f0094', '011100d4', '物品落地取掉落音调用点 bl 0x471bf0 → svc #0x88：宿主原样代调后按规则把一档物品的掉落音换成提示音（其余原样）', '仅宿主'),
+    (0x8ff960, '0d6a0494', 'e11000d4', '物品外观路径调用点 bl 0xa1a194 → svc #0x87：宿主原样代调后按规则改指地上物品的带光变体（存储 / 穿戴 / 腰带 / 镶嵌不碰）', '仅宿主'),
+    # 进局出生点（进局落在城镇小站旁、尸体与人同处；仅宿主）：玩家进局函数 0x5d7f70 里给玩家、给尸体各取一次出生点，都是 bl 0x55a660(数据版本, 幕, 关卡, 格类型 0, &x, &y, 单位尺寸)
     # → svc #0x8a（玩家）/ #0x8b（尸体）：宿主原样代调；进局在城镇时改按「小站格 13 + 固定安全距离」取点，人、尸体、佣兵由原版一次放好（不再第 2 拍换关挪人，尸体不再留在原出生点）（dm_townwp.c svc_join_spawn）
-    # Run-entry spawn point (entering a run lands next to the town waypoint, with the corpse in the same place as the player; host only): the player join function 0x5d7f70 fetches a spawn point once for the player and once for the corpse, both via bl 0x5596c0(data version, act, level, cell type 0, &x, &y, unit size)
+    # Run-entry spawn point (entering a run lands next to the town waypoint, with the corpse in the same place as the player; host only): the player join function 0x5d7f70 fetches a spawn point once for the player and once for the corpse, both via bl 0x55a660(data version, act, level, cell type 0, &x, &y, unit size)
     # → svc #0x8a (player) / #0x8b (corpse): the host forwards the call as is; when the run is entered in town it instead picks the point by "waypoint cell 13 + a fixed safe distance", and the player, corpse and mercenary are placed in one go by the original game (the player is no longer moved by a level change on tick 2, and the corpse no longer stays at the original spawn point) (dm_townwp.c svc_join_spawn)
-    (0x5d8040, 'a005fe97', '411100d4', '玩家进局取出生点调用点 bl 0x5596c0 → svc #0x8a：宿主原样代调，进局在城镇时出生点换成小站旁（hle.h SVC_HOST_JOIN_SPAWN）', '仅宿主'),
-    (0x5d8400, 'b004fe97', '611100d4', '进局给尸体取落点调用点 bl 0x5596c0 → svc #0x8b：同上，尸体与人取同一个点（hle.h SVC_HOST_JOIN_CORPSE）', '仅宿主'),
+    (0x5d93d0, 'a404fe97', '411100d4', '玩家进局取出生点调用点 bl 0x55a660 → svc #0x8a：宿主原样代调，进局在城镇时出生点换成小站旁（hle.h SVC_HOST_JOIN_SPAWN）', '仅宿主'),
+    (0x5d9790, 'b403fe97', '611100d4', '进局给尸体取落点调用点 bl 0x55a660 → svc #0x8b：同上，尸体与人取同一个点（hle.h SVC_HOST_JOIN_CORPSE）', '仅宿主'),
     # The button legend lays out eight entries and its relayout reads a ninth past them (main+0x390b44): every append goes through a capacity gate first
-    (0xaa9f88, '9c000094', 'e11100d4', 'button legend append bl 0xaaa1f8 -> svc #0x8f: at most eight entries, our optional hints make room first (dm_padmode.c, hle.h SVC_HOST_LEGEND_APPEND)', '仅宿主'),
-    (0x11f0914, '77100094', '811000d4', '段读取 0x11f07d0 逐块解码 bl 0x11f4af0(ctx, 块, 长度) → svc #0x84：同上（hle.h SVC_HOST_GRANNY_B）', '仅宿主'),
+    (0xaaf368, '9c000094', 'e11100d4', 'button legend append bl 0xaaf5d8 -> svc #0x8f: at most eight entries, our optional hints make room first (dm_padmode.c, hle.h SVC_HOST_LEGEND_APPEND)', '仅宿主'),
+    (0x11f7084, '77100094', '811000d4', '段读取 0x11f07d0 逐块解码 bl 0x11fb260(ctx, 块, 长度) → svc #0x84：同上（hle.h SVC_HOST_GRANNY_B）', '仅宿主'),
     # 存档写失败后不再永远不提交（仅宿主）：存档任务 0xe0bb64 写某个文件失败（写方式打开 / 建文件 / 截断失败，盘满时真会发生）后，
-    # 0xe0c04c 记一笔日志就跳到 0xe0c0b0，跳过了它自己的「卸下」块 0xe0c06c–0xe0c0ac（挂载模式回 1、清挂载路径、清「写入排队」）；
+    # 0xe127bc 记一笔日志就跳到 0xe0c0b0，跳过了它自己的「卸下」块 0xe0c06c–0xe0c0ac（挂载模式回 1、清挂载路径、清「写入排队」）；
     # 这个存档目录从此一直算「挂着」，0xe00dd8 恒真，本进程再也不调 Commit——游戏不重试、不提示，宿主的存档失败提示（只在 Commit 时发）也不会出现，之后的进度全都存不下来。
     # 改成失败后也走卸下块：写失败的那个文件仍是「待写」，下次存档重写；本次 Commit 照常调，宿主按事务拒绝（有写失败）并提示玩家，下一次存档照常提交。
     # 卸下块原本就是成功路径的收尾（一次日志调用 + 几条存储），不新增同步原语或对外副作用；DM_TEST_FS_FAILAT=guestopen 实测：改前注入一次失败后再也没有提交，改后见 t_fs / 场景
     # A failed save write no longer stops all later commits (host only): when the save job 0xe0bb64 fails to write a file (open for writing / create / truncate failing, which really happens on a full disk),
-    # 0xe0c04c logs it and jumps to 0xe0c0b0, skipping its own "unmount" block 0xe0c06c-0xe0c0ac (mount mode back to 1, mount path cleared, "write queued" cleared);
+    # 0xe127bc logs it and jumps to 0xe0c0b0, skipping its own "unmount" block 0xe0c06c-0xe0c0ac (mount mode back to 1, mount path cleared, "write queued" cleared);
     # that save directory then counts as "mounted" for good, 0xe00dd8 stays true, and this process never calls Commit again -- the game neither retries nor tells anyone, the host's save-failed alert (sent only at Commit) never appears, and all later progress is lost.
     # Now the failure path also runs the unmount block: the file that failed stays "to be written" and is rewritten at the next save; this Commit is called as usual, the host refuses it per transaction (a write failed) and alerts the player, and the next save commits as usual.
     # The unmount block is the success path's own epilogue (one log call + a few stores), adding no synchronization primitive or external side effect; measured with DM_TEST_FS_FAILAT=guestopen: before, one injected failure meant no commit ever again
-    (0xe0c04c, '19000014', '08000014', '存档任务写失败分支 b 0xe0c0b0（跳过卸下块）→ b 0xe0c06c（照成功路径卸下：挂载模式 1、清写入排队），之后的 Commit 不再被永远挡住', '仅宿主'),
+    (0xe127bc, '19000014', '08000014', '存档任务写失败分支 b 0xe0c0b0（跳过卸下块）→ b 0xe0c06c（照成功路径卸下：挂载模式 1、清写入排队），之后的 Commit 不再被永远挡住', '仅宿主'),
 ]}
 # ---- 已登记观测门：{NSO 构建号: [(偏移, 编号, 原指令字, 理由)]}。编号与宿主 hle.h 的 OBS_* 一致；
 # 原指令须与位置无关（不得 PC 相对 / 分支 / 涉 x18·tpidr），离线断言；宿主未挂回调时门块进出一次即返回 ----
 # ---- Registered observation gates: {NSO build ID: [(offset, number, original instruction word, reason)]}. Numbers match OBS_* in the host's hle.h;
 # the original instruction must be position independent (no PC-relative / branch / anything involving x18 or tpidr), asserted offline; when the host has no callback attached the gate block goes in and out once and returns ----
-OBS = {'db0507f36b84200ac05f75d76ed5026f': [
-    (0x15ff470, 23, '6db923e9', "Renderer_Init entry (renderer, graphics context, config x2), once at boot, before the 0xd5-byte config is copied to renderer+0x65f4: the host raises the game's own quality settings (dm_video.c dm_video_renderer_cfg_obs, the Environment Detail setting); with it at Standard nothing changes"),
-    (0xb1dc60, 1, 'd10603ff', 'UI 消息总线虚函数实现入口（x1 = 消息 {u64 类型哈希, u64 动作哈希, char* 面板名, …}）：'
+OBS = {'721f42ea94fe5f6f1af00ba3836032a8': [
+    (0x1605c00, 23, '6db923e9', "Renderer_Init entry (renderer, graphics context, config x2), once at boot, before the 0xd5-byte config is copied to renderer+0x660c: the host raises the game's own quality settings (dm_video.c dm_video_renderer_cfg_obs, the Environment Detail setting); with it at Standard nothing changes"),
+    (0xb230e0, 1, 'd10603ff', 'UI 消息总线虚函数实现入口（x1 = 消息 {u64 类型哈希, u64 动作哈希, char* 面板名, …}）：'
      'DM_UIMSG 消息流与 DM_BOOTPROF 启动分段的唯一来源；原指令 sub sp, sp, #0x180'),
-    (0x5d3bc0, 2, 'd10503ff', '服务端拍入口（x0 = 游戏对象 G）：DM_TICKS 逐拍 6 格状态哈希（dm/verify/tick_state_format.md，与真值 swtick.py 同一采集点）；'
+    (0x5d4f50, 2, 'd10503ff', '服务端拍入口（x0 = 游戏对象 G）：DM_TICKS 逐拍 6 格状态哈希（dm/verify/tick_state_format.md，与真值 swtick.py 同一采集点）；'
      '原指令 sub sp, sp, #0x140'),
-    (0x6e5b40, 3, 'd10103ff', '客户端命令分派入口 (G, 单位, 包, 长度)：DM_C2S_LOG 命令包序列（dm/verify/command_packet_format.md，与真值同一采集点）；'
+    (0x6e7110, 3, 'd10103ff', '客户端命令分派入口 (G, 单位, 包, 长度)：DM_C2S_LOG 命令包序列（dm/verify/command_packet_format.md，与真值同一采集点）；'
      '原指令 sub sp, sp, #0x40'),
-    (0x6310b0, 4, 'a9bb67fc', '系统类客户端消息处理入口 (buf = u32 客户端号 + 包, 包长)：包号 ≥ 0x67（加入 / 心跳 0x6d / 0x6f 等），收包泵先抽干此队列；'
+    (0x6325d0, 4, 'a9bb67fc', '系统类客户端消息处理入口 (buf = u32 客户端号 + 包, 包长)：包号 ≥ 0x67（加入 / 心跳 0x6d / 0x6f 等），收包泵先抽干此队列；'
      'DM_C2S_LOG 记为 "q":"sys"；原指令 stp x28, x25, [sp, #-0x50]!'),
-    (0x317298, 5, 'd10183ff', 'SetLanguage 入口（x1 → u32 新语言号，语言名表 main+0x20ae478）：配合上方语言重载剪口，宿主断言新语言为 zhCN；'
+    (0x318298, 5, 'd10183ff', 'SetLanguage 入口（x1 → u32 新语言号，语言名表 main+0x20b5508）：配合上方语言重载剪口，宿主断言新语言为 zhCN；'
      '原指令 sub sp, sp, #0x60'),
 ]}
 BUILD_ID = d[0x40:0x50].hex()
@@ -195,63 +196,63 @@ BUILD_ID = d[0x40:0x50].hex()
 # Build-time product rules: the old original-resource / comparison domain is unchanged by default; the touchscreen version is issued separately as a new version, and guest code is not written at runtime.
 RULESET = os.environ.get('DM_RULESET', 'native')
 assert RULESET in ('native', 'touch-run-v4'), f'未知规则域 {RULESET}'
-RULE_BUILD = 'db0507f36b84200ac05f75d76ed5026f'
+RULE_BUILD = '721f42ea94fe5f6f1af00ba3836032a8'
 RULE_RUN = RULESET == 'touch-run-v4' and NAME == 'main'
 if RULE_RUN:
     import hashlib
     assert BUILD_ID == RULE_BUILD, f'Run规则构建号不符 {BUILD_ID}'
-    RULE_ORIG_SHA = hashlib.sha256(IMG).hexdigest()
+    RULE_ORIG_SHA = hashlib.sha256(memoryview(IMG)[:ORIGINAL_SIZE]).hexdigest()
 cuts = list(CUTS.get(BUILD_ID, []))
 # 触屏版规则域默认同时带宿主私有门；规则闸门可显式关闭，保留同一出包入口和规则域。
 # The touchscreen rule domain by default also carries the host-private gates; the rule gate check can turn them off explicitly, keeping the same packaging entry point and rule domain.
 PRIVATE_GATES = os.environ.get("DM_PRIVATE_GATES", "1") != "0"
 PRIVATE_AIM = RULE_RUN and PRIVATE_GATES
 if PRIVATE_AIM:
-    cuts.append((0x2faf04, 'fde7fe97', 'c11000d4',
+    cuts.append((0x2fbf04, '3de8fe97', 'c11000d4',
       'skill-aim-v1-private: skill ground direction call only; svc86 delegates original2b4ef8 then sampled-right/original rotation+grid; zero/nonplayer/non-skill retain original; busy/town/skill/server untouched', '仅宿主'))
 # The directional shadow map's edge (quality level 1, 2100 on the Switch) used to be cut to 1024 here for phone GPU time; since r48 it is the
 # KSHSIZE parameter gate in PARAMS below, filled by the host from the Shadow Quality setting (dm_video.c shq; 2100 = the original).
 if RULE_RUN:
-    # 纯提示的系统通知不吞功能键：手柄版通知面板处理函数 0x3d84a0 遇「动作 9（PLUS）按下」就执行通知带的确认动作并吞键（给「升级通知按 PLUS 直达技能树」用）。
+    # 纯提示的系统通知不吞功能键：手柄版通知面板处理函数 0x3d9320 遇「动作 9（PLUS）按下」就执行通知带的确认动作并吞键（给「升级通知按 PLUS 直达技能树」用）。
     # 系统通知（事件队列第 12 类，0xab5c08；如改难度后的「游戏难度设为 N…」）带的确认动作只是关掉自己，结果是通知停留的 10 秒里第一下红十字没反应（真机 + Mac 复现）。
-    # 改法：系统通知不带确认动作（类别哈希存 0）；没有确认动作的通知不处理 PLUS（走原函数的「转给子控件」出口 0x3d880c），到 notificationSeconds 自己关。带确认动作的通知不变
-    # Purely informational system notifications do not swallow the function key: the controller version's notification panel handler 0x3d84a0, on "action 9 (PLUS) pressed", executes the confirm action carried by the notification and swallows the key (meant for "press PLUS on a level-up notification to go straight to the skill tree").
+    # 改法：系统通知不带确认动作（类别哈希存 0）；没有确认动作的通知不处理 PLUS（走原函数的「转给子控件」出口 0x3d968c），到 notificationSeconds 自己关。带确认动作的通知不变
+    # Purely informational system notifications do not swallow the function key: the controller version's notification panel handler 0x3d9320, on "action 9 (PLUS) pressed", executes the confirm action carried by the notification and swallows the key (meant for "press PLUS on a level-up notification to go straight to the skill tree").
     # The confirm action carried by a system notification (event queue class 12, 0xab5c08; e.g. 「游戏难度设为 N…」(game difficulty set to N...) after changing the difficulty) only closes itself, and the result is that during the 10 seconds the notification stays up the first press of the red cross does nothing (reproduced on a real device + Mac).
-    # Fix: system notifications carry no confirm action (the category hash is stored as 0); notifications without a confirm action do not handle PLUS (they take the original function's "forward to child widgets" exit 0x3d880c) and close by themselves at notificationSeconds. Notifications with a confirm action are unchanged
+    # Fix: system notifications carry no confirm action (the category hash is stored as 0); notifications without a confirm action do not handle PLUS (they take the original function's "forward to child widgets" exit 0x3d968c) and close by themselves at notificationSeconds. Notifications with a confirm action are unchanged
     cbz_x8 = lambda at, to: struct.pack('<I', 0xB4000008 | (((to - at) >> 2) & 0x7ffff) << 5).hex()
     str_x19_178 = lambda rt: struct.pack('<I', 0xF9000000 | (0x178 // 8) << 10 | 19 << 5 | rt).hex()
-    cuts.append((0xab5c28, str_x19_178(8), str_x19_178(31), '系统通知的确认动作类别 str x8,[x19,#0x178] → str xzr（不带确认动作）', '仅宿主'))
-    cuts.append((0x3d853c, cbz_x8(0x3d853c, 0x3d8560), cbz_x8(0x3d853c, 0x3d880c), '通知面板：确认动作类别为空 → 不处理 PLUS', '仅宿主'))
-    cuts.append((0x3d8544, cbz_x8(0x3d8544, 0x3d8560), cbz_x8(0x3d8544, 0x3d880c), '通知面板：确认动作哈希为空 → 不处理 PLUS', '仅宿主'))
+    cuts.append((0xabb008, str_x19_178(8), str_x19_178(31), '系统通知的确认动作类别 str x8,[x19,#0x178] → str xzr（不带确认动作）', '仅宿主'))
+    cuts.append((0x3d93bc, cbz_x8(0x3d93bc, 0x3d93e0), cbz_x8(0x3d93bc, 0x3d968c), '通知面板：确认动作类别为空 → 不处理 PLUS', '仅宿主'))
+    cuts.append((0x3d93c4, cbz_x8(0x3d93c4, 0x3d93e0), cbz_x8(0x3d93c4, 0x3d968c), '通知面板：确认动作哈希为空 → 不处理 PLUS', '仅宿主'))
 if RULE_RUN:
     # 技能说明框出在技能树侧边、不盖树：技能树面板每帧更新（0xc356b0）在 0xc35fd4 调说明框入口 0xb16660，位置参数 x1 = 图标绝对坐标（低 32 位 x、高 32 位 y + 3），
-    # 手柄版说明框贴着图标右下展开，触屏上正好盖住手指周围的几个技能。0xc35fb0 的 bfxil x1,x8,#0,#32 是把 x1 的低半拷回 x1 的空操作（x8 = x1），
-    # 换成 movk x1,#3000：横坐标给到屏幕外，由说明框入口自己的回夹（0xb0d560，按 TooltipsPanel 的 screenEdgePadding）贴到右安全区边；纵坐标不动
+    # 手柄版说明框贴着图标右下展开，触屏上正好盖住手指周围的几个技能。0xc3c210 的 bfxil x1,x8,#0,#32 是把 x1 的低半拷回 x1 的空操作（x8 = x1），
+    # 换成 movk x1,#3000：横坐标给到屏幕外，由说明框入口自己的回夹（0xb129e0，按 TooltipsPanel 的 screenEdgePadding）贴到右安全区边；纵坐标不动
     # The skill tooltip appears beside the skill tree and does not cover the tree: the skill tree panel's per-frame update (0xc356b0) calls the tooltip entry 0xb16660 at 0xc35fd4, with position argument x1 = the icon's absolute coordinates (low 32 bits x, high 32 bits y + 3);
-    # the controller version's tooltip expands against the icon's lower right, which on a touchscreen covers exactly the few skills around the finger. The bfxil x1,x8,#0,#32 at 0xc35fb0 is a no-op that copies the low half of x1 back into x1 (x8 = x1),
-    # and is replaced with movk x1,#3000: the x coordinate is put off screen, and the tooltip entry's own clamp-back (0xb0d560, by TooltipsPanel's screenEdgePadding) snaps it to the right safe-area edge; the y coordinate is untouched
-    cuts.append((0xc35fb0, struct.pack('<I', 0xB3407D01).hex(), struct.pack('<I', 0xF2800000 | 3000 << 5 | 1).hex(), '技能说明框横坐标给到屏幕外，由原回夹贴右边（不盖技能树）', '仅宿主'))
+    # the controller version's tooltip expands against the icon's lower right, which on a touchscreen covers exactly the few skills around the finger. The bfxil x1,x8,#0,#32 at 0xc3c210 is a no-op that copies the low half of x1 back into x1 (x8 = x1),
+    # and is replaced with movk x1,#3000: the x coordinate is put off screen, and the tooltip entry's own clamp-back (0xb129e0, by TooltipsPanel's screenEdgePadding) snaps it to the right safe-area edge; the y coordinate is untouched
+    cuts.append((0xc3c210, struct.pack('<I', 0xB3407D01).hex(), struct.pack('<I', 0xF2800000 | 3000 << 5 | 1).hex(), '技能说明框横坐标给到屏幕外，由原回夹贴右边（不盖技能树）', '仅宿主'))
 if RULE_RUN and PRIVATE_GATES:
     # 只登记精力资格/移动选择/走跑偏好；不改方向、真实幅度、合法mode与零轴分支。
     # 两个成本/选择器通用点的type0防护在下方原生小跳板，非player保原行为。
     # Only stamina eligibility / movement selection / walk-run preference are registered; direction, real magnitude, legal mode and the zero-axis branch are not changed.
     # The type0 guard for the two generic cost / selector points is in the small native trampoline below; non-player keeps the original behavior.
     run_words = [
-        (0x2c620c, 0xb90e511f, 0x52800029, '偏好初始化：mov w9,1（x8仍为2d20000）'),
-        (0x2c6210, 0xd00152c8, 0xb90e5109, '偏好初始化：str w9,[x8,e50]；替代同页重复adrp，保原x8'),
-        (0x369a90, 0xd100c3ff, None, '客户端RunOff入口尾跳原RunOn；保其player0/合法mode/环境门'),
-        (0x369980, 0x340006a0, 0xd503201f, '客户端RunOn仅取消既有player0门之后的零精力拒绝'),
-        (0x2b2c74, 0x340000a0, 0xd503201f, '控制器d29资格仅取消stat10零值限制；幅度比较与停杆保原'),
-        (0x2b2dc0, 0x3900031f, 0xd503201f, '控制器d29仅取消stat10零值清除；幅度归一化保原'),
-        (0x2b30fc, 0x0a090101, 0x52800021, '已通过合法动作/零轴门的移动编码选择位固定Run；幅度不改'),
-        (0x2b3104, 0x2a1f03e1, 0x52800021, '无用户走跑偏好时亦固定Run编码位；方向/幅度不改'),
-        (0x6dc2c4, 0x1a880502, 0x52800062, 'server42合法移动请求固定Run3，原type0/死亡/锁定/幅度/方向门保留'),
-        (0x6dce90, 0x340000e0, 0xd503201f, 'server49仅取消既有player0/mode2门之后的零精力拒绝'),
-        (0x6dcec0, 0xa9bf7bfd, None, 'server4A入口尾跳原49；长度/type0/mode门保留'),
+        (0x2c735c, 0xb90e511f, 0x52800029, '偏好初始化：mov w9,1（x8仍为2d20000）'),
+        (0x2c7360, 0x90015308, 0xb90e5109, '偏好初始化：str w9,[x8,e50]；替代同页重复adrp，保原x8'),
+        (0x36aaa0, 0xd100c3ff, None, '客户端RunOff入口尾跳原RunOn；保其player0/合法mode/环境门'),
+        (0x36a990, 0x340006a0, 0xd503201f, '客户端RunOn仅取消既有player0门之后的零精力拒绝'),
+        (0x2b3d74, 0x340000a0, 0xd503201f, '控制器d29资格仅取消stat10零值限制；幅度比较与停杆保原'),
+        (0x2b3ec0, 0x3900031f, 0xd503201f, '控制器d29仅取消stat10零值清除；幅度归一化保原'),
+        (0x2b41fc, 0x0a090101, 0x52800021, '已通过合法动作/零轴门的移动编码选择位固定Run；幅度不改'),
+        (0x2b4204, 0x2a1f03e1, 0x52800021, '无用户走跑偏好时亦固定Run编码位；方向/幅度不改'),
+        (0x6dd894, 0x1a880502, 0x52800062, 'server42合法移动请求固定Run3，原type0/死亡/锁定/幅度/方向门保留'),
+        (0x6de460, 0x340000e0, 0xd503201f, 'server49仅取消既有player0/mode2门之后的零精力拒绝'),
+        (0x6de490, 0xa9bf7bfd, None, 'server4A入口尾跳原49；长度/type0/mode门保留'),
     ]
     for off, old, new, why in run_words:
         if new is None:
-            target = 0x369900 if off == 0x369a90 else 0x6dce50
+            target = 0x36a910 if off == 0x36aaa0 else 0x6de420
             new = 0x14000000 | (((target - off) >> 2) & 0x3ffffff)
         cuts.append((off, struct.pack('<I', old).hex(), struct.pack('<I', new).hex(), 'touch-run-v4：' + why))
 cuts = [c if len(c) == 5 else (*c, '全') for c in cuts]          # 5th item is the scope: 全 (all) | 仅宿主 (host only) (仅宿主 = not applied by the ground-truth emulator)
@@ -663,7 +664,7 @@ for a in sorted(kinds):
 # 私有视觉分支；非OBS，0x85只读查询。只有本实验构建显式opt-in；原Qty/children和Update不变。
 # Private visual branch; not OBS, 0x85 is a read-only query. Only this experimental build explicitly opts in; the original Qty/children and Update are unchanged.
 if RULE_RUN and PRIVATE_GATES:
-    off, word = 0x3e443c, 0x3969c268
+    off, word = 0x3e52bc, 0x3969c268
     assert struct.unpack_from('<I', IMG, off)[0] == word
     assert off < TEXT_END and off not in kinds and not any(seg[0].address <= off < seg[-1].address + 4 for seg in windows)
     start = here()
@@ -674,8 +675,8 @@ if RULE_RUN and PRIVATE_GATES:
     # cbz w8, nonmatch；不改NZCV。match恢复寄存器后保children。
     # cbz w8, nonmatch; NZCV is not changed. On match, restore the registers and then preserve children.
     emit(0x34000068)
-    emit(LDP_POST(8, 31, 31, 16)); emit(B(here(), 0x3e4460))
-    emit(LDP_POST(8, 31, 31, 16)); emit(word); emit(B(here(), 0x3e4440))
+    emit(LDP_POST(8, 31, 31, 16)); emit(B(here(), 0x3e52e0))
+    emit(LDP_POST(8, 31, 31, 16)); emit(word); emit(B(here(), 0x3e52c0))
     gates.append((ret, 'svc', 0x85, off))
     put_branch(off, start); stat('private_skill_render')
     cuts.append((off, struct.pack('<I', word).hex(), struct.pack('<I', B(off,start)).hex(),
@@ -686,53 +687,53 @@ elif RULE_RUN:
 
 obs = list(OBS.get(BUILD_ID, []))
 if RULE_RUN and PRIVATE_GATES:
-    obs.append((0x43ecc8, 6, "b8686953", "private touch-run-v4 PRE-ldr; full800 host ABI"))
-    obs.append((0x1237c60, 8, "d10143ff", "ui world anchor: camera world->screen entry (camera, point, out); host swaps x0 to a copy whose projection is shifted by the UI rect y (iPad UI kept 16:9 inside a taller screen), game camera untouched"))
+    obs.append((0x43fb48, 6, "b8686953", "private touch-run-v4 PRE-ldr; full800 host ABI"))
+    obs.append((0x123e3d0, 8, "d10143ff", "ui world anchor: camera world->screen entry (camera, point, out); host swaps x0 to a copy whose projection is shifted by the UI rect y (iPad UI kept 16:9 inside a taller screen), game camera untouched"))
     # 面板开着时冻结世界（宿主 diag.c freeze_tick，缺省关，DM_PANEL_FREEZE=1 开）。四个入口门，都只换入口参数。
     # Freeze the world while a panel is open (host diag.c freeze_tick, off by default, DM_PANEL_FREEZE=1 turns it on). Four entry gates, all of which only swap entry arguments.
-    obs.append((0x5eb2c0, 10, "a9bc5ff8", "server world-sim entry (game G): while frozen the host swaps x0 to a stand-in whose event queue is empty, so no unit / timer callback runs this tick; the real queue is left untouched"))
-    obs.append((0x4b7230, 11, "d10183ff", "client per-unit tick update entry (unit): while frozen the host swaps x0 to a stand-in unit carrying only the skip flag ([+0x124] bit 23), so the function takes its own early-out to the epilogue; all six call sites are inside the client tick simulation 0x461b80 / 0x461e60"))
-    obs.append((0x4b74d0, 12, "f81e0ff3", "client per-unit per-frame update entry (unit): drives model animation / interpolation from the tick fraction; while frozen the host swaps x0 to a stand-in unit (type 9, no render component) so both the callee 0x2a18d0 and this function take their own early-outs"))
-    obs.append((0x2c3c90, 13, "f81c0ff7", "render per-frame entry, called right after the main loop writes the world frame step [0x20cebb8] and world time [0x3114208]: while frozen the host rewrites the step to 0 and the world time to its value at freeze, the same thing the game's own pause path does at 0x2c1574"))
-    obs.append((0xadc434, 14, "d10143ff", "TextBoxWidget text-changed entry (widget): reads the raw text at +0x88 and rebuilds the display; host rewrites +0x88 for strings our item-notes generator annotated with colour codes (TextBoxWidget draws U+E07E as '*'), exact-match table only, everything else untouched"))
-    obs.append((0x3d84a0, 18, "d10143ff", "NotificationPanel message handler entry (panel, message): on InputMessage / ControllerActionBegin with action id 9 (the menu key) the native handler re-sends the notice callback and marks the message bus consumed, so the first menu press only dismisses the notice. In touch mode the host swaps x1 to a copy of the message whose action id is not 9: the notice stays until it times out and the menu key opens the menu; controller mode keeps the native behaviour"))
-    obs.append((0x463f40, 19, "f81c0ff7", "client per-frame position-error smoothing entry (s0 = frame length in ticks), called by the main loop right after all units were extrapolated in place and before the per-unit error is added back: the native error is only computed on start / stop (0x4639c0, which runs before the tick loop), so a sharp turn inside a tick snaps the extrapolated position back in one frame; the host adds that frame's jump to the local player's error fields (path +0x2a8 / +0x2ac, same clamp as native) and the native code decays it"))
-    obs.append((0x9da5b0, 20, "d104c3ff", "model yaw component per-frame update entry (x1 = argument block: +8 component, +0x20 -> +8 unit): the body turn speed is instance data on the component (+0x10..+0x2c min / max degrees per second for controller / mouse, +0x34 spring parameter); the host only reads them for the local player when a test switch is set"))
-    obs.append((0x2f7664, 7, "6dbb23e9", "touch target rank: candidate compare entry (closure, unit, kind, s0=score); host raises Boss/elite score, native eligibility unchanged"))
-    obs.append((0xb0d560, 21, "fc1a0fe8", "TooltipsPanel add-tooltip entry (panel, text, target position x2 / x3, style, text2): tooltips are immediate-mode (re-submitted by the hovered widget every frame and cleared after drawing, so the host cannot reach the record at its own time); on touch, in panel state, for an item the player just tapped, the host swaps the target position so the game lays the tooltip out beside the panel instead of over the item grid; everything else passes through unchanged"))
+    obs.append((0x5ec7e0, 10, "a9bc5ff8", "server world-sim entry (game G): while frozen the host swaps x0 to a stand-in whose event queue is empty, so no unit / timer callback runs this tick; the real queue is left untouched"))
+    obs.append((0x4b81d0, 11, "d10183ff", "client per-unit tick update entry (unit): while frozen the host swaps x0 to a stand-in unit carrying only the skip flag ([+0x124] bit 23), so the function takes its own early-out to the epilogue; all six call sites are inside the client tick simulation 0x461b80 / 0x461e60"))
+    obs.append((0x4b8470, 12, "f81e0ff3", "client per-unit per-frame update entry (unit): drives model animation / interpolation from the tick fraction; while frozen the host swaps x0 to a stand-in unit (type 9, no render component) so both the callee 0x2a18d0 and this function take their own early-outs"))
+    obs.append((0x2c4d90, 13, "f81c0ff7", "render per-frame entry, called right after the main loop writes the world frame step [0x20d5c48] and world time [0x311b208]: while frozen the host rewrites the step to 0 and the world time to its value at freeze, the same thing the game's own pause path does at 0x2c1574"))
+    obs.append((0xae18a4, 14, "d10143ff", "TextBoxWidget text-changed entry (widget): reads the raw text at +0x88 and rebuilds the display; host rewrites +0x88 for strings our item-notes generator annotated with colour codes (TextBoxWidget draws U+E07E as '*'), exact-match table only, everything else untouched"))
+    obs.append((0x3d9320, 18, "d10143ff", "NotificationPanel message handler entry (panel, message): on InputMessage / ControllerActionBegin with action id 9 (the menu key) the native handler re-sends the notice callback and marks the message bus consumed, so the first menu press only dismisses the notice. In touch mode the host swaps x1 to a copy of the message whose action id is not 9: the notice stays until it times out and the menu key opens the menu; controller mode keeps the native behaviour"))
+    obs.append((0x464f10, 19, "f81c0ff7", "client per-frame position-error smoothing entry (s0 = frame length in ticks), called by the main loop right after all units were extrapolated in place and before the per-unit error is added back: the native error is only computed on start / stop (0x4639c0, which runs before the tick loop), so a sharp turn inside a tick snaps the extrapolated position back in one frame; the host adds that frame's jump to the local player's error fields (path +0x2a8 / +0x2ac, same clamp as native) and the native code decays it"))
+    obs.append((0x9df980, 20, "d104c3ff", "model yaw component per-frame update entry (x1 = argument block: +8 component, +0x20 -> +8 unit): the body turn speed is instance data on the component (+0x10..+0x2c min / max degrees per second for controller / mouse, +0x34 spring parameter); the host only reads them for the local player when a test switch is set"))
+    obs.append((0x2f8664, 7, "6dbb23e9", "touch target rank: candidate compare entry (closure, unit, kind, s0=score); host raises Boss/elite score, native eligibility unchanged"))
+    obs.append((0xb129e0, 21, "fc1a0fe8", "TooltipsPanel add-tooltip entry (panel, text, target position x2 / x3, style, text2): tooltips are immediate-mode (re-submitted by the hovered widget every frame and cleared after drawing, so the host cannot reach the record at its own time); on touch, in panel state, for an item the player just tapped, the host swaps the target position so the game lays the tooltip out beside the panel instead of over the item grid; everything else passes through unchanged"))
 for off, oid, ow, why in obs:
     w = struct.unpack_from('<I', IMG, off)[0]
     assert f'{w:08x}' == ow, f'观测门原指令不符 {off:#x}：{w:08x}'
     # 只许函数入口：dm_gate 只回写 x0–x8 / x30，宿主 C 代码可能改 x9–x17；入口处这些按 AAPCS64 不承载值（参数只在 x0–x7 / x8）
     # Function entries only: dm_gate writes back only x0–x8 / x30, and host C code may modify x9–x17; at entry these carry no values under AAPCS64 (arguments are only in x0–x7 / x8)
-    assert off in set(starts) or (oid == 6 and off == 0x43ecc8), f'private obs point not approved {off:#x}'
+    assert off in set(starts) or (oid == 6 and off == 0x43fb48), f'private obs point not approved {off:#x}'
     assert off < TEXT_END and off not in kinds and not any(lo <= off < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]), f'观测门与改写点冲突 {off:#x}'
     put_branch(off, site_obs(off, oid, w)); stat('obs')
 
 # ---- 参数位（仅宿主）：{NSO 构建号: [(偏移 A, 原字 A, 偏移 B, 原字 B, 寄存器, 键, 理由)]}。
 # 原处两条造常数指令改成第一条跳补丁区参数跳板、第二条 nop；跳板间接取键页值后跳回第一条之后（A+4）：A、B 不相邻时中间的原指令照常执行
-# （曾跳回 B+4，运行模式通知处理 0xe10d5c/0xe10d60 越过 adrp x19.. 与另一跳板，切掌机即崩；structck ⑩ 核跳板出口）。
+# （曾跳回 B+4，运行模式通知处理 0xe174cc/0xe174d0 越过 adrp x19.. 与另一跳板，切掌机即崩；structck ⑩ 核跳板出口）。
 # A、B 之间不得读写 xR（离线断言：中间指令不含 xR）。宿主按前端给值，Mac 给原常数 → 行为不变 ----
 # ---- Parameter slots (host only): {NSO build ID: [(offset A, original word A, offset B, original word B, register, key, reason)]}.
 # The two constant-building instructions at the original site are changed so that the first jumps to a parameter trampoline in the patch area and the second is a nop; the trampoline fetches the key page value indirectly and jumps back to just after the first (A+4): when A and B are not adjacent, the original instructions in between execute as usual
-# (it used to jump back to B+4; in the operation-mode notification handler 0xe10d5c/0xe10d60 that skipped adrp x19.. and another trampoline, and switching to handheld crashed immediately; structck ⑩ checks the trampoline exit).
+# (it used to jump back to B+4; in the operation-mode notification handler 0xe174cc/0xe174d0 that skipped adrp x19.. and another trampoline, and switching to handheld crashed immediately; structck ⑩ checks the trampoline exit).
 # xR must not be read or written between A and B (offline assertion: the instructions in between do not contain xR). The host supplies values according to the front end, Mac supplies the original constants → behavior unchanged ----
-PARAMS = {'db0507f36b84200ac05f75d76ed5026f': [
-    (0xe12d8c, 'd280c813', 0xe12d90, 'f2c07093', 19, 'KRES1', '启动初始化：主机模式输出分辨率 1600x900（{u32 宽, u32 高} 打包）'),
-    (0xe12e1c, 'd280a008', 0xe12e20, 'f2c05a08', 8, 'KRES0', '启动初始化：掌机模式输出分辨率 1280x720'),
-    (0xe10d60, 'd280c818', 0xe10d80, 'f2c07098', 24, 'KRES1', '运行模式变化通知（0x1f）处理：主机模式 1600x900'),
-    (0xe10d5c, 'd280a016', 0xe10d74, 'f2c05a16', 22, 'KRES0', '运行模式变化通知（0x1f）处理：掌机模式 1280x720'),
+PARAMS = {'721f42ea94fe5f6f1af00ba3836032a8': [
+    (0xe194fc, 'd280c813', 0xe19500, 'f2c07093', 19, 'KRES1', '启动初始化：主机模式输出分辨率 1600x900（{u32 宽, u32 高} 打包）'),
+    (0xe1958c, 'd280a008', 0xe19590, 'f2c05a08', 8, 'KRES0', '启动初始化：掌机模式输出分辨率 1280x720'),
+    (0xe174d0, 'd280c818', 0xe174f0, 'f2c07098', 24, 'KRES1', '运行模式变化通知（0x1f）处理：主机模式 1600x900'),
+    (0xe174cc, 'd280a016', 0xe174e4, 'f2c05a16', 22, 'KRES0', '运行模式变化通知（0x1f）处理：掌机模式 1280x720'),
     # 宽高比上限 19:9（float 0x40071c72）：宽于 19:9 的屏幕两侧留黑柱。宿主给 max(19/9, 输出宽 / 高) 的浮点位模式（低 32 位）；
     # 原版输出 16:9（1600x900 / 1280x720）⇒ 仍为 19/9，行为不变；iPhone 1952x900（2.17:1）⇒ 2.169，黑柱宽 0
     # Aspect ratio cap 19:9 (float 0x40071c72): screens wider than 19:9 get black bars on both sides. The host supplies the float bit pattern (low 32 bits) of max(19/9, output width / height);
     # the original game outputs 16:9 (1600x900 / 1280x720) ⇒ still 19/9, behavior unchanged; iPhone 1952x900 (2.17:1) ⇒ 2.169, black bar width 0
-    (0x1663ee8, '52838e49', 0x1663eec, '72a800e9', 9, 'KASPECTUI', '界面常量缓冲 0x15 号槽 [屏宽, 屏高, 宽高比上限]：界面精灵着色器按它在上限以外画两侧黑柱（带约 20–30 像素向内的柔边，宿主另加余量把柔边推出屏幕）'),
-    (0xb152bc, '52838e48', 0xb152c0, '72a800e8', 8, 'KASPECT', '新画面模式视口：边距 = (屏宽 − 屏高 × 上限) / 2，经 0x85bc90 设居中视口'),
+    (0x166a788, '52838e49', 0x166a78c, '72a800e9', 9, 'KASPECTUI', '界面常量缓冲 0x15 号槽 [屏宽, 屏高, 宽高比上限]：界面精灵着色器按它在上限以外画两侧黑柱（带约 20–30 像素向内的柔边，宿主另加余量把柔边推出屏幕）'),
+    (0xb1a73c, '52838e48', 0xb1a740, '72a800e8', 8, 'KASPECT', '新画面模式视口：边距 = (屏宽 − 屏高 × 上限) / 2，经 0x85bc90 设居中视口'),
     (0x23e888, '52838e48', 0x23e88c, '72a800e8', 8, 'KASPECT', '新画面模式坐标钳制（0x23e760）：x 夹进 [边距, 边距 + 屏高 × 上限]，宽屏两侧的指针 / 触摸不再被夹回中间'),
     # Single-instruction gate (B = None): the quality-level routine main+0x168a520 builds the directional shadow map edge with one movz (2100 at level 1),
     # stored with the spot / point edges and read once by the shadow init main+0x1697394 when it creates the 2-layer map. The host gives the
     # Shadow Quality setting's edge (dm_video.c shq: 2100 / 3072 / 4096), latched at launch; 2100 is the original instruction bit for bit
-    (0x168a580, '5281068e', None, None, 14, 'KSHSIZE', 'directional shadow map edge, quality level 1 (2100 on the Switch): the Shadow Quality setting'),
+    (0x1690e20, '5281068e', None, None, 14, 'KSHSIZE', 'directional shadow map edge, quality level 1 (2100 on the Switch): the Shadow Quality setting'),
 ]}
 params = PARAMS.get(BUILD_ID, [])
 for oa, wa, ob_, wb, r, key, why in params:
@@ -756,16 +757,16 @@ for oa, wa, ob_, wb, r, key, why in params:
 # slot at 0 the semantics are the original instruction's. The host fills the slot per thread at thread start (thread.c); structck checks the block.
 # A row whose original word is a csel instead (since r50) keeps the original instruction first too and then, when the slot is non-zero, puts the slot's value in
 # the csel's destination: csel ; stur x16 ; stur x17 ; slot fetch into x16 ; ldr x16,[x16] ; cbz x16, off ; mov wD, w16 ; off: ldur x16 ; ldur x17 ; b o+4. It writes no flags ----
-SWITCHES = {'db0507f36b84200ac05f75d76ed5026f': [
+SWITCHES = {'721f42ea94fe5f6f1af00ba3836032a8': [
     # Environment shadows (Mac Video tab "Environment Shadows", dm_video.c envsh): Model_ApplyPlatformTiers main+0x15ce950 branches on the model's shadow tier
     # being below 1 (then the ShadowExcludeFlags bit 0 is cleared and the component removed when empty, so the model casts shadows). A tier of -1
     # is derived from the resource path (1 unless under /character/), so on the Switch nearly every environment model is kept out of the shadow casters;
     # with the slot non-zero every model takes the tier < 1 path (ground items keep their own bit 1, set elsewhere)
-    (0x15cea80, '4b040054', 'KESHADOW', 'environment shadows: Model_ApplyPlatformTiers b.lt (shadow tier < 1) also taken when the host slot is non-zero'),
+    (0x15d5200, '4b040054', 'KESHADOW', 'environment shadows: Model_ApplyPlatformTiers b.lt (shadow tier < 1) also taken when the host slot is non-zero'),
     # Camera jitter for the temporal scaler (nvn_mv.inc): the anti-aliasing byte selects a jitter mode at two places, one for the frame block's offset and one for
     # the camera constants, and neither can yield mode 3, the game's Halton(2,3) sequence of 32 offsets. With the slot at 3 both select it; flags are not read after these csels
-    (0x1637fbc, '0901891a', 'KJITTER', 'camera jitter: Render_FillFrameConstants mode selector takes the host slot when it is non-zero'),
-    (0x162a814, '7701891a', 'KJITTER', 'camera jitter: Render_BuildViewports mode selector takes the host slot when it is non-zero'),
+    (0x163e850, '0901891a', 'KJITTER', 'camera jitter: Render_FillFrameConstants mode selector takes the host slot when it is non-zero'),
+    (0x1630fd4, '7701891a', 'KJITTER', 'camera jitter: Render_BuildViewports mode selector takes the host slot when it is non-zero'),
 ]}
 switches = SWITCHES.get(BUILD_ID, [])
 def BCOND(frm, to, cond): return 0x54000000 | (fit(to - frm, 19, 4) << 5) | cond
@@ -811,32 +812,32 @@ if RULE_RUN:
     def cbz(at, target, r, nonzero=False):
         delta = target-at; assert delta%4==0 and -(1<<20)<=delta<(1<<20)
         return (0x35000000 if nonzero else 0x34000000) | (((delta>>2)&0x7ffff)<<5) | r
-    run_branch(0x6c6648, 0x34000060, lambda a: [
-        0xb9400268, cbz(a+4,a+12,8,True), B(a+8,0x6c664c),
-        cbz(a+12,a+20,0), B(a+16,0x6c664c), B(a+20,0x6c6654)],
+    run_branch(0x6c7b88, 0x34000060, lambda a: [
+        0xb9400268, cbz(a+4,a+12,8,True), B(a+8,0x6c7b8c),
+        cbz(a+12,a+20,0), B(a+16,0x6c7b8c), B(a+20,0x6c7b94)],
         'touch-run-v4：Run选择仅player0忽略精力门，非player按原stat返回；w8后继覆盖')
-    run_branch(0x6c6290, 0x710006df, lambda a: [
-        0xb9400268, cbz(a+4,a+12,8,True), B(a+8,0x6c62ec), 0x710006df, B(a+16,0x6c6294)],
+    run_branch(0x6c77d0, 0x710006df, lambda a: [
+        0xb9400268, cbz(a+4,a+12,8,True), B(a+8,0x6c782c), 0x710006df, B(a+16,0x6c77d4)],
         'touch-run-v4：原合法Run成本段仅player0跳stat10扣除/耗尽降走；非player保持原cmp')
 
 
     # client4abc60原mode3/当前受控unit门之后；实际GetStat已返回，保W0，只type0取消STA自动Stop。
     # After the original mode3 / currently controlled unit gate at client4abc60; the actual GetStat has already returned, W0 is preserved, and only for type0 is the STA auto Stop cancelled.
-    run_branch(0x4ac368, 0x35000460, lambda a: [
-        0xb9400268, cbz(a+4,a+12,8), B(a+8,a+16), B(a+12,0x4ac3f4),
-        cbz(a+16,a+24,0), B(a+20,0x4ac3f4), B(a+24,0x4ac36c)],
+    run_branch(0x4ad308, 0x35000460, lambda a: [
+        0xb9400268, cbz(a+4,a+12,8), B(a+8,a+16), B(a+12,0x4ad394),
+        cbz(a+16,a+24,0), B(a+20,0x4ad394), B(a+24,0x4ad30c)],
         'touch-run-v4：client当前受控Run3仅player0跳STA零值自动Stop；原getter值与真实松杆保留，非player保原门')
 
 
     # 原unit null/type5门之后、w8仍为原unitType；只规范player请求2，原其它动作分派/资格完整执行。
     # After the original unit null/type5 gate, with w8 still the original unitType; only player request 2 is normalized, and the other original action dispatch / eligibility checks run in full.
-    run_branch(0x6c6580, 0x51000849, lambda a: [
+    run_branch(0x6c7ac0, 0x51000849, lambda a: [
         cbz(a,a+16,8,True), 0x51000849, cbz(a+8,a+16,9,True),
-        0x52800062, 0x51000849, B(a+20,0x6c6584)],
+        0x52800062, 0x51000849, B(a+20,0x6c7ac4)],
         'touch-run-v4：原通用合法移动仅player0请求Walk2规范为Run3，非player与其它请求保原，w8/原资格不改')
 
 # ---- Pipeline-set fast path (host only, the touch product; since r54): {NSO build ID: sites}. ----
-# The engine's pipeline-set function main+0x1746558 (context x0, pipeline x1) stores the pipeline at context + 0xe0 and then makes 12 to 14 NVN calls on the
+# The engine's pipeline-set function main+0x174cdf8 (context x0, pipeline x1) stores the pipeline at context + 0xe0 and then makes 12 to 14 NVN calls on the
 # command buffer at context + 0x38, every time: about four calls in five repeat the pipeline that is already set, and the function was the hottest one on
 # the game's main thread. Two blocks in the patch area, both using only x16 / x17 (dead at a function entry and after this function's last call):
 #   entry (replaces sub sp, sp, #0x60): return at once when all of these hold, else run the original instruction and go on at entry + 4:
@@ -848,9 +849,9 @@ if RULE_RUN:
 #   exit (replaces ldp x29, x30, [sp, #0x50] at the single epilogue; x20 = the context, x19 = the command buffer there): store [x20 + 0xe0] into
 #     cmd_t.last_pipe (0 when [x20 + 0x2f0] != 0), then the original instruction and back to exit + 4.
 # With the slot at 0 the function does what it did, plus that one store into host-owned memory.
-PIPESET = {'db0507f36b84200ac05f75d76ed5026f': {'entry': 0x1746558, 'entry_word': 'ff8301d1', 'exit': 0x1746788, 'exit_word': 'fd7b45a9', 'obs': 24, 'key': 'KPIPESET',
+PIPESET = {'721f42ea94fe5f6f1af00ba3836032a8': {'entry': 0x174cdf8, 'entry_word': 'ff8301d1', 'exit': 0x174d028, 'exit_word': 'fd7b45a9', 'obs': 24, 'key': 'KPIPESET',
     # the instructions the blocks rely on: str x1, [x0, #0xe0] ; add x19, x0, #0x38 ; mov x20, x0 ; the single ret
-    'relies': [(0x1746570, '017000f9'), (0x174657c, '13e00091'), (0x1746580, 'f40300aa'), (0x174679c, 'c0035fd6')]}}
+    'relies': [(0x174ce10, '017000f9'), (0x174ce1c, '13e00091'), (0x174ce20, 'f40300aa'), (0x174d03c, 'c0035fd6')]}}
 pipeset = PIPESET.get(BUILD_ID) if RULE_RUN and PRIVATE_GATES else None
 if pipeset:
     LDRW = lambda t, n, off: 0xB9400000 | (fit(off, 12, 4, signed=False) << 10) | (n << 5) | t

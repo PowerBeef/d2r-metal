@@ -1,18 +1,18 @@
 #!/bin/bash
 # 从你自己的游戏包里取出本项目要的两部分（更新后的程序文件与资源），放进工作区。
 # 用法：extract_game.sh <游戏包 .xci 或 .nsp> [<游戏包> …] <prod.keys>
-#   游戏包：你自己导出的《暗黑破坏神 II：狱火重生》Switch 版，本体与 3.3.94012 的更新都要有：可以在同一个包里（.xci 常见的「1G+1U」），
+#   游戏包：你自己导出的《暗黑破坏神 II：狱火重生》Switch 版，本体与 3.4.95035 的更新都要有：可以在同一个包里（.xci 常见的「1G+1U」），
 #   也可以分开给（本体一个 .nsp、更新一个 .nsp）。eShop 格式的 .nsp 里带的票据（.tik）会自动取出标题密钥，不用另备 title.keys。
-# 产物：$DM_ROOT/data/switch/3.3.94012/Update/{ExeFS,RomFS}（DM_ROOT 缺省 ~/dm-work）。已有这个目录时不覆盖。
+# 产物：$DM_ROOT/data/switch/3.4.95035/Update/{ExeFS,RomFS}（DM_ROOT 缺省 ~/dm-work）。已有这个目录时不覆盖。
 # 需要：hactool（开源的 Switch 文件解包工具，https://github.com/SciresM/hactool ，按它的说明 make 出来）。
 #   放进 PATH，或用 HACTOOL=<路径> 指给本脚本。磁盘要留出约 20 GB（中间文件 9 GB，做完自动删）。
 # Extract the two parts this project needs (the updated program files and the assets) from your own copy of the game and put them into the workspace.
 # Usage: extract_game.sh <game dump .xci or .nsp> [<game dump> ...] <prod.keys>
-#   Game dump: your own dump of the Switch version of Diablo II: Resurrected; it must contain both the base game and the 3.3.94012 update, either in one package
+#   Game dump: your own dump of the Switch version of Diablo II: Resurrected; it must contain both the base game and the 3.4.95035 update, either in one package
 #   (the common "1G+1U" form for .xci) or as separate packages (one .nsp for the base game, one for the update). Title keys are taken from the tickets (.tik) in eShop-style .nsp files; no title.keys needed.
 #   prod.keys: the key file dumped from your own console, given last. Everything stays on this machine and nothing is uploaded; hactool reads a temporary copy
 #   of the keys without the lines of an impossible length, in a private temporary folder deleted when this script ends.
-# Output: $DM_ROOT/data/switch/3.3.94012/Update/{ExeFS,RomFS} (DM_ROOT defaults to ~/dm-work). An existing directory is not overwritten.
+# Output: $DM_ROOT/data/switch/3.4.95035/Update/{ExeFS,RomFS} (DM_ROOT defaults to ~/dm-work). An existing directory is not overwritten.
 # For isolated comparisons only, put --inspect first. Its output stays under $DM_ROOT/re/candidate/Update.
 # Requires: hactool (an open-source tool for unpacking Switch files, https://github.com/SciresM/hactool ; build it with make following its instructions).
 #   Put it on PATH, or point this script at it with HACTOOL=<path>. Keep about 20 GB of disk free (9 GB of intermediate files, deleted automatically when done).
@@ -22,7 +22,7 @@ set -u
 inspect=0
 if [ "${1:-}" = --inspect ]; then inspect=1; shift; fi
 [ $# -ge 2 ] || { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-KEYS=${!#}; PKGS=("${@:1:$#-1}"); DM_ROOT=${DM_ROOT:-$HOME/dm-work}; OUT=$DM_ROOT/data/switch/3.3.94012/Update
+KEYS=${!#}; PKGS=("${@:1:$#-1}"); DM_ROOT=${DM_ROOT:-$HOME/dm-work}; OUT=$DM_ROOT/data/switch/3.4.95035/Update
 if [ "$inspect" = 1 ]; then
   umask 077
   OUT=$DM_ROOT/re/candidate/Update
@@ -120,7 +120,7 @@ for f in "$T"/nca/*.nca; do
   if echo "$info" | grep -q "BKTR"; then UPD=$f; else BASE=$f; fi
 done
 [ -n "$BASE" ] || die "游戏包里没找到这个游戏的本体（本体与更新分开的话，两个包都要给） | the base game is not in the game package (if base game and update are separate packages, give both)${NERR:+；hactool 读内容文件时报错 | hactool error while reading the content files: $NERR}"
-[ -n "$UPD" ] || die "游戏包里没有更新：本项目要 3.3.94012 的更新，只有本体不行（更新是单独的包的话，一起给上） | the package has no update: this project needs the 3.3.94012 update, the base game alone is not enough (if the update is a separate package, give it too)"
+[ -n "$UPD" ] || die "游戏包里没有更新：本项目要 3.4.95035 的更新，只有本体不行（更新是单独的包的话，一起给上） | the package has no update: this project needs the 3.4.95035 update, the base game alone is not enough (if the update is a separate package, give it too)"
 
 say "取程序文件与资源（约 9 GB） | extracting the program files and the assets (about 9 GB)"
 # $OUT.part（可到 9 GB）在改名成 $OUT 之前都归退出钩子删：原先只删中间目录与密钥目录，中途 Ctrl-C 会把它留在工作区；上次被强杀留下的也先清掉，不和这次的混在一起
@@ -134,14 +134,14 @@ else
 fi
 ht -t nca --basenca="$BASE" --exefsdir="$OUT.part/ExeFS" --romfsdir="$OUT.part/RomFS" "$UPD" > "$T/extract.log" 2>&1 || { rm -rf "$OUT.part"; die "更新内容取不出来 | cannot extract the update content: $(hterr "$T/extract.log")"; }
 
-# 版本核对：三个程序文件的校验值必须是 3.3.94012 的
-# Version check: the checksums of the three program files must be those of 3.3.94012
+# 版本核对：三个程序文件的校验值必须是 3.4.95035 的
+# Version check: the checksums of the three program files must be those of 3.4.95035
 ok=1
 while read -r want name; do
   got=$(sha256 "$OUT.part/ExeFS/$name")
-  if [ "$got" = "$want" ]; then echo "  ✓ $name"; else echo "  ✗ $name 不是 3.3.94012 的 | is not the 3.3.94012 one (${got:-文件不在 | file missing})"; ok=0; fi
+  if [ "$got" = "$want" ]; then echo "  ✓ $name"; else echo "  ✗ $name 不是 3.4.95035 的 | is not the 3.4.95035 one (${got:-文件不在 | file missing})"; ok=0; fi
 done <<SUMS
-55fd909bb7230b002357e5b0d8499c11f06888f345c49e69eb4734df44a27d0e main
+bfe6f4d733ca56b9ca52fdda108f33284337b63d8490d166acc06d63aa2b4b5a main
 1c9f198a91c0bcfee5cf8f5b53fb941895e91334dfb766ce79fc68576797f017 sdk
 67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2 subsdk0
 SUMS
@@ -155,7 +155,7 @@ if [ "$inspect" = 1 ]; then
   exit 0
 fi
 [ -f "$OUT.part/RomFS/data/build_manifest.psv" ] || { echo "  ✗ 资源里没有 | the assets have no data/build_manifest.psv"; ok=0; }
-[ "$ok" = 1 ] || { rm -rf "$OUT.part"; die "版本不对：游戏包里的更新不是 3.3.94012 | wrong version: the update in the game packages is not 3.3.94012"; }
+[ "$ok" = 1 ] || { rm -rf "$OUT.part"; die "版本不对：游戏包里的更新不是 3.4.95035 | wrong version: the update in the game packages is not 3.4.95035"; }
 mv "$OUT.part" "$OUT" || die "改名到 $OUT 没成 | renaming to $OUT failed"
 PART=
 say "好了：${OUT}。接着在仓库根目录运行 ./setup.sh | done: ${OUT}. Next, run ./setup.sh in the repository root"

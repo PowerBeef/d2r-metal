@@ -1,25 +1,25 @@
 // 引擎快照：游戏主线程每帧读一遍游戏自己的界面与存盘状态，发布给控制口（state / engine）、事件流（action、focus、save_stuck）与红时现场。
 // 只读游戏内存（native_write_scan 的规矩）；跨帧不留控件指针：焦点 / 悬停控件指针一变（或界面代号一变）就先核它还挂在界面树上，再读名字。
-// 依赖的游戏地址（3.3.94012 main）：
-//   main+0x2f05458  界面根（面板管理器）：子控件 +0x58 / +0x60 = 各面板（按优先级排好、最后一个在最上），+0xd0 = 焦点管理器
+// 依赖的游戏地址（3.4.95035 main）：
+//   main+0x2f0c458  界面根（面板管理器）：子控件 +0x58 / +0x60 = 各面板（按优先级排好、最后一个在最上），+0xd0 = 焦点管理器
 //   控件：+8 名字、+0x50 可见、+0x51 激活、+0x58 / +0x60 子控件；面板 +0x84 优先级
 //   焦点管理器：+0x178 悬停控件、+0x188 焦点所在面板、+0x190 焦点控件
-//   main+0x2d128f0  手柄光标模式字节（1 = 开着自由光标的面板）；main+0x2d12928 光标状态
-//   main+0x31162c9  存盘忙（刷新在跑）；main+0x315e9ac 提交被推迟（另一个容器还挂着）
-//   main+0x3115d60  存盘管理器：+0xa0 / +0xa8 = 存档容器表；容器 +0x378 挂载状态（> 1 = 挂着）、+0x388 脏
-//   main+0x2e3ce48  手柄动作名表（游戏开机建一次的「名字 → 动作号」散列表，建表守卫 main+0x2e3ce68）：+0 桶数、+8 桶、+0x10 条数；
+//   main+0x2d198f0  手柄光标模式字节（1 = 开着自由光标的面板）；main+0x2d19928 光标状态
+//   main+0x311d2c9  存盘忙（刷新在跑）；main+0x31659ac 提交被推迟（另一个容器还挂着）
+//   main+0x311cd60  存盘管理器：+0xa0 / +0xa8 = 存档容器表；容器 +0x378 挂载状态（> 1 = 挂着）、+0x388 脏
+//   main+0x2e43e48  手柄动作名表（游戏开机建一次的「名字 → 动作号」散列表，建表守卫 main+0x2e43e68）：+0 桶数、+8 桶、+0x10 条数；
 //                   节点 +0 下一个、+8 名字、+0x10 名字长度，动作号在节点里（偏移开机时核出）
 //   界面消息 InputMessage / ControllerActionBegin、ControllerActionEnd：载荷 +0x10 = 动作号
 // Engine snapshot: once per frame the game main thread reads the game's own UI and save state and publishes it to the control port (state / engine), the event stream (action, focus, save_stuck) and the snapshot taken on red.
 // Reads game memory only (native_write_scan's rule); keeps no widget pointer across frames: when the focus / hover widget pointer changes (or the UI generation does), it first checks that the widget is still attached to the UI tree, then reads its name.
-// Game addresses relied on (3.3.94012 main):
-//   main+0x2f05458  UI root (the panel manager): children +0x58 / +0x60 = the panels (sorted by priority, the last one on top), +0xd0 = the focus manager
+// Game addresses relied on (3.4.95035 main):
+//   main+0x2f0c458  UI root (the panel manager): children +0x58 / +0x60 = the panels (sorted by priority, the last one on top), +0xd0 = the focus manager
 //   widget: +8 name, +0x50 visible, +0x51 active, +0x58 / +0x60 children; panel +0x84 priority
 //   focus manager: +0x178 hovered widget, +0x188 the focus's panel, +0x190 focused widget
-//   main+0x2d128f0  controller cursor mode byte (1 = a free-cursor panel is open); main+0x2d12928 cursor state
-//   main+0x31162c9  save busy (a flush is running); main+0x315e9ac commit deferred (another container is still mounted)
-//   main+0x3115d60  save manager: +0xa0 / +0xa8 = the save container table; container +0x378 mount state (> 1 = mounted), +0x388 dirty
-//   main+0x2e3ce48  controller action name table (a "name → action number" hash map the game builds once at boot, build guard main+0x2e3ce68): +0 bucket count, +8 buckets, +0x10 entry count;
+//   main+0x2d198f0  controller cursor mode byte (1 = a free-cursor panel is open); main+0x2d19928 cursor state
+//   main+0x311d2c9  save busy (a flush is running); main+0x31659ac commit deferred (another container is still mounted)
+//   main+0x311cd60  save manager: +0xa0 / +0xa8 = the save container table; container +0x378 mount state (> 1 = mounted), +0x388 dirty
+//   main+0x2e43e48  controller action name table (a "name → action number" hash map the game builds once at boot, build guard main+0x2e43e68): +0 bucket count, +8 buckets, +0x10 entry count;
 //                   node +0 next, +8 name, +0x10 name length, the action number inside the node (its offset is worked out at boot)
 //   UI messages InputMessage / ControllerActionBegin, ControllerActionEnd: payload +0x10 = action number
 #include "dm.h"
@@ -64,8 +64,8 @@ enum { NACT = 40 };
 static char g_act_name[NACT][24]; static int g_act_ready;   // 0 = 还没读、1 = 读好、-1 = 读不了（只给号） | 0 = not read yet, 1 = read, -1 = unreadable (numbers only)
 static void act_names(uint64_t b) {
     if (g_act_ready) return;
-    uint8_t guard = 0; if (!rd(b + 0x2e3ce68, &guard, 1) || !(guard & 1)) return;   // 游戏还没建表 | the game has not built the table yet
-    uint64_t nb = rd64(b + 0x2e3ce48), bk = rd64(b + 0x2e3ce50), sz = rd64(b + 0x2e3ce58);
+    uint8_t guard = 0; if (!rd(b + 0x2e43e68, &guard, 1) || !(guard & 1)) return;   // 游戏还没建表 | the game has not built the table yet
+    uint64_t nb = rd64(b + 0x2e43e48), bk = rd64(b + 0x2e43e50), sz = rd64(b + 0x2e43e58);
     if (!nb || nb > 1024 || (nb & (nb - 1)) || !bk || !sz || sz > NACT) { g_act_ready = -1; LOG("引擎快照：动作名表形状不对（桶 %llu、条 %llu），动作只给号", nb, sz); return; }
     static const int offs[] = { 0x30, 0x28, 0x20, 0x38 };   // 动作号在节点里的偏移：取让全部条目落在 0..NACT-1、互不相同的那个 | offset of the action number in the node: the one that puts every entry in 0..NACT-1 with no repeats
     for (size_t o = 0; o < sizeof offs / sizeof *offs; o++) {
@@ -153,9 +153,9 @@ void dm_engine_pump(uint64_t root) {
     static named fp, fw, hw; uint64_t fm = *(uint64_t *)(root + 0xd0);
     resolve(root, fm ? *(uint64_t *)(fm + 0x188) : 0, &fp); resolve(root, fm ? *(uint64_t *)(fm + 0x190) : 0, &fw); resolve(root, fm ? *(uint64_t *)(fm + 0x178) : 0, &hw);
     memcpy(e.focus_panel, fp.name, sizeof e.focus_panel); memcpy(e.focus, fw.name, sizeof e.focus); memcpy(e.hover, hw.name, sizeof e.hover);
-    e.cursor_mode = *(volatile uint8_t *)(b + 0x2d128f0); e.cursor_state = *(volatile int32_t *)(b + 0x2d12928);
-    e.save_busy = *(volatile uint8_t *)(b + 0x31162c9); e.save_pending = *(volatile uint8_t *)(b + 0x315e9ac);
-    uint64_t arr = rd64(b + 0x3115d60 + 0xa0), cn = rd64(b + 0x3115d60 + 0xa8);   // 存盘任务在别的线程改：用 vm_read 读、读不到就当没有 | save jobs change these on other threads: read with vm_read, treat unreadable as absent
+    e.cursor_mode = *(volatile uint8_t *)(b + 0x2d198f0); e.cursor_state = *(volatile int32_t *)(b + 0x2d19928);
+    e.save_busy = *(volatile uint8_t *)(b + 0x311d2c9); e.save_pending = *(volatile uint8_t *)(b + 0x31659ac);
+    uint64_t arr = rd64(b + 0x311cd60 + 0xa0), cn = rd64(b + 0x311cd60 + 0xa8);   // 存盘任务在别的线程改：用 vm_read 读、读不到就当没有 | save jobs change these on other threads: read with vm_read, treat unreadable as absent
     if (arr && cn <= 16) for (uint64_t i = 0; i < cn; i++) { uint64_t c = rd64(arr + 8 * i); uint32_t st = 0; uint8_t d = 0;
         if (!c || !rd(c + 0x378, &st, 4)) continue; rd(c + 0x388, &d, 1); e.containers++; e.mounted += st > 1; e.dirty += d != 0; }
     static char last_f[2 * DM_ENGINE_NAME] = "\x01";

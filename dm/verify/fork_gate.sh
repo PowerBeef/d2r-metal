@@ -126,7 +126,7 @@ touch_cases() {   # 触屏功能用例，3 例并行 | the touch function cases,
   for d in "$DM/verify/touchcases/"*/; do [ -f "$d/script.txt" ] && [ -f "$d/assert.py" ] && cases+=("$(basename "$d")"); done
   # The UI overlay once for every case (touchchain.sh takes DM_ROMFS_OVERLAY; the generator also writes _astc and _variants folders beside it), removed after
   export DM_ROMFS_OVERLAY="$OUT/romfs_overlay"
-  python3 "$DM/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-$DM_ROOT/data/switch/3.3.94012/Update/RomFS}" "$DM_ROMFS_OVERLAY" > "$OUT/touch_overlay.log" 2>&1 || { echo "TOUCHCASE overlay RED ($OUT/touch_overlay.log)"; return 1; }
+  python3 "$DM/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-$DM_ROOT/data/switch/3.4.95035/Update/RomFS}" "$DM_ROMFS_OVERLAY" > "$OUT/touch_overlay.log" 2>&1 || { echo "TOUCHCASE overlay RED ($OUT/touch_overlay.log)"; return 1; }
   printf '%s\n' "${cases[@]}" | xargs -P 3 -I{} bash -c 'touch_one "$1"' _ {}; local rc=$?
   rm -rf "$DM_ROMFS_OVERLAY" "$DM_ROMFS_OVERLAY"_astc "$DM_ROMFS_OVERLAY"_variants "$DM_ROMFS_OVERLAY"_astc_variants
   return $(( rc != 0 ))
@@ -234,7 +234,7 @@ for tier in "${TIERS[@]}"; do
     done
     step long_build_tsan 900 -- make -C "$DM/host" dmhost_tsan -s
     tail -1 "$STEPS" | grep -q $'\tOK\t' && step long_explore_tsan 3600 -- python3 "$DM/tools/explore.py" run --seed 2 --episodes 2 --dmhost "$DM/host/dmhost_tsan"   # TSan 单独跑：内存 5–10 倍 | TSan alone: 5-10x memory
-    step long_fnfuzz 3600 -- python3 "$DM/verify/fnfuzz.py" "$("$DM/tools/product.sh" path rules)" main "$DM_ROOT/data/switch/3.3.94012/Update/ExeFS/main" --trials 3
+    step long_fnfuzz 3600 -- python3 "$DM/verify/fnfuzz.py" "$("$DM/tools/product.sh" path rules)" main "$DM_ROOT/data/switch/3.4.95035/Update/ExeFS/main" --trials 3
     ;;
   device)
     # 手机闲着时列为 available (paired)，开着隧道（刚有 devicectl 连过）时列为 connected：两种都在

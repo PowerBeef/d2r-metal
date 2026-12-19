@@ -9,8 +9,8 @@ env DM_3D_SCALE=0.75 DM_MFXT=1 DM_GAME_RES=2560x1440 DM_MFX=1 DM_MFX3D=1 DM_AA_M
 enter_game
 expect_state in_game=true hp>=1 area=1 timeout=10
 sleep 6
-expect_mem main+0x31e0848 4 chain=0x66a4 hex=0000403f
-expect_mem main+0x31e0848 1 chain=0x6614 hex=00
+expect_mem main+0x31e7848 4 chain=0x66bc hex=0000403f
+expect_mem main+0x31e7848 1 chain=0x662c hex=00
 walk_to 5789 4470 timeout=20
 quit
 check no_red

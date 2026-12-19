@@ -3,11 +3,11 @@
 Paths and commands start at the repository root. See [the workflow guide](CODEX.md) for test selection, local actions and setup. Historical measurements and workspace notes describe the original development machine. Verify them on each new Mac.
 
 This is **d2r-metal** (`PowerBeef/d2r-metal`), developed independently since 2026-10-28; it started as a fork of `jhaizhou-ops/d2r-mobile`.
-- The project ports the Nintendo Switch build of Diablo II: Resurrected + Reign of the Warlock (1.0.34.0 = PC 3.3.94012) to macOS and iOS / iPadOS.
+- The project ports the Nintendo Switch build of Diablo II: Resurrected + Reign of the Warlock (1.0.35.0 = PC 3.4.95035) to macOS and iOS / iPadOS.
 - The game's own aarch64 code runs natively; only a few instructions are rewritten, and the graphics API is reimplemented on Metal.
 
 Everything derived from the user's game files lives in the workspace `$DM_ROOT` (default `~/dm-work`), outside git:
-- the extracted ExeFS/RomFS in `data/switch/3.3.94012/Update/`
+- the extracted ExeFS/RomFS in `data/switch/3.4.95035/Update/`
 - rewrite products, the Python venv and shader caches in `build/`
 - run logs in `run/`
 
@@ -36,7 +36,7 @@ It is a hard fork: there is no upstream remote, and no merges or pull requests g
 - **Worktrees and parallel sessions**:
   - **A new worktree is missing local files:**
     - The three `setup.sh` rewrites are tracked, so a worktree gets the committed versions. When the branch hasn't changed them, copy the main checkout's rewritten copies in. Otherwise run `./setup.sh` in the worktree.
-    - `dm/ios/local.env` and the host header generated from the RomFS (`dm/host/dm_hud_exp.h`) are gitignored. Keep signing local to the checkout used for signing. Regenerate the header with `make -C dm/host dm_hud_exp.h ROMFS=$DM_ROOT/data/switch/3.3.94012/Update/RomFS`.
+    - `dm/ios/local.env` and the host header generated from the RomFS (`dm/host/dm_hud_exp.h`) are gitignored. Keep signing local to the checkout used for signing. Regenerate the header with `make -C dm/host dm_hud_exp.h ROMFS=$DM_ROOT/data/switch/3.4.95035/Update/RomFS`.
   - **Every checkout shares `$DM_ROOT`:**
     - `$DM_ROOT/out/macapp` is the developer build `dm/tools/mac_app.sh` writes by default. It is not what the player runs: that is the launcher's install (`docs/LAUNCHER.md`), which only a release changes. From a worktree, build into another folder: `dm/tools/mac_app.sh <dir>`.
     - Install on the phone (`run.sh install`) only from the main checkout on `main`.
@@ -259,7 +259,7 @@ There is no recording of the original game on a console or emulator; to learn wh
   - libc pass-through (`hle_table.c`)
   - named HLE take-overs in `hle_*.c` (`HLE`/`HLE_FORCE` in `hle.h`; each needs a reason)
   - a logging stub, `UNIMPL <name>`
-- **Game addresses** are offsets into the original 3.3.94012 `main` image, reached as `main_module()->base + 0x…`. Comments write them as `main+0x…`.
+- **Game addresses** are offsets into the original 3.4.95035 `main` image, reached as `main_module()->base + 0x…`. Comments write them as `main+0x…`.
 
 **C. Graphics: `dm/gfx`.**
 - **The NVN API on Metal:** the game's NVN calls are reimplemented on Metal; the NVN driver never runs.

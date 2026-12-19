@@ -96,7 +96,7 @@ def build():
     def game_step(line: str) -> str:
         """One scenario line on the running game, e.g. `live do=add at=main+0x5b9290 kind=ret cap=[x0+0x4].w type=x0:Unit max=500`,
         `live do=load file=/path/trace.txt`, `live do=counts file=counts.tsv`, `live do=cover file=/path/blocks.txt`, `live do=watch
-        at=main+0x31e0848 chain=66c6 len=2`, `stick 0 1 frames=60`, `sleep 3`, `state`, `mem main+0x… 16`. Returns the step's reply."""
+        at=main+0x31e7848 chain=66de len=2`, `stick 0 1 frames=60`, `sleep 3`, `state`, `mem main+0x… 16`. Returns the step's reply."""
         try: res, _ = quiet(S.step, line)
         except Exception as e: return f'RED: {e}'   # noqa: BLE001 -- the tool reports every failure as text
         return str(res)[:6000]

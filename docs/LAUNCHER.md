@@ -5,9 +5,9 @@ The launcher installs D2R Metal on your Mac from your own game files and keeps i
 ## What you need
 
 - **A Mac with Apple silicon and macOS 27 or later.**
-- **Your own copy of the game:** the Nintendo Switch release of Diablo II: Resurrected with the Reign of the Warlock expansion, updated to **1.0.34.0**, dumped from your own console ([Getting your game files](GAME_FILES.md)).
+- **Your own copy of the game:** the Nintendo Switch release of Diablo II: Resurrected with the Reign of the Warlock expansion, updated to **1.0.35.0**, dumped from your own console ([Getting your game files](GAME_FILES.md)).
 - **One of these:**
-  - the game packages (`.nsp` or `.xci`: the base game and the 1.0.34.0 update) and your console's `prod.keys`;
+  - the game packages (`.nsp` or `.xci`: the base game and the 1.0.35.0 update) and your console's `prod.keys`;
   - or a folder where they are already extracted (`ExeFS` and `RomFS`, as `dm/tools/extract_game.sh` or `./setup.sh` leave them).
 - **About 30 GB of free disk space while installing from packages** (about 11 GB afterwards; an extracted folder on the same disk needs about 3 GB, and so does an update that reuses installed game data) and an internet connection to github.com.
 
@@ -108,7 +108,7 @@ What the launcher installs comes only from the project:
 - **"Your game files are damaged or incomplete"**: a resource archive is missing or cut short (checked by size at every run). Choose your game
   packages, or an extracted folder, again: the damaged files are replaced.
 - **"…exists and was not installed by the launcher"**: there is already a D2R Metal where the launcher puts the game, one you built yourself (or a link to one). The launcher never replaces it: move it aside.
-- **"…not from version 1.0.34.0"**: the game files are another version. The launcher checks the three program files by checksum.
+- **"…not from version 1.0.35.0"**: the game files are another version. The launcher checks the three program files by checksum.
 - **The keys are refused**: see [Getting your game files](GAME_FILES.md). The launcher reads at most 1 MB of the file you choose as `prod.keys`
   and needs `header_key` and the master keys in it. A personalized ticket needs the title key in your own `~/.switch/title.keys`.
 

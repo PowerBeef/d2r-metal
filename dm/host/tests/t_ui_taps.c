@@ -150,6 +150,14 @@ static void wheel_coalesce(void) {
 }
 
 int main(void) {
+    const int32_t pages[] = {21, 14, 2, 1, 4, 30, 9, 4};
+    CHECK(switcher_target(pages, 7, 4) == 4 && switcher_target(pages, 7, 14) == 1,
+          "hidden slots count toward the native page index");
+    CHECK(switcher_target(pages + 1, 6, 4) == 3 && switcher_target(pages, 3, 4) < 0,
+          "a shifted or absent page follows the current table");
+    CHECK(switcher_target(pages, 8, 4) < 0 && switcher_target(pages, 9, 1) < 0 &&
+          switcher_target(pages, -1, 1) < 0 && switcher_target(pages, 0, 1) < 0,
+          "duplicate entries and invalid page counts fall back");
     char hit[64];
     CHECK(skill_tab_hit(1, 3, hit, sizeof hit) == 2 && atomic_load(&g_tab_delta) == -2,
           "controller skill tab requests the signed page delta");

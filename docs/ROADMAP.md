@@ -4,13 +4,13 @@
 
 ## Current work
 
-**8. Release decision · paused at the maintainer’s request on 18 December 2026.** Release remains on hold. Development checkpoint [`0bb6ef8`](https://github.com/PowerBeef/d2r-metal/commit/0bb6ef81702b848d856e17cec820752159f65233) includes the upgrade checks, storage safeguards and removal of the temporary Gemini integration. Private test build 868 uses 1.0.35.0 and branch base `291bf90` plus local changes. The public installer and v2.1.0 still use 1.0.34.0. See the [upgrade checklist](releases/mac-upgrade.md) and [draft player notes](releases/mac-1.0.35-draft.md).
+**8. Release verification in progress · 18 December 2026.** The source installer and Mac launcher now require game update 1.0.35.0 with product `3.4.95035-r55`. The previous release [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) stays available for 1.0.34.0. See the [upgrade checklist](releases/mac-upgrade.md) and [player notes](releases/mac-1.0.35-draft.md).
 
 **Upgrade evidence** — The corrected ad-hoc test pack resumed a partial installation and passed two foreground launches. The prior update was refused without changing the test install. The 860 to 868 upgrade, self-update, interrupted repair recovery, rollback and return passed. Two background checks after return passed. The first two foreground attempts lost focus and remain unjudged. Both fresh foreground retries passed without interruption, retaining 1,300 character gold and 5,000 stash gold. The second launch served 5,171 of 5,175 startup blocks and recorded 3,508 animation cache hits.
 
-**Verification status** — The prior isolated quick and unit checks passed. Both idle repeats loaded all 624 render pipelines, with substantial variation in background compilation time. Measure fresh starts separately before making performance claims. The active Mac verification started after the checkpoint was interrupted at the pause and has no verdict.
+**Verification status** — The active Mac profile passed all 11 checks, headless entry and 61 menu steps with 15 checks. The reconciled source passed portable CI and native tests. The two extra render pipeline keys in the candidate match both missing keys in two independent recordings. Both private idle repeats warmed all 624 pipelines. Compilation time varied, so measure fresh starts separately before making performance claims.
 
-**When work resumes** — Finish reviewing the differences between the private 1.0.35.0 sources, build 868 and the pushed checkpoint. Keep the two extra warm-up entries private pending review. Rerun `dm/verify/dev.sh mac-verify` and the selected headless entry check. Follow the [storage checklist](CODEX.md#storage-and-duplicate-test-apps) before another rehearsal. The full release gate still requires a clean commit on `origin/main`. Distribution builds and publication remain separate decisions.
+**Release decision** — Verify the exact release commit with the checks below. Confirm the previous launcher can update itself before migrating game files, test the signed packages, then check the published feed. Follow the [storage checklist](CODEX.md#storage-and-duplicate-test-apps) before another rehearsal. Retain the previous version for rollback.
 
 **Other coverage** — Physical controller handoff, audio route changes and audio interruption recovery still need hardware testing. Keep graphics error [#1](https://github.com/PowerBeef/d2r-metal/issues/1) open. M4 Max remains additional coverage.
 
@@ -49,7 +49,7 @@ At 2560 × 1440 the longest cold frame took 458–493 ms across three runs with 
 
 ## Release baseline
 
-As of 18 December 2026, [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) and the [public installer](../dm/tools/install.py) expect 1.0.34.0. The [active Mac profile](CODEX.md#active-mac-development) targets 1.0.35.0. The [renderer checkpoint](https://github.com/PowerBeef/d2r-metal/commit/7a1ad7f) is on a separate branch. A profile check covers only the source that built that host. Record the tested revision and resolved settings for every comparison.
+The upgrade reference is v2.1.0 with game update 1.0.34.0. The [current installer](../dm/tools/install.py) and [active Mac profile](CODEX.md#active-mac-development) target 1.0.35.0. Record the tested revision and resolved settings for every comparison.
 
 ## Queue
 

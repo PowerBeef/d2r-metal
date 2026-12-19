@@ -10,7 +10,7 @@ I="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; W="$(cd "$I/../.." && pwd)
 BAD=$(git -C "$W" ls-files -- dm/ios/NativeHUD/v4 dm/ios/NativeHUD/mapgoal dm/ios/NativeHUD/widestash dm/ios/NativeHUD/pouch dm/ios/NativeHUD/touch/fe_rightpanel.* \
       'dm/ios/Sources/TouchArt/dm_native_*' dm/ios/Sources/dm_touch_native_art.c dm/host/dm_hud_exp.h dm/ios/tools/touchrectv1_HUDPanelHD.json dm/ios/tools/native_art/skills.txt dm/ios/tools/native_art/skilldesc.txt)
 [ -z "$BAD" ] || { echo "HUDGEN 红：原版衍生的生成物进了仓库（应该构建时从游戏文件生成）："; echo "$BAD" | sed 's/^/  /'; exit 1; }
-R=${DM_ROMFS_SRC:-${DM_ROOT:-$HOME/dm-work}/data/switch/3.3.94012/Update/RomFS}
+R=${DM_ROMFS_SRC:-${DM_ROOT:-$HOME/dm-work}/data/switch/3.4.95035/Update/RomFS}
 [ -f "$R/data/build_manifest.psv" ] || { echo "HUDGEN OK（入库检查）；生成检查跳过：这台机器没有游戏文件 $R"; exit 0; }
 # 日志也放进临时目录（原先写在它旁边的 $T.art.log / $T.log，退出时不删、一次留两个）；生成物单放 $T/out，按文件数核
 # The logs go inside the temporary folder too (they used to be $T.art.log / $T.log next to it, left behind on exit, two per run); the generated files go to $T/out on their own and are counted there

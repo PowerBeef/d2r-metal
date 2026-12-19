@@ -36,6 +36,10 @@ int main(void) {
     CHECK(dm_kbm_where(5, 0, 0, 0.5f) == 1, "an item area: the panel");
     CHECK(dm_kbm_where(3, 0, 0, 0.95f) == 2 && dm_kbm_where(3, 1, 0, 0.95f) == 1, "outside every panel in the HUD band: HUD; with panels up: the panel");
     CHECK(dm_kbm_where(0, 0, 1, 0.5f) == 1 && dm_kbm_where(3, 0, 1, 0.5f) == 0, "nothing classified while something is open: the panel; outside every panel: world");
+    CHECK(shortcut_panel(0) == 2 && shortcut_panel(1) == 1 && shortcut_panel(4) == 14 && shortcut_panel(12) == 4,
+          "PC group uses binding IDs for character, inventory, quests and skills");
+    CHECK(!shortcut_panel(54) && !shortcut_panel(38) && !shortcut_panel(0xffff),
+          "hireling, clear and unknown bindings keep the original path");
     printf("KBM %s fails=%d\n", fails ? "RED" : "PASS", fails);
     return fails != 0;
 }

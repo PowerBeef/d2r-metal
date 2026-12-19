@@ -21,6 +21,6 @@ for i in range(n):
     b,s=rd(o,tblenc,ehs);o+=s
     starts.append(a)
 starts=sorted(set(starts))
-print('FDE functions',len(starts),'text end',hex(0x1b786a0))
+print('FDE functions',len(starts),'text end',hex(0x1b7f5a0))
 import pickle;pickle.dump(starts,open('starts.pkl','wb'))
 # x18 / x16/x17 usage per function via capstone regs_access is slow; quick: decode register fields roughly with capstone detail on all text

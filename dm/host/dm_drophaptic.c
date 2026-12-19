@@ -1,5 +1,5 @@
 // 高价值掉落震动：只在高价值物品掉落时震，档位与过滤器分享站的高价值物品挂钩；暴击和喝药不震。自定义页开关 drop_haptic，缺省开。
-// 时机：物品落地那一刻——掉落音剪口 svc #0x88（dm_dropfilter.c，原版落地调用点 0x468f2c，物品模式 5）每落一件调 dm_drop_haptic_land。
+// 时机：物品落地那一刻——掉落音剪口 svc #0x88（dm_dropfilter.c，原版落地调用点 0x469efc，物品模式 5）每落一件调 dm_drop_haptic_land。
 //   怪物 / 宝箱掉出来的都算掉落；捡起、交易、魔盒不落地，不会走到这里；玩家从手上扔到地上（包 0x17）也不经这个调用点（Mac 上的 iOS 包实测：扔 Ber 没有触发）。
 // 前端（front_ios.m）每帧 dm_drop_haptic_take() 取走待震的最高一档：1 重 / 2 中 / 3 轻 → UIImpactFeedbackGenerator Heavy / Medium / Light。
 //
@@ -8,9 +8,9 @@
 //     稀有戒指项链、精英带孔底材；它只分显示 / 隐藏，不分值钱程度
 //   · 分档：符文价值按 maxroll「Rune Value」（Ber / Jah / Sur / Lo 很高，Ohm 高）与 Blizzard 论坛社群换算表（以 Ist 计：Vex 3、Ohm 6–7、Lo 12、Sur 16–18、Ber 32、Jah ≈ Ber、Cham 5、Zod 9）
 //   · 其余档位是按上面两者合并：地上一律看不出是哪一件暗金（未鉴定），暗金整体放中档；「热门暗金」细分要读暗金表序号，留作以后加
-// 物品读法同 dm_dropfilter.c：码 main+0x570260、类型（含父类型）main+0x574bc0、品质 = 数据块 +0、属性 main+0x5b9290（194 = 孔数）。
+// 物品读法同 dm_dropfilter.c：码 main+0x571200、类型（含父类型）main+0x575b60、品质 = 数据块 +0、属性 main+0x5ba410（194 = 孔数）。
 // High-value drop haptics: vibrate only when a high-value item drops, with tiers tied to the high-value items of the filter sharing sites; critical hits and drinking potions do not vibrate. Custom page switch drop_haptic, on by default.
-// Timing: the moment the item lands -- the drop sound cut svc #0x88 (dm_dropfilter.c, the original game's landing call site 0x468f2c, item mode 5) calls dm_drop_haptic_land for every item that lands.
+// Timing: the moment the item lands -- the drop sound cut svc #0x88 (dm_dropfilter.c, the original game's landing call site 0x469efc, item mode 5) calls dm_drop_haptic_land for every item that lands.
 //   Anything dropped by monsters / chests counts as a drop; picking up, trading and the Horadric Cube do not land and never get here; the player throwing an item from hand onto the ground (packet 0x17) does not go through this call site either (measured with the iOS app on Mac: throwing Ber did not trigger it).
 // The front end (front_ios.m) calls dm_drop_haptic_take() every frame to take the highest pending tier: 1 heavy / 2 medium / 3 light -> UIImpactFeedbackGenerator Heavy / Medium / Light.
 // List (k_rules, ordered by tier from heavy to light, the first matching rule sets the tier; to change the list change only this table). Sources:
@@ -18,7 +18,7 @@
 //     rare rings and amulets, elite socketed bases; it only distinguishes show / hide, not how valuable
 //   - Tiering: rune value follows maxroll 'Rune Value' (Ber / Jah / Sur / Lo very high, Ohm high) and the community conversion table on the Blizzard forums (in Ist: Vex 3, Ohm 6–7, Lo 12, Sur 16–18, Ber 32, Jah ≈ Ber, Cham 5, Zod 9)
 //   - The remaining tiers are a merge of the two above: on the ground there is never any way to tell which unique it is (unidentified), so uniques as a whole go into the medium tier; a 'popular uniques' subdivision would need to read the unique table index and is left to be added later
-// Items are read the same way as in dm_dropfilter.c: code main+0x570260, type (including parent types) main+0x574bc0, quality = data block +0, stat main+0x5b9290 (194 = socket count).
+// Items are read the same way as in dm_dropfilter.c: code main+0x571200, type (including parent types) main+0x575b60, quality = data block +0, stat main+0x5ba410 (194 = socket count).
 #include "dm_custom.h"
 #include "hle.h"
 #include <stdatomic.h>
@@ -45,15 +45,15 @@ static const dh_rule k_rules[] = {
 static _Atomic int g_pending;   // 待震的最高档（1 最重）；0 = 没有 | Highest tier pending vibration (1 is the heaviest); 0 = none
 
 static int tier_of(uint8_t *b, uint64_t u, const char **why) {
-    int (*is)(uint64_t, int) = (int (*)(uint64_t, int))(b + 0x574bc0);
-    uint32_t code = ((uint32_t (*)(uint64_t))(b + 0x570260))(u);
+    int (*is)(uint64_t, int) = (int (*)(uint64_t, int))(b + 0x575b60);
+    uint32_t code = ((uint32_t (*)(uint64_t))(b + 0x571200))(u);
     const uint8_t *d = (const uint8_t *)(uintptr_t)*(uint64_t *)(u + 0x10); uint32_t q = d ? *(const uint32_t *)d : 0;
     for (unsigned i = 0; i < sizeof k_rules / sizeof *k_rules; i++) { const dh_rule *r = &k_rules[i]; int hit = 0;
         switch (r->kind) {
         case K_CODE: hit = !memcmp(&code, r->code, 4); break;
         case K_QUAL: hit = q == r->a; break;
         case K_TYPE_QMIN: hit = q >= r->b && is(u, r->a); break;
-        case K_SOCK: hit = q <= 3 && (is(u, T_WEAP) || is(u, T_ARMO)) && ((int (*)(uint64_t, int, int))(b + 0x5b9290))(u, 194, 0) >= r->a; break; }
+        case K_SOCK: hit = q <= 3 && (is(u, T_WEAP) || is(u, T_ARMO)) && ((int (*)(uint64_t, int, int))(b + 0x5ba410))(u, 194, 0) >= r->a; break; }
         if (hit) { *why = r->note; return r->tier; } }
     return 0;
 }

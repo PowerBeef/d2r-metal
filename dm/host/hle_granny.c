@@ -1,15 +1,15 @@
 // Granny 段解码（BitKnit2，格式 4）的宿主门与预解码（方案 A）。
-// 剪口：段读取两条流式路径里「逐块增量解码」的调用点 bl 0x11f4af0 改成 svc
-//   0x11f02dc（段读取 0x11f0110：x24 = 压缩长度，x28 = 本块之前已读字节）→ svc #0x83
-//   0x11f0914（段读取 0x11f07d0：x25 = 压缩长度，x26 = 本块之前已读字节）→ svc #0x84
+// 剪口：段读取两条流式路径里「逐块增量解码」的调用点 bl 0x11fb260 改成 svc
+//   0x11f6a4c（段读取 0x11f0110：x24 = 压缩长度，x28 = 本块之前已读字节）→ svc #0x83
+//   0x11f7084（段读取 0x11f07d0：x25 = 压缩长度，x26 = 本块之前已读字节）→ svc #0x84
 // 两处的块都是「压缩数据按 0x2000 切、末块取余」，块放在调用方栈上的缓冲区；循环体在块之间不读解码器上下文（ctx）与输出缓冲。
 //
 // 解码器上下文（0x11f29d0 建，64 字节对齐，分配 0x3f57 字节 ⇒ ctx 起至少 0x3f18 字节可用）：
 //   +0x00 输出起点 / +0x08 输出当前 / +0x10 输出缓冲 / +0x18 输出终点（四个指针，均指进输出缓冲）
 //   +0x20..0x3f 四组 0x100000001，+0x40 = 1，+0x44 = G_INITIAL_STATE，+0x48 状态（>0 解码中、0 结束、<0 出错），+0x4c = 0x10000，+0x50 = 0x10000，
-//   +0x58 暂存尾长，+0x60 暂存尾（0x20），+0x80 已消耗输入，+0x88 起模型表（0x11f4c70 初始化）
+//   +0x58 暂存尾长，+0x60 暂存尾（0x20），+0x80 已消耗输入，+0x88 起模型表（0x11fb3e0 初始化）
 // 预解码：L3' 预取线程解出的文件内容以 gr2 文件头开头 ⇒ 解析段表，把格式 4 段的压缩数据拷进候选表，后台线程用游戏自己的
-//   0x11f4c70 + 0x11f4af0 在宿主内存里按同样的 0x2000 切法预解（纯计算、不碰分配器与线程区以外的游戏状态）。
+//   0x11fb3e0 + 0x11fb260 在宿主内存里按同样的 0x2000 切法预解（纯计算、不碰分配器与线程区以外的游戏状态）。
 // 替换（缺省，DM_GRANNY_PRE=0 关）：游戏第一块到来时按（压缩长度、首块内容）找已解完的候选；之后每块逐字节核对压缩数据（推迟真解码），
 //   末块核过即把解压结果与 ctx 终态整体搬入（四个指针按输出缓冲地址重定位，ctx 只搬「解码会写」的字节，见 DM_GRANNY_SELFTEST）。
 //   任何一块对不上 ⇒ 把已推迟的块按原切法补喂真解码器，再照常解当前块（结果与从未替换相同）。
@@ -17,16 +17,16 @@
 //   已知不覆盖：读块失败（读到的字节数不等于请求）时游戏提前出循环，推迟中的 ctx 会停在初态 —— 只在 I/O 出错时发生，此时段读取本身已失败。
 // DM_GRANNY_PROF=1（需 DM_BOOTPROF=1 定选角时刻）：按「启动 → 选角主菜单」「选角之后」两段、按客体线程累计调用数、输入字节、耗时。
 // Host gate and pre-decoding (plan A) for Granny segment decoding (BitKnit2, format 4).
-// Cut: in the two streaming paths of segment reading, the call site of "incremental per-chunk decoding", bl 0x11f4af0, is changed to svc
-//   0x11f02dc (segment read 0x11f0110: x24 = compressed length, x28 = bytes read before this chunk) → svc #0x83
-//   0x11f0914 (segment read 0x11f07d0: x25 = compressed length, x26 = bytes read before this chunk) → svc #0x84
+// Cut: in the two streaming paths of segment reading, the call site of "incremental per-chunk decoding", bl 0x11fb260, is changed to svc
+//   0x11f6a4c (segment read 0x11f0110: x24 = compressed length, x28 = bytes read before this chunk) → svc #0x83
+//   0x11f7084 (segment read 0x11f07d0: x25 = compressed length, x26 = bytes read before this chunk) → svc #0x84
 // In both places the chunks are "compressed data split at 0x2000, the last chunk takes the remainder", and the chunk sits in a buffer on the caller's stack; between chunks the loop body reads neither the decoder context (ctx) nor the output buffer.
 // Decoder context (built by 0x11f29d0, 64-byte aligned, allocation 0x3f57 bytes ⇒ at least 0x3f18 bytes usable from the start of ctx):
 //   +0x00 output start / +0x08 output current / +0x10 output buffer / +0x18 output end (four pointers, all pointing into the output buffer)
 //   +0x20..0x3f four groups of 0x100000001, +0x40 = 1, +0x44 = G_INITIAL_STATE, +0x48 state (>0 decoding, 0 finished, <0 error), +0x4c = 0x10000, +0x50 = 0x10000,
-//   +0x58 stashed tail length, +0x60 stashed tail (0x20), +0x80 input consumed, from +0x88 the model tables (initialized by 0x11f4c70)
+//   +0x58 stashed tail length, +0x60 stashed tail (0x20), +0x80 input consumed, from +0x88 the model tables (initialized by 0x11fb3e0)
 // Pre-decoding: file contents decoded by the L3' prefetch thread start with a gr2 file header ⇒ parse the segment table, copy the compressed data of format 4 segments into the candidate table, and a background thread uses the game's own
-//   0x11f4c70 + 0x11f4af0 to pre-decode in host memory with the same 0x2000 split (pure computation, touching no game state other than the allocator and the thread area).
+//   0x11fb3e0 + 0x11fb260 to pre-decode in host memory with the same 0x2000 split (pure computation, touching no game state other than the allocator and the thread area).
 // Replacement (default, DM_GRANNY_PRE=0 turns it off): when the game's first chunk arrives, look up a finished candidate by (compressed length, first chunk contents); after that each chunk's compressed data is checked byte by byte (the real decode is deferred),
 //   once the last chunk has been checked, the decompressed result and the ctx final state are moved in as a whole (the four pointers relocated to the output buffer address, of ctx only the "written by decoding" bytes are moved, see DM_GRANNY_SELFTEST).
 //   Any chunk that mismatches ⇒ feed the deferred chunks to the real decoder with the original split, then decode the current chunk as usual (the result is the same as never having replaced).
@@ -42,13 +42,13 @@ uint32_t thr_cur_handle(void);
 // Decoder data, independent of the versioned function offsets. Keep the scalar out of address remapping.
 #define G_INITIAL_STATE 16434824u
 #define G_CTX 0x3f18u                     // 可安全读写的 ctx 长度（分配 0x3f57 − 最大对齐垫 0x3f） | ctx length that is safe to read and write (allocation 0x3f57 − maximum alignment padding 0x3f)
-static uint64_t (*g_dec)(uint64_t, uint64_t, uint64_t);   // 0x11f4af0(ctx, 块, 长度) → bool | 0x11f4af0(ctx, chunk, length) → bool
-static void (*g_init)(uint64_t, uint64_t);                // 0x11f4c70(ctx + 0x88, 0)
+static uint64_t (*g_dec)(uint64_t, uint64_t, uint64_t);   // 0x11fb260(ctx, 块, 长度) → bool | 0x11fb260(ctx, chunk, length) → bool
+static void (*g_init)(uint64_t, uint64_t);                // 0x11fb3e0(ctx + 0x88, 0)
 static void g_fns(void) {
     if (g_dec) return;
     module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
-    g_init = (void (*)(uint64_t, uint64_t))(m->base + 0x11f4c70);
-    g_dec = (uint64_t (*)(uint64_t, uint64_t, uint64_t))(m->base + 0x11f4af0);
+    g_init = (void (*)(uint64_t, uint64_t))(m->base + 0x11fb3e0);
+    g_dec = (uint64_t (*)(uint64_t, uint64_t, uint64_t))(m->base + 0x11fb260);
 }
 
 // ---------- 计时（DM_GRANNY_PROF）----------

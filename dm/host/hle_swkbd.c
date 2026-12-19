@@ -1,6 +1,6 @@
 // swkbd 软键盘（系统小程序）→ 宿主原生输入框。MakePreset / SetInitialTextUtf8 / GetRequired*Size 留在 SDK 原样跑，
 // 这里只读它们写出的 ShowKeyboardArg，并按真 swkbd 小程序的输出约定回写 String。
-// 布局出处（sdk 3.3.94012 原映像偏移）：
+// 布局出处（sdk 3.4.95035 原映像偏移）：
 //   ShowKeyboard 0x3a6770 逐字段搬 KeyboardConfig 进小程序参数：+0x24 标题 u16[65]、+0xa6 副标题 u16[129]、+0x1a8 提示 u16[257]、
 //     +0x3ac 最大长度、+0x3b0 最小长度、+0x3bd isUseUtf8、+0x3c0 初始文本在工作缓冲内的偏移、+0x3c4 初始文本 UTF-16 长度；
 //     工作缓冲指针 / 大小在 +0x4d0 / +0x4d8（随 CreateLargeStorage 一起交给小程序）
@@ -11,7 +11,7 @@
 // 无窗口且未设 DM_KBD：按取消返回（不弹窗、不卡住）。DM_KBD="文本"：不弹窗，直接按确定返回该文本（无窗口测试 / 对拍）。
 // swkbd software keyboard (system applet) → host native input box. MakePreset / SetInitialTextUtf8 / GetRequired*Size are left to run as is in the SDK,
 // here we only read the ShowKeyboardArg they write and write back String per the output convention of the real swkbd applet.
-// Layout sources (offsets in the original sdk 3.3.94012 image):
+// Layout sources (offsets in the original sdk 3.4.95035 image):
 //   ShowKeyboard 0x3a6770 moves KeyboardConfig field by field into the applet arguments: +0x24 title u16[65], +0xa6 subtitle u16[129], +0x1a8 hint u16[257],
 //     +0x3ac maximum length, +0x3b0 minimum length, +0x3bd isUseUtf8, +0x3c0 offset of the initial text within the work buffer, +0x3c4 UTF-16 length of the initial text;
 //     work buffer pointer / size at +0x4d0 / +0x4d8 (handed to the applet together with CreateLargeStorage)

@@ -26,19 +26,19 @@ static inline int dm_unit_level(uint64_t u) { uint64_t lv = dm_unit_level_ptr(u)
 // Head of a level's room chain (level +0x10, next room = room +0x48); returns 0 when the level pointer is NULL - anything that walks rooms from the result of dm_unit_level_ptr must go through here,
 // so that "level could not be read" never turns into reading address 0x10
 static inline uint64_t dm_level_rooms(uint64_t lv) { return lv ? dm_unit_rd64(lv + 0x10) : 0; }
-// 定点传送：把单位放到 (目标房间, x, y) 旁的空位并给客户端发重定位 = 原版 main+0x7cc530(游戏, 单位, 目标房间, x, y, 0, 0)。
-// 目标房间必须给：原版按关卡号换关 0x634000 自己就是「0x5596c0 取落点与房间 → 0x7cc530(…, 房间, x, y, 0, 0)」（0x634168–0x634188）。
+// 定点传送：把单位放到 (目标房间, x, y) 旁的空位并给客户端发重定位 = 原版 main+0x7cdba0(游戏, 单位, 目标房间, x, y, 0, 0)。
+// 目标房间必须给：原版按关卡号换关 0x6355a0 自己就是「0x55a660 取落点与房间 → 0x7cdba0(…, 房间, x, y, 0, 0)」（0x634168–0x634188）。
 // 传 0 时只有目标就在单位所在房间附近才成，目标在另一片房间就返回失败（秘境打完回城后点「继续」落在那张图的小站上）。
 // 房间为 0（目标那间没载入 / 不在这张图里）直接返回 0，不去碰运气
-// Fixed-point teleport: put the unit in a free spot next to (target room, x, y) and send the client a relocation = the original main+0x7cc530(game,
+// Fixed-point teleport: put the unit in a free spot next to (target room, x, y) and send the client a relocation = the original main+0x7cdba0(game,
 // unit, target room, x, y, 0, 0).
-// The target room must be given: the original change-level-by-number 0x634000 is itself "0x5596c0 gets the landing point and room → 0x7cc530(..., room,
+// The target room must be given: the original change-level-by-number 0x6355a0 is itself "0x55a660 gets the landing point and room → 0x7cdba0(..., room,
 // x, y, 0, 0)" (0x634168–0x634188).
 // Passing 0 only works when the target is near the unit's current room; a target in another cluster of rooms returns failure (after finishing a Rift and
 // returning to town, tapping "Continue" landed on that map's waypoint).
 // A room of 0 (the target room is not loaded / not in this map) returns 0 directly without taking chances
 static inline int dm_teleport(const uint8_t *main_base, uint64_t G, uint64_t unit, uint64_t room, int x, int y) {
     if (!main_base || !G || !unit || !room) return 0;
-    return ((int (*)(uint64_t, uint64_t, uint64_t, int, int, int, int))(uintptr_t)(main_base + 0x7cc530))(G, unit, room, x, y, 0, 0);
+    return ((int (*)(uint64_t, uint64_t, uint64_t, int, int, int, int))(uintptr_t)(main_base + 0x7cdba0))(G, unit, room, x, y, 0, 0);
 }
 #endif

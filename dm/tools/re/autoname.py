@@ -38,8 +38,8 @@ SRCFILE = re.compile(r'[\\/]([\w.+-]+)\.(c|cc|cpp|h|hpp|inl)$')
 LIBS = ('openssl', 'fmod', 'granny', 'protobuf', 'curl', 'zlib', 'websocket', 'havok', 'oodle')
 
 
-NSO = ghidra_db.DM_ROOT / 'data/switch/3.3.94012/Update/ExeFS/main'
-TEXT_END = 0x1b786a0
+NSO = ghidra_db.DM_ROOT / 'data/switch/3.4.95035/Update/ExeFS/main'
+TEXT_END = 0x1b7f5a0
 
 
 def relocated(base):

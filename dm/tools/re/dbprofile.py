@@ -27,7 +27,7 @@ DM_ROOT = Path(os.environ.get('DM_ROOT') or Path.home() / 'dm-work')
 RE = DM_ROOT / 're'
 PROFILE = RE / 'export' / 'profile.json'
 STAMPS = RE / 'log' / 'stamps.json'
-NSO = DM_ROOT / 'data/switch/3.3.94012/Update/ExeFS/main'
+NSO = DM_ROOT / 'data/switch/3.4.95035/Update/ExeFS/main'
 GHIDRA = Path(os.environ.get('GHIDRA_INSTALL_DIR', '/opt/homebrew/Cellar/ghidra/12.2/libexec'))
 INPUTS = {'exefs_main': NSO, 'main_elf': RE / 'in' / 'main.elf', 'names_tsv': RE / 'names.tsv', 'names_auto_tsv': RE / 'names_auto.tsv',
           'enums_tsv': RE / 'enums.tsv', 'reflect_json': RE / 'export' / 'reflect.json', 'tables_json': RE / 'export' / 'tables.json'}

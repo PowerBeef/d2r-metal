@@ -2,7 +2,7 @@
 // 过场 / 背景视频剪口（movie:: = subsdk0 任天堂 movie 库；视频内容在复刻排除范围内，不解码、不出画面）。
 // 语义：每段视频按容器里的真实时长「空播」，时序与原版一致——一次性视频到时长走游戏自己的「播完」路径（按键跳过照常生效），
 // 循环视频（选角背景 logoloop）由游戏自己 SeekTo 回开头、按原时长空转。排除的是内容，状态机不剪。
-// 游戏侧协议（main 3.3.94012 原映像偏移，读码所得）：
+// 游戏侧协议（main 3.4.95035 原映像偏移，读码所得）：
 //   播放器 P = [0x2e29b88]。Setup 0x8996d0：Ext 槽15 SetDataSource(读取器, 路径) → 槽4 GetTrackCount → Decoder 构造
 //     → Dec 槽3 RegisterClientEvents(&P+0x1b8 = {输入事件, 输出事件, 种类3, 种类4}) → 槽2 Configure → 启动解码线程 → 槽5 Start；
 //     Open 返回 (Start 状态 == 0)。
@@ -18,7 +18,7 @@
 // Cutscene / background video cut (movie:: = the Nintendo movie library in subsdk0; video content is out of the reimplementation scope, not decoded, no picture output).
 // Semantics: each video is "played empty" for the real duration in the container, with timing matching the original game -- a one-shot video takes the game's own "finished playing" path at its duration (skipping by key works as usual),
 // a looping video (character select background logoloop) is SeekTo'd back to the start by the game itself and idles for the original duration. What is excluded is the content, the state machine is not cut.
-// Game-side protocol (offsets in the original main 3.3.94012 image, obtained by reading the code):
+// Game-side protocol (offsets in the original main 3.4.95035 image, obtained by reading the code):
 //   Player P = [0x2e29b88]. Setup 0x8996d0: Ext slot 15 SetDataSource(reader, path) → slot 4 GetTrackCount → Decoder construction
 //     → Dec slot 3 RegisterClientEvents(&P+0x1b8 = {input event, output event, kind 3, kind 4}) → slot 2 Configure → start the decode thread → slot 5 Start;
 //     Open returns (Start status == 0).
@@ -311,7 +311,7 @@ HLE_FORCE("_ZN5movie6Buffer8SetRangeEii", "过场空播：Buffer 设范围", voi
 HLE_FORCE("_ZN5movie6Buffer18SetDataAndCapacityEPvm", "过场空播：Buffer 设数据", void, mv_BufSetData, mvbuf *b, void *p, uint64_t cap) { b->data = p; b->cap = cap; b->off = b->size = 0; }
 #else
 /* Optional macOS VP8 -> NV12 through the original movie:: reader and vtables.
-   Based on main 3.3.94012: setup 0x8996d0, decode thread 0x899270,
+   Based on main 3.4.95035: setup 0x8996d0, decode thread 0x899270,
    frame fetch 0x89a4b0. Audio, subtitles, clock, skip, and loops stay in the guest. */
 #include "hle.h"
 #include "dm_movie_decode.h"

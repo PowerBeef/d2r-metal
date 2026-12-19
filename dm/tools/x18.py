@@ -3,7 +3,7 @@ from capstone import *
 from capstone.arm64 import *
 img=open('main.bin','rb').read()
 starts=pickle.load(open('starts.pkl','rb'))
-TEXT=0x1b786a0
+TEXT=0x1b7f5a0
 md=Cs(CS_ARCH_ARM64,CS_MODE_ARM);md.detail=True
 lo,hi=int(sys.argv[1]),int(sys.argv[2])
 res=[]

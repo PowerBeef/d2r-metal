@@ -16,7 +16,7 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var macosMin: String          // the host's minimum system, e.g. "27.0"
     public var updateURL: String?        // the in-game notice's version file (SWUpdateURL of the installed app)
     public var chain: String             // shader chain version of the runtime pack (b-<chain>)
-    public var product: String           // rewrite product, e.g. 3.3.94012-r49
+    public var product: String           // rewrite product, e.g. 3.4.95035-r49
     public var teamID: String?           // Developer ID team that signed the packs' binaries; nil = unsigned (a local test feed)
     public var runtime: Asset
     public var tools: Asset

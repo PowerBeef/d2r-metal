@@ -1,5 +1,5 @@
 // TACT 存储（暴雪 CASC 库）BLTE 块的 zlib 解码 → libdeflate（第三方，dm/third_party/libdeflate，MIT）。
-// 接管点：main 0x1b0ee60（库内部函数，无符号，直接 bl 调用）。剪口把入口两条指令换成 `svc #0x80; ret`，
+// 接管点：main 0x1b15d60（库内部函数，无符号，直接 bl 调用）。剪口把入口两条指令换成 `svc #0x80; ret`，
 // 改写器把 svc 变成宿主门，这里按 0x80 分派（Horizon SVC 号 ≤0x7F，0x80 起约定为宿主调用）。
 // 原函数：status DecodeZlib(u8 *out, u32 out_cap, const u8 *in, u32 in_len, u32 flags, u32 stream, Obj *override)
 //   override 非空：先调 override->vt[2](override, out, out_cap, in, in_len, 1)，返回假即返回 0；
@@ -10,7 +10,7 @@
 // 等价依据：libdeflate_zlib_decompress 同样校验 zlib 头与 adler32、允许输出短于容量；
 // 离线对拍选角前全部 4,979 个文件（558.8 MiB 输出）MD5 == 清单 CKey。
 // zlib decode of BLTE blocks in TACT storage (Blizzard's CASC library) → libdeflate (third party, dm/third_party/libdeflate, MIT).
-// Take-over point: main 0x1b0ee60 (a library-internal function, no symbol, called directly by bl). The cut replaces the two entry instructions with `svc #0x80; ret`,
+// Take-over point: main 0x1b15d60 (a library-internal function, no symbol, called directly by bl). The cut replaces the two entry instructions with `svc #0x80; ret`,
 // the rewriter turns the svc into a host gate, and here it is dispatched on 0x80 (Horizon SVC numbers are ≤0x7F; 0x80 and up are by convention host calls).
 // Original function: status DecodeZlib(u8 *out, u32 out_cap, const u8 *in, u32 in_len, u32 flags, u32 stream, Obj *override)
 //   override non-null: first call override->vt[2](override, out, out_cap, in, in_len, 1), and return 0 if it returns false;
@@ -222,7 +222,7 @@ static void pf_unload(void) {
 static int pf_load(const char *e, int strict) {
     FILE *f = fopen(e, "r"); if (!f) return pf_fault(strict, "DM_TACT_PREFETCH 打不开 %s", e);
     char rom[1024]; const char *rs = getenv("DM_ROMFS");
-    if (rs) snprintf(rom, sizeof rom, "%s/data", rs); else snprintf(rom, sizeof rom, "%s%s/data/switch/3.3.94012/Update/RomFS/data", getenv("DM_ROOT") ?: getenv("HOME"), getenv("DM_ROOT") ? "" : "/dm-work");
+    if (rs) snprintf(rom, sizeof rom, "%s/data", rs); else snprintf(rom, sizeof rom, "%s%s/data/switch/3.4.95035/Update/RomFS/data", getenv("DM_ROOT") ?: getenv("HOME"), getenv("DM_ROOT") ? "" : "/dm-work");
     char names[64][32]; uint32_t cap = 0; char line[256]; int bad = 0;
     while (!bad && fgets(line, sizeof line, f)) {
         char fn[32], kh[40]; unsigned long long off; unsigned n, dl, th = 0;

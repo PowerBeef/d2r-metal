@@ -12,10 +12,10 @@ static int checks, fails;
 #define CHECK(x) do { checks++; if (!(x)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 int main(void) {
     _Alignas(8) unsigned char root[128] = {0}, am[160] = {0}, before[160]; uint64_t child = (uint64_t)(uintptr_t)am;
-    unsigned char *base = calloc(1, 0x2f05460); if (!base) return 2; module_t m = {0}; m.base = base;
+    unsigned char *base = calloc(1, 0x2f0c460); if (!base) return 2; module_t m = {0}; m.base = base;
     CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1);
     CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 0);
-    *(uint64_t *)am = (uint64_t)(uintptr_t)base + 0x20c58a0; *(const char **)(am + 8) = "AutoMap";
+    *(uint64_t *)am = (uint64_t)(uintptr_t)base + 0x20cc930; *(const char **)(am + 8) = "AutoMap";
     *(uint64_t *)(root + 0x58) = (uint64_t)(uintptr_t)&child; *(uint64_t *)(root + 0x60) = 1;
     *(int *)(am + 0x70) = -1280; *(int *)(am + 0x74) = -411; *(int *)(am + 0x78) = 1280; *(int *)(am + 0x7c) = 719;
     CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1); CHECK(g_map_diag.visible == 0);
@@ -25,7 +25,7 @@ int main(void) {
     area = 40; CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1); CHECK(g_map_diag.area == 40);
     area = 47; am[0x50] = 0; CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1); CHECK(g_map_diag.area == 47 && g_map_diag.visible == 0);
     uy = 154; CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1);
-    *(int *)(base + 0x2d479f4) = 2; *(int *)(base + 0x2d5c748) = 1;
+    *(int *)(base + 0x2d4e9f4) = 2; *(int *)(base + 0x2d63748) = 1;
     CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1); CHECK(g_map_diag.cfg == 2 && g_map_diag.mini == 1);
     *(uint64_t *)(root + 0x60) = 0; CHECK(ui_map_diag(&m, (uint64_t)(uintptr_t)root) == 1); CHECK(!g_map_diag.object);
     free(base); printf("t_map_diag: %d checks, %d failures\n", checks, fails); return fails != 0;

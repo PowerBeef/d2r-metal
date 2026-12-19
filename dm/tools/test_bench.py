@@ -130,23 +130,23 @@ class BenchTest(unittest.TestCase):
     def test_baseline_snapshot(self):   # the snapshot keeps the host, its tables, the rewrite output and the shader library; saving twice into one folder never nests
         with tempfile.TemporaryDirectory() as t:
             host, prod, msl = fake_tree(t); d = os.path.join(t, 'base', 'r1')
-            ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.3.94012-r49', d, git={'rev': 'r1', 'dirty': False})
+            ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.4.95035-r49', d, git={'rev': 'r1', 'dirty': False})
             self.assertTrue(ok, why)
             for rel in ('host/dmhost', 'gfx/nvn/shader_map.tsv', 'product/main.fixups.tsv', f'msl/b-{CHAIN}/x.metallib'): self.assertTrue(os.path.isfile(os.path.join(d, rel)), rel)
             meta = json.loads(Path(d, 'meta.json').read_text(encoding='utf-8'))
-            self.assertEqual((meta['chain'], meta['product'], meta['rev']), (CHAIN, '3.3.94012-r49', 'r1'))
+            self.assertEqual((meta['chain'], meta['product'], meta['rev']), (CHAIN, '3.4.95035-r49', 'r1'))
             self.assertEqual(bench.baseline_env(d), {'SCN_PRODUCT': os.path.join(d, 'product'), 'DM_MSL_DIR': os.path.join(d, 'msl')})
             Path(prod, 'main.fixups.tsv').write_text('v2', encoding='utf-8')
-            ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.3.94012-r49', d, git={'rev': 'r1', 'dirty': True})
+            ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.4.95035-r49', d, git={'rev': 'r1', 'dirty': True})
             self.assertTrue(ok, why)
             self.assertEqual(Path(d, 'product', 'main.fixups.tsv').read_text(encoding='utf-8'), 'v2')
             self.assertFalse(os.path.exists(os.path.join(d, 'product', 'product')))
             self.assertFalse(os.path.exists(d + '.new') or os.path.exists(d + '.old'))
             other, _, _ = fake_tree(os.path.join(t, 'other'), chain='0123456789ab')
             before = sorted(os.listdir(d))
-            self.assertEqual(bench.snapshot(other, prod, msl, CHAIN, '3.3.94012-r49', d), (False, 'host was built from another shader chain'))
+            self.assertEqual(bench.snapshot(other, prod, msl, CHAIN, '3.4.95035-r49', d), (False, 'host was built from another shader chain'))
             self.assertEqual(sorted(os.listdir(d)), before)
-            self.assertFalse(bench.snapshot(host, prod, os.path.join(t, 'nolib'), CHAIN, '3.3.94012-r49', d)[0])
+            self.assertFalse(bench.snapshot(host, prod, os.path.join(t, 'nolib'), CHAIN, '3.4.95035-r49', d)[0])
             os.remove(os.path.join(d, 'meta.json')); self.assertIsNone(bench.baseline_env(d))
 
     def test_regress_unsnapshotted(self):   # a kept host without its rewrite output / shader library is grey before any run starts
@@ -223,7 +223,7 @@ class BenchTest(unittest.TestCase):
 
     def snapshotted(self, t):
         host, prod, msl = fake_tree(os.path.join(t, 'src'))
-        ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.3.94012-r49', os.path.join(t, 'r1'), git={'rev': 'r1'}); self.assertTrue(ok, why)
+        ok, why = bench.snapshot(host, prod, msl, CHAIN, '3.4.95035-r49', os.path.join(t, 'r1'), git={'rev': 'r1'}); self.assertTrue(ok, why)
         os.symlink('r1', os.path.join(t, 'current'))
 
     def test_regress_runs_guard(self):   # too few runs for the comparisons regress makes: refused before any run, naming the reps it needs

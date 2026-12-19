@@ -22,9 +22,9 @@ static uint64_t ptr(void *p) { return (uint64_t)(uintptr_t)p; }
 static int32_t *x(void) { return (int32_t *)(inv+0x70); }
 enum { HOME = -8, SHIFT = 227, ALONE = -816 };   // 当时实跑的值：原位、位移、原版挪开后的 x | Values from that real run: original x, shift, x after the original game moved it away
 int main(void) {
- unsigned char *base=calloc(1,0x2f05460); if(!base)return 2;
+ unsigned char *base=calloc(1,0x2f0c460); if(!base)return 2;
  g_nmod=1; strcpy(g_mod[0].name,"main"); g_mod[0].base=base;
- *(uint64_t *)(base+0x2f05458)=ptr(root); *(uint64_t *)(root+0x58)=ptr(children); *(uint64_t *)(root+0x60)=1;
+ *(uint64_t *)(base+0x2f0c458)=ptr(root); *(uint64_t *)(root+0x58)=ptr(children); *(uint64_t *)(root+0x60)=1;
  *(const char **)(inv+8)="PlayerInventoryExpansionLayout"; *x()=HOME; inv[0x50]=1; children[0]=ptr(inv);
  // 用 B 关：x 还是我们的值，当场写回 | Closed with B: x is still our value, restored at once
  mv_offset(MV_CUBE,ptr(inv),0,SHIFT,0); CHECK(*x()==HOME+SHIFT);

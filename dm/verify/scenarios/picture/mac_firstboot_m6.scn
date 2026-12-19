@@ -11,7 +11,7 @@ env DM_TEST_VIDEO_FIRSTBOOT=1 DM_GAME_SEED=305419896
 expect main_menu timeout=120
 enter_game
 sleep 6
-expect_mem main+0x31e0848 1 chain=0x6614 hex=00
+expect_mem main+0x31e7848 1 chain=0x662c hex=00
 system_quit
 check no_red
 check no_red_log
@@ -21,4 +21,4 @@ check log_has "Recommended for this Mac.*MetalFX Temporal, Frame Generation"
 check log_has "frame generation: interpolator .* built in"
 check log_has "→ Recommended Native 2560, 3D 100%, environment shadows on, shadows Ultra, Frame Drops lower, Frame Generation on, Ray Tracing Full"
 check no_event mfx who=pres op=build
-check log_has "renderer config \+0x6622: 0 -> 3"
+check log_has "renderer config \+0x663a: 0 -> 3"

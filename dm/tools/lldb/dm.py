@@ -89,7 +89,7 @@ def _main_base(target):
 def _game(target, proc, result, what):   # 游戏状态读法与 dm/host/dm_engine.c 同一组地址 | reads game state at the same addresses as dm/host/dm_engine.c
     b = _main_base(target)
     if not b: result.SetError('no main module (dm modules)'); return
-    root = _u(proc, b + 0x2f05458)
+    root = _u(proc, b + 0x2f0c458)
     if what in ('ui', 'ui-a'):
         ch, n = _u(proc, root + 0x58), _u(proc, root + 0x60)
         if not root or not ch or n > 256: result.AppendMessage('界面根还没建 | no UI root yet'); return
@@ -102,10 +102,10 @@ def _game(target, proc, result, what):   # 游戏状态读法与 dm/host/dm_engi
         for lab, off in (('hover', 0x178), ('focus panel', 0x188), ('focus', 0x190)):
             w = _u(proc, fm + off) if fm else 0
             result.AppendMessage(f'{lab:<12} {w:#014x}  {_cstr(proc, _u(proc, w + 8)) if w else ""}')
-        result.AppendMessage(f'cursor mode {_u(proc, b + 0x2d128f0, 1)}  cursor state {_u(proc, b + 0x2d12928, 4, True)}')
+        result.AppendMessage(f'cursor mode {_u(proc, b + 0x2d198f0, 1)}  cursor state {_u(proc, b + 0x2d19928, 4, True)}')
     elif what == 'saves':
-        result.AppendMessage(f'busy {_u(proc, b + 0x31162c9, 1)}  commit pending {_u(proc, b + 0x315e9ac, 1)}')
-        arr, cn = _u(proc, b + 0x3115d60 + 0xa0), _u(proc, b + 0x3115d60 + 0xa8)
+        result.AppendMessage(f'busy {_u(proc, b + 0x311d2c9, 1)}  commit pending {_u(proc, b + 0x31659ac, 1)}')
+        arr, cn = _u(proc, b + 0x311cd60 + 0xa0), _u(proc, b + 0x311cd60 + 0xa8)
         for i in range(min(cn, 16)):
             c = _u(proc, arr + 8 * i)
             result.AppendMessage(f'  container {i}: {c:#014x} state {_u(proc, c + 0x378, 4)} ({"mounted" if _u(proc, c + 0x378, 4) > 1 else "idle"}) dirty {_u(proc, c + 0x388, 1)}')

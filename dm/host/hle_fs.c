@@ -1,11 +1,11 @@
 // nn::fs：真机经 fsp-srv 服务；宿主直接接 Mac 文件系统。挂载名 → 宿主目录：
-//   rom   → $DM_ROMFS（缺省 $DM_ROOT/data/switch/3.3.94012/Update/RomFS，只读；游戏自己解析其中的存储块）
+//   rom   → $DM_ROMFS（缺省 $DM_ROOT/data/switch/3.4.95035/Update/RomFS，只读；游戏自己解析其中的存储块）
 //   存档  → $DM_SAVE（必须设置，指向标准存档 save_ref 的本局副本；未设报红中止）
 //   临时  → $DM_TEMP（缺省 $DM_ROOT/run/platform/temp）
 // 路径形如 "rom:/data/x"。FileHandle / DirectoryHandle 是按值传的 8 字节，这里存宿主 fd / DIR*。
 // 结构布局按公开 Horizon ABI：DirectoryEntry = {char name[0x301], pad[3], s8 type, pad[3], s64 size}（0x310 字节）。
 // nn::fs: on the real device it goes through the fsp-srv service; the host connects directly to the Mac file system. Mount name → host directory:
-//   rom   → $DM_ROMFS (default $DM_ROOT/data/switch/3.3.94012/Update/RomFS, read-only; the game parses the storage blocks in it itself)
+//   rom   → $DM_ROMFS (default $DM_ROOT/data/switch/3.4.95035/Update/RomFS, read-only; the game parses the storage blocks in it itself)
 //   save  → $DM_SAVE (must be set, pointing to this run's copy of the standard save save_ref; if unset, report a failure and abort)
 //   temp  → $DM_TEMP (default $DM_ROOT/run/platform/temp)
 // Paths look like "rom:/data/x". FileHandle / DirectoryHandle are 8 bytes passed by value, here they store the host fd / DIR*.
@@ -117,11 +117,11 @@ static const char *envdir(const char *var, const char *rel, char *buf, size_t n)
 
 // 测试注入 DM_TEST_FS_FAILAT=<点>[@<跳过>][:<次数>][,…]：存档事务里写失败收场的几步（mountclone 挂载时克隆工作目录、reclone 提交被拒后重新克隆、
 // guestname 改名后写客体名、renameback 改名回退）先放过 <跳过> 次（缺省 0）、再 <次数> 次（缺省 1）按 ENOSPC 失败，验「不退出、已提交版本不变、下次提交照常」（tests/t_fs.c）；
-// guestopen = 游戏在事务存档上写方式打开文件（模拟盘满时打开失败；游戏存档任务对它的处理见 patch_nso.py 剪口 0xe0c04c）。
+// guestopen = 游戏在事务存档上写方式打开文件（模拟盘满时打开失败；游戏存档任务对它的处理见 patch_nso.py 剪口 0xe127bc）。
 // 跳过让故障落在局内的某次存盘（选角页的几次存盘先放过），控制口 fault arm 在跑着的时候另挂一个（dm_fs_fault_arm）。每次注入发一个 fault 事件，场景据此确认故障真的打到了
 // Test injection DM_TEST_FS_FAILAT=<point>[@<skip>][:<count>][,...]: the steps of a save transaction that end in a failed write (mountclone = clone the work directory at mount, reclone = reclone after a refused commit,
 // guestname = write the guest name after a rename, renameback = rename rollback) are let through <skip> times (default 0), then fail with ENOSPC <count> times (default 1), to check "no exit, committed version unchanged, next commit works" (tests/t_fs.c);
-// guestopen = the game opening a file for writing on the transactional save (an open failing on a full disk; how the game's save job handles it: patch_nso.py cut 0xe0c04c).
+// guestopen = the game opening a file for writing on the transactional save (an open failing on a full disk; how the game's save job handles it: patch_nso.py cut 0xe127bc).
 // Skipping lands the fault on a given in-game save (letting the character-select saves through); the control port's fault arm adds one while running (dm_fs_fault_arm). Every injection emits a fault event, so a scenario can confirm the fault really hit
 static const char *const k_fault_pts[] = { "mountclone", "reclone", "guestname", "renameback", "guestopen" };
 typedef struct { char pt[16]; int skip, count, seen, fired; } fs_fault;
@@ -415,7 +415,7 @@ static void txn_touch_path(const char *path) { if (txn_mount(path)) txn_touch();
 HLE_FORCE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", "fsp-srv；rom 直读宿主目录，缓存只给最小值", Result, h_fs_QueryRomCache, size_t *out) { *out = 0x1000; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs8MountRomEPKcPvm", "fsp-srv；rom → 宿主 RomFS 目录", Result, h_fs_MountRom, const char *name, void *cache, size_t sz) {
     (void)cache; (void)sz; char b[1024];
-    Result r = mount(name, envdir("DM_ROMFS", "data/switch/3.3.94012/Update/RomFS", b, sizeof b), 1);
+    Result r = mount(name, envdir("DM_ROMFS", "data/switch/3.4.95035/Update/RomFS", b, sizeof b), 1);
     if (r == RES_OK && getenv("DM_ROMFS_OVERLAY")) {
         PATH_LOCK();
         for (int i = 0; i < g_nmnt; i++) if (!strcmp(g_mnt[i].name, name)) {
@@ -489,7 +489,7 @@ static void low_vision_off(const char *save_dir) {
 // 自己从完整数据出包的（公开仓库的做法）都在。俄语配音在分块 16、韩语配音在分块 11（build_manifest.psv 里 locales/audio/ruRU、koKR 各 1689 个文件，Chunk 列分别全是 16、11）：
 // 简中（8）配简中配音；俄语（7）/ 韩语（5）在资源里有对应分块时配那种配音，没有就配英文；其余一律英文配音（0）——西语文字配英文配音
 static int voice_chunk_present(int chunk) {
-    char b[1024], p[1100]; snprintf(p, sizeof p, "%s/data/%02d-00000001.data", envdir("DM_ROMFS", "data/switch/3.3.94012/Update/RomFS", b, sizeof b), chunk);
+    char b[1024], p[1100]; snprintf(p, sizeof p, "%s/data/%02d-00000001.data", envdir("DM_ROMFS", "data/switch/3.4.95035/Update/RomFS", b, sizeof b), chunk);
     return !access(p, F_OK);
 }
 static int voice_for(int lang) { return lang == 8 ? 8 : lang == 7 && voice_chunk_present(16) ? 7 : lang == 5 && voice_chunk_present(11) ? 5 : 0; }

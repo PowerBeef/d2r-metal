@@ -69,7 +69,7 @@ def replay(rec, dmhost, out):
     os.makedirs(os.path.join(out, 'tmp'))
     shutil.copytree(os.path.join(meta['save'], '0'), os.path.join(out, 'save'))
     prod = subprocess.run(['bash', os.path.join(scenario.DM, 'tools', 'product.sh'), 'path', 'touch'], capture_output=True, text=True, check=False).stdout.strip()
-    env = dict(os.environ, DM_ROMFS=os.environ.get('DM_ROMFS') or os.path.join(scenario.DM_ROOT, 'data', 'switch', '3.3.94012', 'Update', 'RomFS'),
+    env = dict(os.environ, DM_ROMFS=os.environ.get('DM_ROMFS') or os.path.join(scenario.DM_ROOT, 'data', 'switch', '3.4.95035', 'Update', 'RomFS'),
                DM_SAVE=os.path.join(out, 'save'), DM_TEMP=os.path.join(out, 'tmp'), DM_MSL_DIR=os.path.join(scenario.DM_ROOT, 'build', 'cache', 'metal_shader_cache'),
                DM_GAME_SEED=str(meta['game_seed']), DM_FIXED_TIME=str(meta['fix_time']), DM_KEYS=meta['keys'], DM_C2S_REPLAY=os.path.join(rec, 'c2s.jsonl'),
                DM_TICKS=os.path.join(out, 'ticks.jsonl'), DM_TICKS_FULL='1', DM_TICKS_N=str(meta['ticks']), DM_WATCH='600', DM_EVENTS=os.path.join(out, 'events.ndjson'),

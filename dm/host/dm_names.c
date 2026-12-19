@@ -2,12 +2,12 @@
 // written as a table for the analysis tools (the live harness's draw log carries entity ids and texture pointers: dm/tools/re/live.py draws
 // joins them with this). Read-only; nothing here is kept across calls. Every read goes through vm_read, so a table changing under the loader
 // thread gives a short or odd row at worst, never a fault.
-// Game addresses relied on (3.3.94012 main), checked on the running game with the live harness on 2026-11-10 (camp, Den of Evil):
-//   main+0x3109fd8  pointer to the component registry; the pool of component type T is the pointer at registry + T x 0x28 + 0x20
+// Game addresses relied on (3.4.95035 main), checked on the running game with the live harness on 2026-11-10 (camp, Den of Evil):
+//   main+0x3110fd8  pointer to the component registry; the pool of component type T is the pointer at registry + T x 0x28 + 0x20
 //   pool: +0x20 / +0x28 = begin / end of the entity ids (u32 each, in the components' order), +0x38 = the components, contiguous
-//   main+0x2de0c50  type number of the model component (0x88 bytes): +0x00 = the entity's model instance; instance +0x20 = the model resource
+//   main+0x2de7c50  type number of the model component (0x88 bytes): +0x00 = the entity's model instance; instance +0x20 = the model resource
 //   model resource: +0xe8 = its path, a string {text pointer, length, capacity}
-//   main+0x320e610  bucket count of the texture table (a power of two), main+0x320e618 the buckets (a pointer each)
+//   main+0x3215610  bucket count of the texture table (a power of two), main+0x3215618 the buckets (a pointer each)
 //   table entry: +0x00 next in the bucket, +0x08 the path (the same string form), +0xc0 the texture object
 //   texture object: +0x08 device texture, +0x18 image view, +0xf0 the view bound now, +0xf8 the full view
 #include "dm.h"
@@ -29,12 +29,12 @@ int dm_names_dump(const char *path, int *models, int *textures) {
     uint64_t base = 0, reg = 0; int nm = 0, nt = 0; char name[512];
     if (models) *models = 0; if (textures) *textures = 0;
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) base = (uint64_t)g_mod[i].base;
-    if (!base || !rd(base + 0x3109fd8, &reg, 8) || !reg) return -1;
+    if (!base || !rd(base + 0x3110fd8, &reg, 8) || !reg) return -1;
     FILE *f = fopen(path, "w"); if (!f) return -1;
     fputs("kind\tkey\tname\n", f);
     // models: each entity of the model pool -> instance -> resource -> path
     uint32_t t = 0; uint64_t pool = 0, be[2] = {0, 0}, data = 0;
-    if (rd(base + 0x2de0c50, &t, 4) && t <= 4096 && rd(reg + (uint64_t)t * 0x28 + 0x20, &pool, 8) && rd(pool + 0x20, be, 16) && rd(pool + 0x38, &data, 8) && be[1] >= be[0]) {
+    if (rd(base + 0x2de7c50, &t, 4) && t <= 4096 && rd(reg + (uint64_t)t * 0x28 + 0x20, &pool, 8) && rd(pool + 0x20, be, 16) && rd(pool + 0x38, &data, 8) && be[1] >= be[0]) {
         uint32_t n = (uint32_t)((be[1] - be[0]) / 4); if (n > 1u << 18) n = 1u << 18;
         uint32_t *ids = malloc((size_t)n * 4 + 4);
         if (ids && n && rd(be[0], ids, (size_t)n * 4))
@@ -44,7 +44,7 @@ int dm_names_dump(const char *path, int *models, int *textures) {
     }
     // textures: every entry of the table, under each pointer a draw or a UI item can carry for it
     uint64_t count = 0, buckets = 0;
-    if (rd(base + 0x320e610, &count, 8) && rd(base + 0x320e618, &buckets, 8) && count && count <= 1u << 20)
+    if (rd(base + 0x3215610, &count, 8) && rd(base + 0x3215618, &buckets, 8) && count && count <= 1u << 20)
         for (uint64_t b = 0; b < count; b++) { uint64_t e = 0;
             if (!rd(buckets + 8 * b, &e, 8)) break;
             for (int k = 0; e && k < 4096; k++) { uint64_t next = 0, tex = 0, p[4] = {0, 0, 0, 0};

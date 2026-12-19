@@ -1,11 +1,11 @@
 // 物品位流与存档文件的工具（iCloud 并回 dm_cloudmerge.c 用；原先在个人仓库多页 dm_pages.c 里）：原版写位流 / 读位流建物品、
 // 工作目录里原版存档整份读进内存与按位流找物品、这一类共享仓库档的名字，以及「有没有已序列化、还没写完的存盘」的记录。
-// 用到的游戏地址：写位流 main+0x581b60（写入器上下文 = GOT 虚表 [main+0x211feb8] + 0x10）；读位流 0x5793a0 + 建物品 0x6564e0；
-// 孔里的件：0x5ca8a0 改方式、0x64d080 镶回；共享仓库名：存档类型 main+0x2127c48、状态字 main+0x21278d5；序列化时刻 [G+0x5800]
+// 用到的游戏地址：写位流 main+0x582ce0（写入器上下文 = GOT 虚表 [main+0x2126f78] + 0x10）；读位流 0x57a340 + 建物品 0x657a80；
+// 孔里的件：0x5cba20 改方式、0x64e620 镶回；共享仓库名：存档类型 main+0x212ec48、状态字 main+0x212e8d5；序列化时刻 [G+0x5800]
 // Item bitstream and save-file helpers (used by the iCloud merge, dm_cloudmerge.c; formerly in the multi-page personal stash dm_pages.c): the game's own bitstream write / read-and-build,
 // reading the original saves in the working directory whole and finding an item in them by its bitstream, the name of this kind of shared stash save, and the record of "is a save serialized but not yet written".
-// Game addresses used: bitstream write main+0x581b60 (writer context = GOT vtable [main+0x211feb8] + 0x10); bitstream read 0x5793a0 + item build 0x6564e0;
-// socketed items: 0x5ca8a0 sets the mode, 0x64d080 sockets them back; shared stash name: save type main+0x2127c48, status word main+0x21278d5; serialization time [G+0x5800]
+// Game addresses used: bitstream write main+0x582ce0 (writer context = GOT vtable [main+0x2126f78] + 0x10); bitstream read 0x57a340 + item build 0x657a80;
+// socketed items: 0x5cba20 sets the mode, 0x64e620 sockets them back; shared stash name: save type main+0x212ec48, status word main+0x212e8d5; serialization time [G+0x5800]
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,9 +15,9 @@
 
 #define VBYTES 1024   // 单件位流上限（含孔里的） | Upper limit of a single item's bitstream (including socketed ones)
 int dm_item_write(uint8_t *b, uint64_t it, uint8_t *buf) {   // 原版写位流（模板 main+0x65a840）：写入器 {缓冲, 容量位, 字节, 余位, 错误}，上下文 = GOT 虚表 + 0x10 | The original game's bitstream write (template main+0x65a840): writer {buffer, capacity in bits, byte, remaining bits, error}, context = GOT vtable + 0x10
-    struct { uint64_t buf, cap, n, bits; uint32_t err, pad; uint8_t rest[0x60]; } w; uint64_t ctx[2] = { *(uint64_t *)(b + 0x211feb8) + 0x10, 0 };
+    struct { uint64_t buf, cap, n, bits; uint32_t err, pad; uint8_t rest[0x60]; } w; uint64_t ctx[2] = { *(uint64_t *)(b + 0x2126f78) + 0x10, 0 };
     memset(&w, 0, sizeof w); memset(buf, 0, VBYTES); w.buf = (uint64_t)buf; w.cap = VBYTES * 8;
-    ((void (*)(uint64_t, void *, int, int, int, void *))(b + 0x581b60))(it, &w, 1, 1, 0, ctx);
+    ((void (*)(uint64_t, void *, int, int, int, void *))(b + 0x582ce0))(it, &w, 1, 1, 0, ctx);
     int len = w.err ? 0 : (int)w.n + (w.bits != 0); return len > 0 && len <= VBYTES ? len : 0;
 }
 // 读位流建物品（含孔里镶的，照原版复制物品 0x65a840：母件后面紧跟孔里的件数 = 信息块 +0x14），清「新物品」位。room = 落在哪个房间（0 = 不进房间，放进物品栏用）
@@ -28,17 +28,17 @@ uint64_t dm_item_make(uint8_t *b, uint64_t G, uint64_t room, const uint8_t *buf,
 // Same as above, and also reports how many bytes this item (with its socketed items) takes in the bitstream (bytes_out): used to split items packed consecutively in a page one by one (dm_cloudmerge.c)
 uint64_t dm_item_make_n(uint8_t *b, uint64_t G, uint64_t room, const uint8_t *buf, int len, int *socks_out, int *bytes_out) {
     uint8_t info[0x100]; int used = 0; memset(info, 0, sizeof info);
-    ((void (*)(int, const void *, int64_t, int, void *, int))(b + 0x5793a0))(*(uint8_t *)(G + 0x106), buf, len, 1, info, 0x69);
-    uint64_t nu = ((uint64_t (*)(uint64_t, uint64_t, const void *, int, int, void *, int *, int))(b + 0x6564e0))(G, room, buf, len, 1, info, &used, 0x69);
+    ((void (*)(int, const void *, int64_t, int, void *, int))(b + 0x57a340))(*(uint8_t *)(G + 0x106), buf, len, 1, info, 0x69);
+    uint64_t nu = ((uint64_t (*)(uint64_t, uint64_t, const void *, int, int, void *, int *, int))(b + 0x657a80))(G, room, buf, len, 1, info, &used, 0x69);
     if (!nu) return 0;
     { uint64_t nd = *(uint64_t *)(nu + 0x10); if (nd) *(uint32_t *)(nd + 0x18) &= ~0x2000u; }
     int socks = *(int32_t *)(info + 0x14), off = used, rem = len - used, okn = 0;
     for (int s = 0; s < socks && rem > 0; s++) { uint8_t ci[0x100]; int cu = 0; memset(ci, 0, sizeof ci);
-        ((void (*)(int, const void *, int64_t, int, void *, int))(b + 0x5793a0))(*(uint8_t *)(G + 0x106), buf + off, rem, 1, ci, 0x69);
-        uint64_t ch = ((uint64_t (*)(uint64_t, uint64_t, const void *, int, int, void *, int *, int))(b + 0x6564e0))(G, 0, buf + off, rem, 1, ci, &cu, 0x69);
+        ((void (*)(int, const void *, int64_t, int, void *, int))(b + 0x57a340))(*(uint8_t *)(G + 0x106), buf + off, rem, 1, ci, 0x69);
+        uint64_t ch = ((uint64_t (*)(uint64_t, uint64_t, const void *, int, int, void *, int *, int))(b + 0x657a80))(G, 0, buf + off, rem, 1, ci, &cu, 0x69);
         if (!ch || cu <= 0) { LOG("【红】建物品：孔里第 %d 件建不出来", s + 1); break; }
-        ((void (*)(uint64_t, int))(b + 0x5ca8a0))(ch, 4);
-        if (!((int (*)(uint64_t, uint64_t, uint32_t, uint32_t, int))(b + 0x64d080))(G, nu, *(uint32_t *)(ch + 8), *(uint32_t *)(nu + 8), 2)) LOG("【红】建物品：孔里第 %d 件镶不回去", s + 1); else okn++;
+        ((void (*)(uint64_t, int))(b + 0x5cba20))(ch, 4);
+        if (!((int (*)(uint64_t, uint64_t, uint32_t, uint32_t, int))(b + 0x64e620))(G, nu, *(uint32_t *)(ch + 8), *(uint32_t *)(nu + 8), 2)) LOG("【红】建物品：孔里第 %d 件镶不回去", s + 1); else okn++;
         { uint64_t cd = *(uint64_t *)(ch + 0x10); if (cd) *(uint32_t *)(cd + 0x18) &= ~0x2000u; }
         off += cu; rem -= cu; }
     if (socks_out) *socks_out = okn; if (bytes_out) *bytes_out = off; return nu;
@@ -69,7 +69,7 @@ int dm_bits_simple(const uint8_t *bits, int len) { return len >= 4 && (bits[2] &
 // 这一类共享仓库档的名字（同游戏自己选名）：DLC 类型（3）= ModernSharedStash*、毁灭之王类型（2）= SharedStash*；状态位 2 = 专家。经典类型没有共享仓库，返回 NULL
 // The name of this kind of shared stash save (the same choice the game makes): DLC type (3) = ModernSharedStash*, Lord of Destruction type (2) = SharedStash*; status bit 2 = hardcore. The classic type has no shared stash: NULL
 const char *dm_stash_name(uint8_t *b) {
-    uint8_t mode = *(uint8_t *)(b + 0x2127c48); uint16_t st; memcpy(&st, b + 0x21278d5, 2); int hc = (st >> 2) & 1;   // 状态字在奇数地址：memcpy 读 | the status word sits at an odd address: read with memcpy
+    uint8_t mode = *(uint8_t *)(b + 0x212ec48); uint16_t st; memcpy(&st, b + 0x212e8d5, 2); int hc = (st >> 2) & 1;   // 状态字在奇数地址：memcpy 读 | the status word sits at an odd address: read with memcpy
     if (mode == 3) return hc ? "ModernSharedStashHardCoreV2" : "ModernSharedStashSoftCoreV2";
     if (mode == 2) return hc ? "SharedStashHardCoreV2" : "SharedStashSoftCoreV2";
     return NULL;

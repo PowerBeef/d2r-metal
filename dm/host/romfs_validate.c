@@ -38,9 +38,9 @@ static const char *need[] = {
 // (hle_fs.c), size = original byte count minus the lengths of the zero-filled ranges in the table, and the size on the table's first line must equal the
 // original byte count.
 static const long long size[] = {
-    1073741824, 1073741821, 1026342790, 3664822, 391990840, 3794407,
-    344377972, 37189352, 368762692, 23206186, 251620752, 55071917,
-    118831405, 8915855, 478931036, 92048235, 204495617, 4496514};
+    1073741824, 1073741821, 1026342790, 3664822, 392518366, 3794559,
+    344377972, 37205060, 368762692, 23213783, 251620752, 55071907,
+    118831405, 8915612, 478931036, 92085048, 204495617, 4496514};
 #define NEED_N (sizeof need / sizeof *need)
 // 第 i 个必需文件此刻的状态：0 齐了，1 没有，2 字节数不对（have / want 写出现有与应有），3 区段表不对。dir = 直接放着档案文件的那个目录
 // Current state of the i-th required file: 0 complete, 1 missing, 2 wrong byte count (have / want receive the actual and expected sizes), 3 wrong extent

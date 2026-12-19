@@ -13,13 +13,13 @@ typedef struct { uint32_t wday, yday; char tzname[8]; uint32_t dst; int32_t offs
 
 // DM_FIXED_TIME=seconds (for deterministic runs: replays and baselines):
 // ① the user clock (source of the save's d2s +0x20 last-played time and .meta last_modified_time) always returns this value;
-// ② the one time() at the game-creation random seed (main 0x3509a0 bl time, return point 0x3509a4) returns this value.
+// ② the one time() at the game-creation random seed (main 0x3519b0 bl time, return point 0x3519b4) returns this value.
 // This SDK's libc time() is uptime (clock_gettime(0) → __nnmusl_ClockGetTime → GetSystemTick), not wall clock;
 // the other 17 time() call sites in main are left alone and forwarded unchanged to the SDK's own time().
 static int64_t fixed_time(void) {
     static int64_t v = -2;
     if (v == -2) { const char *e = getenv("DM_FIXED_TIME"); v = e ? strtoll(e, 0, 0) : -1;
-                   if (v >= 0) LOG("DM_FIXED_TIME=%lld：用户时钟与建局 time()（main 0x3509a4）返回定值", (long long)v); }
+                   if (v >= 0) LOG("DM_FIXED_TIME=%lld：用户时钟与建局 time()（main 0x3519b4）返回定值", (long long)v); }
     return v;
 }
 HLE_FORCE("time", "按返回点认出建局种子那一处（DM_FIXED_TIME）；其余原样转调 SDK 的 time()", int64_t, h_time_time, int64_t *t) {
@@ -29,9 +29,9 @@ HLE_FORCE("time", "按返回点认出建局种子那一处（DM_FIXED_TIME）；
         module_t *ms = NULL, *mm = NULL;
         for (int i = 0; i < g_nmod; i++) { if (!strcmp(g_mod[i].name, "sdk")) ms = &g_mod[i]; if (!strcmp(g_mod[i].name, "main")) mm = &g_mod[i]; }
         void *f = ms ? module_sym(ms, "time") : NULL; if (!f) die("SDK 里找不到 time");
-        uint32_t w = mm ? *(uint32_t *)(mm->base + 0x3509a0) : 0;
-        if ((w & 0xfc000000) == 0x94000000) seed_ret = (uint64_t)mm->base + 0x3509a4;               // bl time（构建 db0507f3…；改写器会改跳转目标，只认 bl 本身） | bl time (build db0507f3…; the rewriter changes the branch target, so only the bl itself is matched)
-        else if (fixed_time() >= 0) LOG("【红】DM_FIXED_TIME：main 0x3509a0 不是预期的 bl time（%#x），建局 time() 未固定", w);
+        uint32_t w = mm ? *(uint32_t *)(mm->base + 0x3519b0) : 0;
+        if ((w & 0xfc000000) == 0x94000000) seed_ret = (uint64_t)mm->base + 0x3519b4;               // bl time（构建 db0507f3…；改写器会改跳转目标，只认 bl 本身） | bl time (build db0507f3…; the rewriter changes the branch target, so only the bl itself is matched)
+        else if (fixed_time() >= 0) LOG("【红】DM_FIXED_TIME：main 0x3519b0 不是预期的 bl time（%#x），建局 time() 未固定", w);
         sdk_time = (int64_t (*)(int64_t *))f;
     }
     int64_t ft = fixed_time();

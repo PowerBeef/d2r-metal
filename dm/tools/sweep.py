@@ -1,7 +1,7 @@
 import struct,re
 from capstone import *
 md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
-TEXT_END=0x1b786a0
+TEXT_END=0x1b7f5a0
 def scan(img,lo,hi):
     out=set()
     for o in range(lo,hi,4):

@@ -31,7 +31,7 @@ t_native_hud_bridge: t_native_hud_bridge.c ../Sources/dm_touch_game_bridge.c ../
 	$(CC) $(CFLAGS) -I../Sources t_native_hud_bridge.c ../Sources/dm_touch_game_bridge.c ../Sources/dm_touch_game_identity.c ../Sources/dm_touch_game_state.c -lpthread -o $@
 # 技能图集 / 技能索引由原版表生成、不进仓库（tools/native_art/generate.py；dm/README.md「从你的游戏文件生成资源」）
 # The skill atlas / skill index are generated from the original game's tables and are not kept in the repository (tools/native_art/generate.py; dm/README.md 「从你的游戏文件生成资源」(Generating assets from your game files))
-ROMFS?=$(or $(DM_ROMFS_SRC),$(DM_ROOT)/data/switch/3.3.94012/Update/RomFS)
+ROMFS?=$(or $(DM_ROMFS_SRC),$(DM_ROOT)/data/switch/3.4.95035/Update/RomFS)
 ../Sources/dm_touch_native_art.c: ../tools/native_art/generate.py ../tools/native_art/implementation.c.inc ../Sources/TouchArt/native_art_manifest.json
 	python3 ../tools/native_art/generate.py "$(ROMFS)"
 t_native_art: t_native_art.c ../Sources/dm_touch_native_art.c ../Sources/dm_touch_native_art.h

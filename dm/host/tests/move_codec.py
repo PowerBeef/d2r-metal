@@ -13,10 +13,10 @@ bits=lambda v:struct.unpack('<I',struct.pack('<f',v))[0]
 flt=lambda v:struct.unpack('<f',struct.pack('<I',v))[0]
 def hook(u,a,n,d):
  if a==STOP: u.emu_stop(); return
- fn={0x1b77270:lambda:math.atan2(flt(u.reg_read(UC_ARM64_REG_S0)),flt(u.reg_read(UC_ARM64_REG_S1))),
-     0x1b77220:lambda:math.fmod(flt(u.reg_read(UC_ARM64_REG_S0)),flt(u.reg_read(UC_ARM64_REG_S1))),
-     0x1b77130:lambda:math.cos(flt(u.reg_read(UC_ARM64_REG_S0))),
-     0x1b77120:lambda:math.sin(flt(u.reg_read(UC_ARM64_REG_S0)))}.get(a)
+ fn={0x1b7e170:lambda:math.atan2(flt(u.reg_read(UC_ARM64_REG_S0)),flt(u.reg_read(UC_ARM64_REG_S1))),
+     0x1b7e120:lambda:math.fmod(flt(u.reg_read(UC_ARM64_REG_S0)),flt(u.reg_read(UC_ARM64_REG_S1))),
+     0x1b7e030:lambda:math.cos(flt(u.reg_read(UC_ARM64_REG_S0))),
+     0x1b7e020:lambda:math.sin(flt(u.reg_read(UC_ARM64_REG_S0)))}.get(a)
  if fn:
   u.reg_write(UC_ARM64_REG_S0,bits(fn())); u.reg_write(UC_ARM64_REG_PC,u.reg_read(UC_ARM64_REG_LR))
 u.hook_add(UC_HOOK_CODE,hook)
@@ -32,11 +32,11 @@ for dx,dy,direction in [(1,0,512),(0,1,768),(-1,0,0),(0,-1,256)]:
  for amp,mag in [(-1,0),(0,0),(1/64,0),(.25,7),(.5,15),(1,31),(2,31)]:
   pair=[]
   for run in [0,1]:
-   u.mem_write(VEC,struct.pack('<ff',dx,dy));u.reg_write(UC_ARM64_REG_X0,VEC);u.reg_write(UC_ARM64_REG_X1,run);u.reg_write(UC_ARM64_REG_S0,bits(amp));call(0x4cd4b0)
+   u.mem_write(VEC,struct.pack('<ff',dx,dy));u.reg_write(UC_ARM64_REG_X0,VEC);u.reg_write(UC_ARM64_REG_X1,run);u.reg_write(UC_ARM64_REG_S0,bits(amp));call(0x4ce450)
    packet=u.reg_read(UC_ARM64_REG_W0);want=direction|(mag<<10)|(run<<15)
    assert packet==want,('encode',dx,dy,amp,run,hex(packet),hex(want))
    pair.append(packet)
-   u.mem_write(OUT,b'\xff'*0x30);u.reg_write(UC_ARM64_REG_X0,packet);u.reg_write(UC_ARM64_REG_X1,OUT);u.reg_write(UC_ARM64_REG_X2,AMP);u.reg_write(UC_ARM64_REG_X3,FLAG);call(0x4cd5f0)
+   u.mem_write(OUT,b'\xff'*0x30);u.reg_write(UC_ARM64_REG_X0,packet);u.reg_write(UC_ARM64_REG_X1,OUT);u.reg_write(UC_ARM64_REG_X2,AMP);u.reg_write(UC_ARM64_REG_X3,FLAG);call(0x4ce590)
    x,y=struct.unpack('<ff',u.mem_read(OUT,8));a=struct.unpack('<f',u.mem_read(AMP,4))[0];f=u.mem_read(FLAG,1)[0]
    assert abs(x-dx)<1e-6 and abs(y-dy)<1e-6,('direction',dx,dy,x,y)
    assert abs(a-mag/31)<1e-7 and f==run,('decode',amp,mag,a,f,run)

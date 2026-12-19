@@ -33,7 +33,7 @@ try:
    assert hashlib.sha256(rgba.tobytes()).hexdigest()==a['decoded_rgba_sha256'], a['asset']+' RGBA pixels'
   assert a['pixel_format_code']==61 and len(a['official_sprite_md5'])==32 and len(a['official_sprite_sha256'])==64
  import os,sys
- romfs=os.environ.get('DM_ROMFS_SRC') or os.path.join(DM_ROOT, 'data/switch/3.3.94012/Update/RomFS')   # 两张技能表不进仓库，从游戏文件现读核哈希 | the two skill tables are not kept in the repository; read fresh from the game files and verify the hashes
+ romfs=os.environ.get('DM_ROMFS_SRC') or os.path.join(DM_ROOT, 'data/switch/3.4.95035/Update/RomFS')   # 两张技能表不进仓库，从游戏文件现读核哈希 | the two skill tables are not kept in the repository; read fresh from the game files and verify the hashes
  if os.path.isfile(os.path.join(romfs,'data','build_manifest.psv')):
   sys.path.insert(0,str(IOS/'tools')); import romfs_art
   for table in manifest['official_tables']:

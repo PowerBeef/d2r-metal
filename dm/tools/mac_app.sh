@@ -75,13 +75,13 @@ if [ "${DM_MAC_OVERLAY:-}" != none ]; then
   if [ -n "${DM_MAC_OVERLAY:-}" ]; then
     cp -R "$DM_MAC_OVERLAY" "$OVW"
     [ ! -d "${DM_MAC_OVERLAY%/}_variants" ] || cp -R "${DM_MAC_OVERLAY%/}_variants" "${OVW}_variants"
-  else DM_OVERLAY_MAC=1 python3 "$DM/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-$ROOT/data/switch/3.3.94012/Update/RomFS}" "$OVW" > /dev/null || { echo "🔴 界面覆盖层生成失败"; exit 2; }; fi
+  else DM_OVERLAY_MAC=1 python3 "$DM/ios/tools/gen_romfs_overlay.py" "${DM_ROMFS_SRC:-$ROOT/data/switch/3.4.95035/Update/RomFS}" "$OVW" > /dev/null || { echo "🔴 界面覆盖层生成失败"; exit 2; }; fi
   [ -z "$LINK" ] || [ ! -d "${OVW}_variants" ] || echo "romfs_overlay_variants=${OVD}_variants" >> "$RES/paths.txt"
 fi
 # DM_MAC_ROMFS_COPY=1：把自己的游戏资源拷进包（Resources/romfs），启动时 app_mac.m 优先用它，不再问资源文件夹；只给自己用，不许分发
 # DM_MAC_ROMFS_COPY=1: copy your own game resources into the package (Resources/romfs); at launch app_mac.m prefers them and no longer asks for the resource folder. For your own use only, never distribute it
 if [ "${DM_MAC_ROMFS_COPY:-0}" = 1 ]; then
-  ROM=${DM_ROMFS_SRC:-$ROOT/data/switch/3.3.94012/Update/RomFS}
+  ROM=${DM_ROMFS_SRC:-$ROOT/data/switch/3.4.95035/Update/RomFS}
   [ -f "$ROM/data/build_manifest.psv" ] || { echo "🔴 DM_MAC_ROMFS_COPY=1 但资源里没有清单：$ROM/data/build_manifest.psv"; exit 2; }
   ditto "$ROM" "$RES/romfs"
 fi

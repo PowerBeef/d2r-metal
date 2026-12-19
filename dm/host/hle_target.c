@@ -1,12 +1,12 @@
 // 触屏版点按自动选怪：Boss > 精英 > 普通。
 // 原版手柄选目标 main+0x2f70b4 把最多 12 个候选（{类型, 单位号, 分数}，分数越高越优先、初值 -1）逐个交给
-// 比较函数 main+0x2f7664(闭包, 单位, 类别, s0=分数)：分数高于当前最佳且过完原版全部资格/射程/视线检查才换成最佳。
+// 比较函数 main+0x2f8664(闭包, 单位, 类别, s0=分数)：分数高于当前最佳且过完原版全部资格/射程/视线检查才换成最佳。
 // 这里在比较函数入口（观测门 OBS_TARGET_RANK，只在 touch-run-v4 规则域）把怪物候选的分数按档位抬高：
 // 同档内仍按原版分数比，跨档高档优先；资格检查一行不动（被拒的高档怪照样被拒）。
 // 档位：Boss = monstats.txt boss=1 的类（3.3 数据，见 BOSS_CLASS）；精英 = 怪物数据 TypeFlag 含超级独特/冠军/独特。
 // Tap auto-targeting in the touch version: Boss > elite > normal.
 // The original controller target selection main+0x2f70b4 hands up to 12 candidates ({type, unit id, score}, higher score = higher priority, initial value -1) one by one to
-// the compare function main+0x2f7664(closure, unit, category, s0=score): a candidate becomes the best only if its score beats the current best and it passes all of the original eligibility/range/line-of-sight checks.
+// the compare function main+0x2f8664(closure, unit, category, s0=score): a candidate becomes the best only if its score beats the current best and it passes all of the original eligibility/range/line-of-sight checks.
 // Here, at the compare function's entry (observation gate OBS_TARGET_RANK, only in the touch-run-v4 rule domain), the score of monster candidates is raised by tier:
 // within a tier the original scores still decide, across tiers the higher tier wins; the eligibility checks are not touched at all (a rejected high-tier monster is still rejected).
 // Tiers: Boss = classes with boss=1 in monstats.txt (3.3 data, see BOSS_CLASS); elite = monster data TypeFlag includes super unique/champion/unique.

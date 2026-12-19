@@ -49,12 +49,12 @@ static void reset(void) {
     memset(root, 0, sizeof root); memset(overlay, 0, sizeof overlay);
     root[0x58 / 8] = addr(children); root[0x60 / 8] = 1; children[0] = addr(overlay); overlay[1] = addr("ControllerOverlay");
     ((uint8_t *)overlay)[0x50] = 1; overlay[0x440 / 8] = addr(&a);
-    *(uint64_t *)(g_b + 0x2f05458) = addr(root);
+    *(uint64_t *)(g_b + 0x2f0c458) = addr(root);
     g_lg_n = g_lg_on_n = g_lh_n = 0; g_lg_frame = 0; frame = 100; g_cur = 1; overruns = appends = removals = 0;
 }
 static void pump_with(int n, const int *acts) { frame++; for (int i = 0; i < n; i++) dm_padmode_legend(acts[i], acts[i] == 30 ? "ours A" : acts[i] == 31 ? "ours B" : "ours C"); legend_pump(g_b, frame); }
 int main(void) {
-    g_b = calloc(1, 0x2f05460 + 16); if (!g_b) return 2;
+    g_b = calloc(1, 0x2f0c460 + 16); if (!g_b) return 2;
     g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = g_b;
     g_lg_api.base = g_b; g_lg_api.make = make; g_lg_api.add = add; g_lg_api.remove = remove_entry; g_lg_api.append = append;
 

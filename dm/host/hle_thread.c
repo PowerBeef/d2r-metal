@@ -453,7 +453,7 @@ static int thr_capture(const thr_snap_t *t, thr_cap_t *c) {
             c->lr[c->nlr++] = lr; if (m) nf++;
             uint64_t fr[2]; vm_size_t g2 = 0;
             if (vm_read_overwrite(mach_task_self(), fp, 16, (vm_address_t)fr, &g2) || g2 != 16 || fr[0] <= fp) break;
-            if (m && !strcmp(m->name, "main") && lr - (uint64_t)m->base == 0x132db30) c->wait_fp = fp;   // 返回点在资源等待函数 main+0x132d988 里（见 thr_bt） | the return point is inside the resource wait function main+0x132d988 (see thr_bt)
+            if (m && !strcmp(m->name, "main") && lr - (uint64_t)m->base == 0x13342b0) c->wait_fp = fp;   // 返回点在资源等待函数 main+0x132d988 里（见 thr_bt） | the return point is inside the resource wait function main+0x132d988 (see thr_bt)
             fp = fr[0]; lr = fr[1];
         }
         c->wo_ok = c->res_ok = 0; c->inpool = 0; c->qcnt = 0; c->ev.ok = c->mtx.ok = c->job[0].ok = c->job[1].ok = c->qh.ok = 0;
@@ -466,7 +466,7 @@ static int thr_capture(const thr_snap_t *t, thr_cap_t *c) {
                 if (c->res[0]) { dump_rd(&c->job[0], c->res[0], 128); dump_rd(&c->job[1], c->res[0] + 0x80, 128); }
             }
             module_t *pm = module_of((void *)pc); uint64_t off = pm && !strcmp(pm->name, "main") ? pc - (uint64_t)pm->base : 0;
-            if ((c->inpool = off >= 0x14f0900 && off < 0x14f09b8)) {
+            if ((c->inpool = off >= 0x14f7080 && off < 0x14f7138)) {
                 uint64_t qa = st->__x[20] + 0x410, nd = 0; dump_rd(&c->qh, qa, 32);
                 if (dump_rd(&r, qa + 8, 8)) { memcpy(&nd, r.b, 8);
                     for (; nd && c->qcnt < 8; c->qcnt++) { uint64_t nb[5]; if (!dump_rd(&r, nd, sizeof nb)) break; memcpy(nb, r.b, sizeof nb);
@@ -511,14 +511,14 @@ static void thr_bt(const thr_snap_t *t, mach_port_t self) {
         if (m) p += snprintf(line + p, sizeof line - p, " %s+%#llx", m->name, c.lr[k] - (uint64_t)m->base); }
     dump_line("%s", line);
     // 资源等待函数 main+0x132d988（序言 sub sp,#0x50 … add x29,sp,#0x40）在自己栈底摆等待对象 {虚表, 指向事件指针的指针}（0x132db14 stp x8,x23,[sp]），
-    // 所以等待对象 = 它的帧指针 −0x40；所指 −0x10 = 资源等待对象 {+0 在途作业, +8 互斥锁指针, +0x10 事件指针}。按返回点 0x132db30 定位，与线程此刻停在等待循环的哪一条指令无关。
+    // 所以等待对象 = 它的帧指针 −0x40；所指 −0x10 = 资源等待对象 {+0 在途作业, +8 互斥锁指针, +0x10 事件指针}。按返回点 0x13342b0 定位，与线程此刻停在等待循环的哪一条指令无关。
     // 旧写法按 0x14f0934 取「上一帧」取错一层，把资源等待对象当成等待对象读，「在途作业 为空」「事件 / 锁 读不到」都是错读
     // The resource wait function main+0x132d988 (prologue sub sp,#0x50 … add x29,sp,#0x40) places the wait object {vtable, pointer to the event pointer} at the bottom of its own stack (0x132db14 stp x8,x23,[sp]),
-    // so the wait object = its frame pointer −0x40; what that points to, −0x10 = the resource wait object {+0 in-flight job, +8 mutex pointer, +0x10 event pointer}. It is located by the return point 0x132db30, regardless of which instruction of the wait loop the thread is stopped on right now.
+    // so the wait object = its frame pointer −0x40; what that points to, −0x10 = the resource wait object {+0 in-flight job, +8 mutex pointer, +0x10 event pointer}. It is located by the return point 0x13342b0, regardless of which instruction of the wait loop the thread is stopped on right now.
     // The old code took "the previous frame" based on 0x14f0934 and was off by one level, reading the resource wait object as the wait object; 「在途作业 为空」(in-flight job is null) and 「事件 / 锁 读不到」(event / lock unreadable) were both misreads
     if (c.wait_fp) { uint64_t wjob = 0;
         if (c.wo_ok) { module_t *vm_ = module_of((void *)c.wo[0]);
-            dump_line("[dm]   %#x 作业池等待：等待对象 %#llx 虚表 %s+%#llx（应为 main+0x20f2408），所指 %#llx", t->handle, (unsigned long long)(c.wait_fp - 0x40), vm_ ? vm_->name : "?", vm_ ? c.wo[0] - (uint64_t)vm_->base : c.wo[0], c.wo[1]);
+            dump_line("[dm]   %#x 作业池等待：等待对象 %#llx 虚表 %s+%#llx（应为 main+0x20f94c8），所指 %#llx", t->handle, (unsigned long long)(c.wait_fp - 0x40), vm_ ? vm_->name : "?", vm_ ? c.wo[0] - (uint64_t)vm_->base : c.wo[0], c.wo[1]);
             if (c.res_ok) {
                 dump_line("[dm]   %#x 作业池等待：资源等待对象 %#llx：在途作业 %#llx（%s）、互斥锁 %#llx、事件 %#llx。判别：在途作业为空 = 信号已被某次等待消费；非空且事件未置位 = 完成信号没来；事件已置位 = 等待循环的问题",
                           t->handle, (unsigned long long)(c.wo[1] - 0x10), c.res[0], c.res[0] ? "非空" : "为空", c.res[1], c.res[2]);

@@ -7,7 +7,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../../tools'))
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')   # 工作区根目录（游戏文件、产物、运行现场都在它下面） | Workspace root (game files, build outputs and run artifacts are all under it)
-os.environ.setdefault('DMX_ROOT', os.path.join(DM_ROOT, 'data/switch/3.3.94012/Update/RomFS/data'))
+os.environ.setdefault('DMX_ROOT', os.path.join(DM_ROOT, 'data/switch/3.4.95035/Update/RomFS/data'))
 import dmx
 PC = os.path.join(DM_ROOT, 'data/assets-src/raw')
 SAMPLES = [

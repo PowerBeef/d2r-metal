@@ -4,7 +4,7 @@
 
 ## Which files
 
-The Switch release of Diablo II: Resurrected **with the Reign of the Warlock expansion**, updated to **1.0.34.0** — the version shown on the Switch console (select the game on the HOME menu and press "+" to see it; the `v2228224` that often appears in the file name of a dumped update is the same thing, 2228224 = 34 × 65536). It corresponds to PC version **3.3.94012**; the directory names, the tools and the rest of the documentation in this repository use 3.3.94012, meaning the same version. The base game, the update and the expansion all have to be ones you bought yourself; this project is built for the version with the expansion, and using it without the expansion is not supported and has not been verified. You need two parts of it:
+The Switch release of Diablo II: Resurrected **with the Reign of the Warlock expansion**, updated to **1.0.35.0** — the version shown on the Switch console (select the game on the HOME menu and press "+" to see it; the `v2228224` that often appears in the file name of a dumped update is the same thing, 2228224 = 34 × 65536). It corresponds to PC version **3.4.95035**; the directory names, the tools and the rest of the documentation in this repository use 3.4.95035, meaning the same version. The base game, the update and the expansion all have to be ones you bought yourself; this project is built for the version with the expansion, and using it without the expansion is not supported and has not been verified. You need two parts of it:
 
 | Part | Contents | Size |
 |---|---|---|
@@ -25,7 +25,7 @@ When dumping, pick the game's **Update** and dump its ExeFS and RomFS sections.
 
 **On a Mac, use D2R Metal Launcher:** it takes the packages and your `prod.keys` directly and does the rest, with its own copy of hactool ([LAUNCHER.md](LAUNCHER.md)). To build from source (for iPhone and iPad, say), unpack them yourself:
 
-If what you dumped is a whole game package (`.xci` or `.nsp` containing both the base game and the 3.3.94012 update), you do not need to unpack it by hand:
+If what you dumped is a whole game package (`.xci` or `.nsp` containing both the base game and the 3.4.95035 update), you do not need to unpack it by hand:
 
 ```
 dm/tools/extract_game.sh <your game package> <your prod.keys>
@@ -48,14 +48,14 @@ You need **hactool** (an open-source tool for unpacking Switch files) first: <ht
 Into the workspace (default `~/dm-work`; set `DM_ROOT` to use another location):
 
 ```
-~/dm-work/data/switch/3.3.94012/Update/ExeFS/main
-~/dm-work/data/switch/3.3.94012/Update/ExeFS/sdk
-~/dm-work/data/switch/3.3.94012/Update/ExeFS/subsdk0
-~/dm-work/data/switch/3.3.94012/Update/RomFS/data/build_manifest.psv
-~/dm-work/data/switch/3.3.94012/Update/RomFS/data/*.data
+~/dm-work/data/switch/3.4.95035/Update/ExeFS/main
+~/dm-work/data/switch/3.4.95035/Update/ExeFS/sdk
+~/dm-work/data/switch/3.4.95035/Update/ExeFS/subsdk0
+~/dm-work/data/switch/3.4.95035/Update/RomFS/data/build_manifest.psv
+~/dm-work/data/switch/3.4.95035/Update/RomFS/data/*.data
 ```
 
-Then run `./setup.sh check`: it reports what it found, what is missing and which command to run next, verifies that the three program files are from version 3.3.94012, and changes nothing. The two steps above can also be combined: run `./setup.sh <your game package> <your prod.keys>` in the repository root, and it extracts the game files and then goes straight on to prepare the workspace.
+Then run `./setup.sh check`: it reports what it found, what is missing and which command to run next, verifies that the three program files are from version 3.4.95035, and changes nothing. The two steps above can also be combined: run `./setup.sh <your game package> <your prod.keys>` in the repository root, and it extracts the game files and then goes straight on to prepare the workspace.
 
 ## The "game resource folder" that goes on the phone
 

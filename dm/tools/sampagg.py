@@ -9,11 +9,11 @@
 import sys, re, bisect, subprocess, collections, os
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')   # 工作区根目录（游戏文件、产物、运行现场都在它下面） | Workspace root (game files, build outputs and run artifacts are all under it)
 log, lo, hi = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); thr = int(sys.argv[4], 16) if len(sys.argv) > 4 else None
-# 原映像：原先写死 build/cache/dm/out/3.3.94012-r2（早已没有这一代产物、新产物目录也不放原映像），现改为单独的缓存目录，缺了按需从 ExeFS 解（nso.py）
-# Original images: previously hard-coded to build/cache/dm/out/3.3.94012-r2 (that build generation is long gone, and newer output directories do not hold original images); now a separate cache directory, unpacked from ExeFS on demand when missing (nso.py)
+# 原映像：原先写死 build/cache/dm/out/3.4.95035-r2（早已没有这一代产物、新产物目录也不放原映像），现改为单独的缓存目录，缺了按需从 ExeFS 解（nso.py）
+# Original images: previously hard-coded to build/cache/dm/out/3.4.95035-r2 (that build generation is long gone, and newer output directories do not hold original images); now a separate cache directory, unpacked from ExeFS on demand when missing (nso.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORIG = os.environ.get('DM_ORIG_DIR') or os.path.join(DM_ROOT, 'build/cache/dm/orig')
-NSO = os.environ.get('DM_NSO_DIR') or os.path.join(DM_ROOT, 'data/switch/3.3.94012/Update/ExeFS')
+NSO = os.environ.get('DM_NSO_DIR') or os.path.join(DM_ROOT, 'data/switch/3.4.95035/Update/ExeFS')
 SDIS = os.path.join(HERE, 'sdis.py')
 sys.path.insert(0, HERE)
 import guestsyms  # noqa: E402 -- 引擎分析库导出的函数名（re_names） | function names exported from the engine-analysis database (re_names)

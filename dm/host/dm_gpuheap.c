@@ -8,11 +8,11 @@
 // vm_read_overwrite, so a wrong offset or an object being changed under the walk gives up that reading instead of crashing the host; the pool size is
 // the positive control (768 MiB, the rewriter's own budget), and a mismatch turns the readings off for the launch.
 // Game addresses and layout (private engine notes; checked on the CLI host 2026-11-03: pool 768 MiB, blocks in address order, each with its magic):
-//   main+0x31df3a0   the graphics device pointer (the graphics context's device)
+//   main+0x31e63a0   the graphics device pointer (the graphics context's device)
 //   device+0x20      heap 0's object, embedded in the device: +0x40 its chunk list (a single chunk, the whole pool), +0x88 bytes used, +0xb8 pool size
 //   chunk            +0x00 the pool's base address, +0x20 its size, +0x30 the first live block
 //   block            +0x08 start, +0x18 next block, +0x28 bytes taken (alignment padding included), +0x38 magic 0xc001c0de
-//   main+0x8524c4    the heap-0 budget the rewriter raises (patch_nso.py); main+0x17417a4 where a failed allocation faults
+//   main+0x855514    the heap-0 budget the rewriter raises (patch_nso.py); main+0x1748044 where a failed allocation faults
 #include "dm_gpuheap.h"
 #include "dm.h"
 #include "hle.h"
@@ -28,7 +28,7 @@ static uint64_t main_base(void) { static uint64_t b; if (!b) for (int i = 0; i <
 int dm_gpuheap_read(dm_gpuheap_info *o) {
     memset(o, 0, sizeof *o);
     uint64_t mb = main_base(), dev = 0, heap, chunk = 0, csz = 0, base = 0, blk = 0;
-    if (!mb || !rd(mb + 0x31df3a0, &dev, 8) || !dev) return 0;
+    if (!mb || !rd(mb + 0x31e63a0, &dev, 8) || !dev) return 0;
     heap = dev + 0x20;
     if (!rd(heap + 0xb8, &o->pool, 8) || !rd(heap + 0x88, &o->used, 8)) return -1;
     if (!o->pool) return 0;   // not created yet
@@ -51,18 +51,18 @@ int dm_gpuheap_read(dm_gpuheap_info *o) {
     return 1;
 }
 
-// The upload heap (device+0x1c0, the same object): the game's per-frame constants come out of it in 8 MiB blocks, and so do the vertex and index data it keeps there. A failed block faults at main+0x173e808. Its bytes
+// The upload heap (device+0x1c0, the same object): the game's per-frame constants come out of it in 8 MiB blocks, and so do the vertex and index data it keeps there. A failed block faults at main+0x17450a8. Its bytes
 // used, whenever they moved by 8 MiB or more, with one red line under a 32 MiB margin
 static void upload_pump(void) {
     static uint64_t last, peak; static int warned;
     uint64_t mb = main_base(), dev = 0, pool = 0, used = 0;
-    if (!mb || !rd(mb + 0x31df3a0, &dev, 8) || !dev || !rd(dev + 0x1c0 + 0xb8, &pool, 8) || !rd(dev + 0x1c0 + 0x88, &used, 8) || !pool || used > pool) return;
+    if (!mb || !rd(mb + 0x31e63a0, &dev, 8) || !dev || !rd(dev + 0x1c0 + 0xb8, &pool, 8) || !rd(dev + 0x1c0 + 0x88, &used, 8) || !pool || used > pool) return;
     if (used > peak) peak = used;
     if ((used > last ? used - last : last - used) < (8ull << 20)) return;
     last = used;
     LOG("Upload heap: %.1f MiB used of %.0f MiB (peak %.1f)", used / MIB, pool / MIB, peak / MIB);
     DM_EV("uploadheap", "used_mb:u pool_mb:u peak_mb:u", (unsigned long long)(used >> 20), (unsigned long long)(pool >> 20), (unsigned long long)(peak >> 20));
-    if (!warned && pool - used < (32ull << 20)) { warned = 1; LOG("【红】Upload heap: %.1f MiB left of %.0f MiB: the next 8 MiB block may not fit (a failed allocation faults at main+0x173e808)", (pool - used) / MIB, pool / MIB); }
+    if (!warned && pool - used < (32ull << 20)) { warned = 1; LOG("【红】Upload heap: %.1f MiB left of %.0f MiB: the next 8 MiB block may not fit (a failed allocation faults at main+0x17450a8)", (pool - used) / MIB, pool / MIB); }
 }
 
 void dm_gpuheap_pump(void) {
@@ -87,6 +87,6 @@ void dm_gpuheap_pump(void) {
           (unsigned long long)(h.top >> 20), (unsigned long long)(h.gap >> 20), (unsigned long long)(h.pool >> 20), (unsigned long long)h.blocks, (unsigned long long)(h.big >> 20),
           (unsigned long long)(pk_used >> 20), (unsigned long long)(pk_top >> 20), (unsigned long long)(min_gap >> 20), (unsigned long long)(pk_big >> 20));
     if (!warned && h.gap < (64ull << 20)) { warned = 1;
-        LOG("【红】GPU heap 0: the largest free gap is %.1f MiB of %.0f MiB, under the 64 MiB margin: the next large render target may not fit (a failed allocation faults at main+0x17417a4)",
+        LOG("【红】GPU heap 0: the largest free gap is %.1f MiB of %.0f MiB, under the 64 MiB margin: the next large render target may not fit (a failed allocation faults at main+0x1748044)",
             h.gap / MIB, h.pool / MIB); }
 }

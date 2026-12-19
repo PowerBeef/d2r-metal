@@ -15,23 +15,23 @@ class Machine:
   u.hook_add(UC_HOOK_CODE,self.hook)
  def hook(self,u,a,n,d):
   if a==self.stop:u.emu_stop();return
-  if a==0x5b9290:self.calls.append(('get',10));u.reg_write(UC_ARM64_REG_X0,self.sta)
-  elif a==0x5a13a0:u.reg_write(UC_ARM64_REG_X0,0)
-  elif a==0x5bc5a0:
+  if a==0x5ba410:self.calls.append(('get',10));u.reg_write(UC_ARM64_REG_X0,self.sta)
+  elif a==0x5a2520:u.reg_write(UC_ARM64_REG_X0,0)
+  elif a==0x5bd720:
    assert u.reg_read(UC_ARM64_REG_W1)==10
    v=u.reg_read(UC_ARM64_REG_W2);v=(v^0x80000000)-0x80000000
    self.calls.append(('add',v));self.sta+=v
-  elif a==0x5bc1f0:
+  elif a==0x5bd370:
    assert u.reg_read(UC_ARM64_REG_W1)==10
    self.calls.append(('set',u.reg_read(UC_ARM64_REG_W2)));self.sta=u.reg_read(UC_ARM64_REG_W2)
-  elif a==0x6c6550 and self.stop==0x6c62ec:self.calls.append(('downgrade',u.reg_read(UC_ARM64_REG_W2)))
-  elif a==0x45f9d0:u.reg_write(UC_ARM64_REG_X0,U)
-  elif a==0x460fd0:
+  elif a==0x6c7a90 and self.stop==0x6c782c:self.calls.append(('downgrade',u.reg_read(UC_ARM64_REG_W2)))
+  elif a==0x4609a0:u.reg_write(UC_ARM64_REG_X0,U)
+  elif a==0x461fa0:
    v=u.reg_read(UC_ARM64_REG_W1);self.calls.append(('mode',v));u.mem_write(U+0xc,struct.pack('<I',v));u.reg_write(UC_ARM64_REG_X0,0)
-  elif a in [0x4bbc50,0x5ca8a0]:
+  elif a in [0x4bcbf0,0x5cba20]:
    v=u.reg_read(UC_ARM64_REG_W1);self.calls.append(('mode',v));u.mem_write(U+0xc,struct.pack('<I',v))
-  elif a==0x2ceab0:self.calls.append(('packet',u.mem_read(u.reg_read(UC_ARM64_REG_X0),1)[0]))
-  elif a==0x5a7510:pass
+  elif a==0x2cfc00:self.calls.append(('packet',u.mem_read(u.reg_read(UC_ARM64_REG_X0),1)[0]))
+  elif a==0x5a8690:pass
   else:return
   u.reg_write(UC_ARM64_REG_PC,u.reg_read(UC_ARM64_REG_LR))
  def go(self,start,stop):
@@ -41,10 +41,10 @@ class Machine:
  def selector(self,typ,town,sta,mode):
   u=self.u;self.sta=sta;self.calls=[];u.mem_write(U,struct.pack('<I',typ));u.mem_write(L+0x1f8,struct.pack('<I',1 if town else 2))
   u.reg_write(UC_ARM64_REG_X0,0x7006000);u.reg_write(UC_ARM64_REG_X1,U);u.reg_write(UC_ARM64_REG_X2,mode)
-  self.go(0x6c6550,0x6c6678);return u.reg_read(UC_ARM64_REG_W22)
+  self.go(0x6c7a90,0x6c7bb8);return u.reg_read(UC_ARM64_REG_W22)
  def drain(self,typ,sta):
   self.sta=sta;self.calls=[];u=self.u;u.mem_write(U,struct.pack('<I',typ));u.reg_write(UC_ARM64_REG_X19,U);u.reg_write(UC_ARM64_REG_X20,0x7006000);u.reg_write(UC_ARM64_REG_W22,2)
-  self.go(0x6c6290,0x6c62ec);return self.sta,list(self.calls)
+  self.go(0x6c77d0,0x6c782c);return self.sta,list(self.calls)
 def check(label,actual,want):
  global total
  total+=1
@@ -65,25 +65,25 @@ for pref in [0,1]:
  for hyst in [0,1]:
   for latch in [0,1]:
    u=b.u;u.reg_write(UC_ARM64_REG_W10,pref);u.reg_write(UC_ARM64_REG_W8,hyst);u.reg_write(UC_ARM64_REG_W9,latch)
-   b.go(0x2b30e8,0x2b3108);check(f'client select {pref}/{hyst}/{latch}',u.reg_read(UC_ARM64_REG_W1),1)
-u=b.u;b.go(0x2c6208,0x2c6214);check('initial run preference',struct.unpack('<I',u.mem_read(0x2d20e50,4))[0],1)
+   b.go(0x2b41e8,0x2b4208);check(f'client select {pref}/{hyst}/{latch}',u.reg_read(UC_ARM64_REG_W1),1)
+u=b.u;b.go(0x2c7358,0x2c7364);check('initial run preference',struct.unpack('<I',u.mem_read(0x2d27e50,4))[0],1)
 # 构建剪口入口转向检验不宣称完整On执行。
 # The build cut entry redirection check does not claim full On execution.
-for start,target in [(0x369a90,0x369900),(0x6dcec0,0x6dce50)]:
+for start,target in [(0x36aaa0,0x36a910),(0x6de490,0x6de420)]:
  u=b.u;u.reg_write(UC_ARM64_REG_SP,0x701fff0);u.emu_start(start,0x4000000,count=1);check(f'off redirect {start:x}',u.reg_read(UC_ARM64_REG_PC),target)
 # 真实On/Off函数完整执行；lookup/stat/动画切换/发包为显式外围替身。
 # The real On/Off functions are executed in full; lookup/stat/animation switch/packet send are explicit peripheral stand-ins.
 for typ in [0,1]:
  for mode in [0,1,2,3,4,5,6,7,10,17,19]:
   for sta in [0,1,22272]:
-   for entry in [0x369900,0x369a90,0x6dce50,0x6dcec0]:
+   for entry in [0x36a910,0x36aaa0,0x6de420,0x6de490]:
     u=b.u;b.sta=sta;b.calls=[];u.mem_write(U,struct.pack('<I',typ));u.mem_write(U+0xc,struct.pack('<I',mode))
-    u.mem_write(0x2d20ba1,b'\0');u.mem_write(0x2d20e50,struct.pack('<II',0,0));u.reg_write(UC_ARM64_REG_X1,U);u.reg_write(UC_ARM64_REG_W3,1);u.reg_write(UC_ARM64_REG_LR,0x7000100)
+    u.mem_write(0x2d27ba1,b'\0');u.mem_write(0x2d27e50,struct.pack('<II',0,0));u.reg_write(UC_ARM64_REG_X1,U);u.reg_write(UC_ARM64_REG_W3,1);u.reg_write(UC_ARM64_REG_LR,0x7000100)
     b.go(entry,0x7000100);want=3 if typ==0 and mode==2 else mode
     actual=struct.unpack('<I',u.mem_read(U+0xc,4))[0]
     check(f'toggle entry={entry:x} type={typ} mode={mode} sta={sta}',actual,want)
     packets=[v for k,v in b.calls if k=='packet']
-    wp=[0x49] if entry<0x600000 and typ==0 and mode==2 else []
+    wp=[0x49] if entry<0x601520 and typ==0 and mode==2 else []
     check(f'toggle packets entry={entry:x} type={typ} mode={mode} sta={sta}',packets,wp)
 print('ORIGINAL_SHA256',hashlib.sha256(orig).hexdigest());print('CANDIDATE_SHA256',hashlib.sha256(candidate).hexdigest())
 for label,actual,want in fails[:30]:print(f'FAIL {label}: 期望{want} → 真结果{actual}')

@@ -6,7 +6,7 @@ import Testing
 let sample = """
 {"schema": 1, "version": "1.0.0", "build": 412, "commit": "abc1234", "date": "2026-10-30", "notes": "First release",
  "macos_min": "27.0", "update_url": "https://github.com/PowerBeef/d2r-metal/releases/latest/download/latest_mac.json",
- "chain": "ad2699b98ae0", "product": "3.3.94012-r49", "team_id": "FK2D8X36G2",
+ "chain": "ad2699b98ae0", "product": "3.4.95035-r49", "team_id": "FK2D8X36G2",
  "runtime": {"name": "d2r-metal-runtime-1.0.0.tar.gz", "version": "1.0.0", "sha256": "00", "size": 10},
  "tools": {"name": "d2r-metal-tools-1.tar.gz", "url": "https://example.invalid/tools.tar.gz", "version": "1", "sha256": "11", "size": 20},
  "launcher": {"version": "1.0.0", "build": 412, "name": "D2R-Metal-Launcher-1.0.0.zip", "sha256": "22", "size": 5}}
@@ -77,11 +77,11 @@ let sample = """
 
 @Test func packageKindsFromNames() {
     #expect(PackageKind.guess("Diablo II Resurrected [0100726014352000][v0].nsp") == .base)
-    #expect(PackageKind.guess("Diablo II Resurrected [0100726014352800][v2228224].nsp") == .update)
+    #expect(PackageKind.guess("Diablo II Resurrected [0100726014352800][v2293760].nsp") == .update)
     #expect(PackageKind.guess("Diablo II Resurrected Reign of the Warlock [01007260143530a1][v0].nsp") == .dlc)
     #expect(PackageKind.guess("D2R UPDATE 1.0.34.nsp") == .update)
-    #expect(PackageKind.guess("D2R [v2293760].nsp") == .update)
-    #expect(PackageKind.guess("Warlock [0100726014352800][v2293760][Up v1.0.35.0].nsp") == .update)
+    #expect(PackageKind.guess("D2R [v2228224].nsp") == .update)
+    #expect(PackageKind.guess("Warlock [0100726014352800][v2228224][Up v1.0.34.0].nsp") == .update)
     #expect(PackageKind.guess("game.xci") == nil)
 }
 
@@ -114,13 +114,13 @@ func fakeNSP(_ names: [String]) throws -> URL {
 
 @Test func newerUpdateLabelWarnsWithoutOverridingTheTitleCheck() throws {
     let package = try fakeNSP(["0100726014352800000000000000000c.tik"])
-    let named = package.deletingPathExtension().appendingPathExtension("[v2293760].nsp")
+    let named = package.deletingPathExtension().appendingPathExtension("[v2228224].nsp")
     defer { for file in [package, named] { try? FileManager.default.removeItem(at: file) } }
     try FileManager.default.moveItem(at: package, to: named)
     guard case .note(let text) = GameFileCheck.package(named, expected: .update) else {
         Issue.record("expected a version warning"); return
     }
-    #expect(text.contains("1.0.35.0") && text.contains("1.0.34.0"))
+    #expect(text.contains("1.0.34.0") && text.contains("1.0.35.0"))
     guard case .elsewhere(.update, _) = GameFileCheck.package(named, expected: .base) else {
         Issue.record("wrong selector accepted")
         return
@@ -150,7 +150,7 @@ func fakeNSP(_ names: [String]) throws -> URL {
     for n in ["main", "sdk", "subsdk0"] { try Data("not the game".utf8).write(to: root.appendingPathComponent("Update/ExeFS/\(n)")) }
     try Data().write(to: root.appendingPathComponent("Update/RomFS/data/build_manifest.psv"))
     guard case .wrong(let why) = GameFileCheck.folder(root) else { Issue.record("wrong program accepted"); return }
-    #expect(why.contains("1.0.34.0"))
+    #expect(why.contains("1.0.35.0"))
 }
 
 func tempDir(_ name: String) throws -> URL {
