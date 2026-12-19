@@ -220,8 +220,7 @@ FAMILY=${SMOKE_MAC_FAMILY:-1}; PKG=DmMacSmoke
 case "$FAMILY" in
   1) ;;
   1,2) [ "${SMOKE_MAC_PKG_ONLY:-0}" = 1 ] || { echo "SMOKE-MAC RED 0/$N 用时 0 秒"; echo "【红】SMOKE_MAC_FAMILY=1,2 builds the iPad-idiom package only: set SMOKE_MAC_PKG_ONLY=1"; exit 2; }
-       DD=$TREE/.iosdd_mac_pad; PKG=DmMacSmokePad
-       mount | LC_ALL=C grep -qF "$DD/$PKG.app/" && { echo "SMOKE-MAC RED 0/$N 用时 0 秒"; echo "【红】$DD/$PKG.app is still mounted (an instance ran from it): wait until mount no longer lists it, then rebuild"; exit 2; } ;;
+       DD=$TREE/.iosdd_mac_pad; PKG=DmMacSmokePad ;;
   *) echo "SMOKE-MAC RED 0/$N 用时 0 秒"; echo "【红】SMOKE_MAC_FAMILY must be 1 (iPhone) or 1,2 (iPhone and iPad), not '$FAMILY'"; exit 2 ;;
 esac
 RUN="${DM_ROOT:-$HOME/dm-work}/run/ios/smoke_mac/$(date +%Y%m%d_%H%M%S)_$$"; mkdir -p "$RUN"
@@ -244,7 +243,20 @@ UIREG_REDMARK=${DM_ROOT:-$HOME/dm-work}/run/ios/uireg_b_last_red.txt; [ -s "$UIR
   || { LEDGER_RES=构建失败; echo "【红】构建失败：$RUN/build.log"; grep -E "error:|🔴" "$RUN/build.log" | head -5; echo "SMOKE-MAC RED 0/$N 用时 $(( $(date +%s) - T0 )) 秒"; exit 2; }
 # 直接 open 构建产物会报 incorrect executable format：要包成 <名>.app/Wrapper/DmIOS.app + WrappedBundle 软链
 # Directly opening the build output reports incorrect executable format: it must be wrapped as <name>.app/Wrapper/DmIOS.app + a WrappedBundle symlink
-W="$DD/$PKG.app"; rm -rf "$W"; mkdir -p "$W/Wrapper" && cp -cR "$DD/Build/Products/Release-iphoneos/DmIOS.app" "$W/Wrapper/" && ln -s Wrapper/DmIOS.app "$W/WrappedBundle" \
+# The release gate owns a fresh directory. Never remove an existing path supplied by a caller.
+if [ -n "${SMOKE_MAC_FRESH_DIR:-}" ]; then
+  mkdir -m 700 "$SMOKE_MAC_FRESH_DIR" || { echo "【红】cannot create fresh smoke directory"; exit 2; }
+  W="$SMOKE_MAC_FRESH_DIR/$PKG.app"
+else
+  W="$DD/$PKG.app"
+  mounts=$(mount) || { echo "【红】cannot check test app mounts"; exit 2; }
+  if [[ "$mounts" == *"$W/"* ]]; then
+    echo "【红】$W is still mounted. Wait for macOS to release it or set SMOKE_MAC_FRESH_DIR to a new directory."
+    exit 2
+  fi
+  rm -rf "$W" || exit 2
+fi
+mkdir -p "$W/Wrapper" && cp -cR "$DD/Build/Products/Release-iphoneos/DmIOS.app" "$W/Wrapper/" && ln -s Wrapper/DmIOS.app "$W/WrappedBundle" \
   || { LEDGER_RES=构建失败; echo "【红】包 Wrapper 失败"; exit 2; }
 if [ "${SMOKE_MAC_PKG_ONLY:-0}" = 1 ] && [ "$HOST" = local ]; then trap 'eval "$CLEAN"' EXIT; echo "SMOKE-MAC 只出包 $W"; exit 0; fi
 if [ "$HOST" = local ]; then

@@ -125,6 +125,8 @@ python3 dm/verify/golden.py list
 
 ## Touch cases and fixture saves
 
+For a clean release workspace, run `dm/ios/tools/make_fixture.sh` once before `core`. This creates the two test characters locally. A single Warlock called QWE collides with the name used by `new_character_vkbd` and cannot learn the Fire Bolt required by `pc_mode`. Preserve that save for its original routes and use a separate test workspace. Generate the inventory and wilderness inputs below in the same workspace.
+
 The touch cases start from `save_ref_warlock` (or `DM_TOUCH_SAVE`). Some were written against the original project's fixture save: an item in inventory slot (5,3), the Horadric Cube at (8,0). The checks on the starting state are **preconditions** (`lib.precondition`): when the save doesn't have what the case needs, the case is ⚪ unavailable (`assert.py` exit code 3, `touchchain.sh` exit code 3) instead of red, and the other checks don't count. A case whose prefix recording is missing is ⚪ the same way.
 
 The fork generates what it can:
@@ -139,6 +141,7 @@ A red that passes when rerun is still a finding: it gets a line here with its si
 
 | Scenario | Signature | Seen | Rerun alone |
 |---|---|---|---|
+| `full_iosmac_scenarios` | After successful smoke and pipeline checks, macOS reported a missing Wrapper mount (POSIX error 2) on every launch. | Two full runs on 2026-12-18/19 | The identical signed package passed all 19 scenarios at a fresh path. The gate now stages separate smoke and scenario wrappers under `ios.noindex`, verifies their contents and signature, and leaves any still-mounted apps alone. |
 | `pc_vendor_mac` | `expect pc_item did=move item=r01`: not seen | once, 2026-11-07 (full gate) | 20 of 20 OK, 2026-11-07 |
 | `pc_items_mac` | `expect panel act=OpenPanel name=HoradricCubeLayout`: not seen | once, 2026-11-06, in a gate with the background-run reds fixed that day | 20 of 20 OK, 2026-11-07 |
 | `core_motion` | one 655 ms frame in the frame-generation clip, then 31 repeated frames (`bad: 31 repeated frames`) | once, 2026-11-08 (auto gate) | 3 of 3 OK, 2026-11-08 (longest frame 16.7 ms) |
