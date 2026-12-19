@@ -141,7 +141,7 @@ A red that passes when rerun is still a finding: it gets a line here with its si
 
 | Scenario | Signature | Seen | Rerun alone |
 |---|---|---|---|
-| `full_iosmac_scenarios` | After successful smoke and pipeline checks, macOS reported a missing Wrapper mount (POSIX error 2) on every launch. | Two full runs on 2026-12-18/19 | The identical signed package passed all 19 scenarios at a fresh path. The gate now stages separate smoke and scenario wrappers under `ios.noindex`, verifies their contents and signature, and leaves any still-mounted apps alone. |
+| `full_iosmac_scenarios` | After the pipeline check, the mount was still listed but its executable was missing. All 19 scenarios failed to launch with POSIX error 2. | Two full runs and the 19 December 2026 run on build 872 | A short reproduction failed when the pipeline and scenarios shared a wrapper. Running the pipeline on the smoke wrapper and reserving the verified clone for the scenarios passed all 19. Both paths stay under `ios.noindex`. Cleanup leaves mounted apps alone. |
 | `pc_vendor_mac` | `expect pc_item did=move item=r01`: not seen | once, 2026-11-07 (full gate) | 20 of 20 OK, 2026-11-07 |
 | `pc_items_mac` | `expect panel act=OpenPanel name=HoradricCubeLayout`: not seen | once, 2026-11-06, in a gate with the background-run reds fixed that day | 20 of 20 OK, 2026-11-07 |
 | `core_motion` | one 655 ms frame in the frame-generation clip, then 31 repeated frames (`bad: 31 repeated frames`) | once, 2026-11-08 (auto gate) | 3 of 3 OK, 2026-11-08 (longest frame 16.7 ms) |

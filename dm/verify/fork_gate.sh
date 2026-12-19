@@ -194,19 +194,19 @@ for tier in "${TIERS[@]}"; do
     # Background runs at this Mac's Recommended picture (DM_TEST_VIDEO_FIRSTBOOT=1: Display Mode = full screen, emulated off screen, the same drawable as real full screen)
     step full_macapp_scenarios 1800 -- bash -c 'DM_TEST_VIDEO_FIRSTBOOT=1 scn_run "$@" --backend mac-app' _ "$DM/verify/scenarios/"*.scn
     step full_pso_mac 900 -- python3 "$DM/tools/pso_seed.py" gate --backend mac-app   # warm-up coverage on the Mac App test copy at this Mac's Recommended
-    # macOS can retain an inaccessible Wrapper mount after smoke. Give subsequent launches
-    # their own path to the exact same signed package. Never fall back to an older build.
+    # macOS can leave an inaccessible Wrapper mount when the pipeline run exits.
+    # Reserve the verified clone for the scenario suite, starting at its first launch.
     ios_dir="$OUT/ios.noindex"
     mkdir -m 700 "$ios_dir" || gate_abort "cannot create private iOS test directory"
     ios_dir=$(cd "$ios_dir" && pwd -P) || gate_abort "cannot resolve iOS test directory"
     ios_smoke="$ios_dir/smoke/DmMacSmoke.app"
-    ios_app="$ios_dir/DmMacSmoke.app"
+    ios_scenarios="$ios_dir/DmMacSmoke.app"
     step full_smoke_mac 900 -- env SMOKE_MAC_FRESH_DIR="$ios_dir/smoke" bash "$DM/ios/tools/smoke_mac.sh" 1
-    [ -x "$ios_smoke/Wrapper/DmIOS.app/DmIOS" ] && cp -cR "$ios_smoke" "$ios_app" &&
-      diff -qr "$ios_smoke" "$ios_app" && codesign --verify --strict --deep "$ios_app/Wrapper/DmIOS.app" ||
+    [ -x "$ios_smoke/Wrapper/DmIOS.app/DmIOS" ] && cp -cR "$ios_smoke" "$ios_scenarios" &&
+      diff -qr "$ios_smoke" "$ios_scenarios" && codesign --verify --strict --deep "$ios_scenarios/Wrapper/DmIOS.app" ||
       gate_abort "cannot verify a fresh copy of the signed smoke package"
-    step full_pso_ios 900 -- env SCN_MAC_APP="$ios_app" python3 "$DM/tools/pso_seed.py" gate --backend ios-mac
-    step full_iosmac_scenarios 1800 -- env SCN_MAC_APP="$ios_app" bash -c 'scn_run "$@" --backend ios-mac' _ "$DM/verify/scenarios/"*.scn
+    step full_pso_ios 900 -- env SCN_MAC_APP="$ios_smoke" python3 "$DM/tools/pso_seed.py" gate --backend ios-mac
+    step full_iosmac_scenarios 1800 -- env SCN_MAC_APP="$ios_scenarios" bash -c 'scn_run "$@" --backend ios-mac' _ "$DM/verify/scenarios/"*.scn
     step full_metal_validation 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/enter_game.scn" --backend cli --headless --metal-validation api
     step full_metal_validation_rec 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/picture/recfg.scn" --backend cli --headless --metal-validation api   # at the Recommended picture
     step full_metal_validation_rt 600 -- python3 "$DM/tools/scenario.py" run "$DM/verify/scenarios/picture/recfg.scn" --backend cli --headless --metal-validation api --env DM_RT=1   # the same, with ray tracing on
@@ -221,7 +221,7 @@ for tier in "${TIERS[@]}"; do
     step full_faults 1200 -- bash -c 'par_scenarios cli 3 "$@"' _ "${headless[@]}"   # 故障矩阵（scenarios/faults/README.md） | the fault matrix (scenarios/faults/README.md)
     step full_faults_front 600 -- bash -c 'scn_run "$@" --backend cli' _ "${front[@]}"
     # Leave mounted bundles in place. All logs and results live outside these two scratch apps.
-    for wrapper in "$ios_smoke" "$ios_app"; do
+    for wrapper in "$ios_smoke" "$ios_scenarios"; do
       if mounts=$(mount) && [[ "$mounts" != *"$wrapper/"* ]]; then
         rm -rf "$wrapper" || echo "Retained test wrapper $wrapper"
       else

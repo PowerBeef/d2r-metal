@@ -4,7 +4,9 @@
 
 ## Current work
 
-**8. Release verification in progress · 18 December 2026.** The source installer and Mac launcher now require game update 1.0.35.0 with product `3.4.95035-r55`. The previous release [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) stays available for 1.0.34.0. See the [upgrade checklist](releases/mac-upgrade.md) and [player notes](releases/mac-1.0.35-draft.md).
+**8. Verification in progress · 19 December 2026.** Publication of the proposed v2.2.0 Mac release is on hold. [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) remains the public release for game update 1.0.34.0. The candidate requires 1.0.35.0 and product `3.4.95035-r55`. See the [upgrade checklist](releases/mac-upgrade.md) and [player notes](releases/mac-1.0.35-draft.md).
+
+**Current check** — Build 872 (`f742db4`) failed all 19 iOS-on-Mac launches after the pipeline check. A short reproduction confirmed that the mounted executable disappeared even though the signed app was intact. The pipeline check now uses the smoke wrapper, reserving the second verified copy for the scenario suite. All 19 scenarios passed in the isolated comparison. Run premerge and the complete gate on the exact candidate, then rehearse the private upgrade. Keep distribution on hold pending approval.
 
 **Upgrade evidence** — The corrected ad-hoc test pack resumed a partial installation and passed two foreground launches. The prior update was refused without changing the test install. The 860 to 868 upgrade, self-update, interrupted repair recovery, rollback and return passed. Two background checks after return passed. The first two foreground attempts lost focus and remain unjudged. Both fresh foreground retries passed without interruption, retaining 1,300 character gold and 5,000 stash gold. The second launch served 5,171 of 5,175 startup blocks and recorded 3,508 animation cache hits.
 
