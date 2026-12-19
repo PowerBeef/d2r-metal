@@ -4,7 +4,7 @@
 
 ## Current work
 
-**8. Mac v2.2.0 qualification · 19 December 2026.** Build 874 targets update 1.0.35.0 and product `3.4.95035-r55`. The owner approved Mac publication after verification. Retain build 873 and local traces. Mobile qualification is separate.
+**8. Mac v2.2.0 qualification · 19 December 2026.** Build 875 targets update 1.0.35.0 and product `3.4.95035-r55`. The owner approved Mac publication after verification. Retain build 873 and local traces. Mobile qualification is separate.
 
 **Mac mini** — The M6 with 16 GB used 2560 × 1440 backing pixels on a 4K panel. Full ray tracing, High detail and Ultra shadows ran with a 2176 × 1224 world. The [crowd test](../dm/verify/bench/README.md#crowds-lighting-and-sustained-play) measured 1,824 seconds of continuous steady scenes over 120 rounds. Display callbacks confirmed 54,719 real frames and 54,719 generated frames. There were 20 late intervals, zero discards and a longest gap of 50 ms. Every round stayed within the screening budget. An additional artificial load raised GPU time enough to trigger review. Keep that run separate.
 
@@ -13,6 +13,8 @@
 **Visual checks** — The four matched Mac lighting runs passed Metal API validation. Shading and reflections stood out in town and in torchlit scenes. The difference on the open plains was smaller. In short moving samples of Rogue Encampment and the Cold Plains, the scan found no world flash outside the HUD. Two generated frames lacked both reference neighbours. Keep [#1](https://github.com/PowerBeef/d2r-metal/issues/1) open.
 
 **Mobile** — On iPhone 17 Pro with Full output and Full rays at 67%, the first sustained run reached Serious pressure in about 12½ minutes. The High picture and Light rays trial at minimum brightness ended on focus loss. At 40% brightness the phone reached Fair at 11 minutes, reduced world scale from 67% to 62%, then reached Serious at 21½ minutes. The guard stopped the run. Brightness was restored and the isolated app removed. Lower sustained work and repeat the controlled test before a mobile release.
+
+**Build 874** — The foreground video test still assumed the old 99% world scale. Its two right presses sent the new 85% default to 67% and back. The test now selects 75%, the 99% temporal maximum and 85% again. It checks both live MetalFX rebuilds and the restored size. The runtime is unchanged. [Issue #2](https://github.com/PowerBeef/d2r-metal/issues/2) passed 84 steps and 12 checks. The release notes credit the patch and report.
 
 **Next action** — Verify the exact commit, including the [release decision](#release-decision), then check production signatures, clean install, upgrade, self-update, rollback and the published feed. Keep the previous app and game files available for players who defer migration.
 

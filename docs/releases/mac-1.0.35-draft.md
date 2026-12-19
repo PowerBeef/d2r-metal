@@ -14,7 +14,9 @@ Save and quit. Copy `~/Library/Application Support/D2R Mobile/` to a safe locati
 - Startup handles a long graphics compilation queue more gracefully. The Mac renderer also starts compiling the ray tracing library earlier and fixes a synchronization problem during scene changes.
 - Recommended now chooses a rendering resolution using your GPU, available memory and display size. On high-resolution external screens, it can reduce the output resolution to leave time for lighting and frame generation. Reapply Recommended in Options → Video to try the new settings.
 - Full ray tracing adds stronger contact shadows and reflections. Compare wet stone, walls and torchlit interiors. The difference in open daylight is more subtle. Changes to depth sampling and screen edges help keep the lighting stable while you move.
-- Both PC repair buttons were checked with a saved character. Item durability and the remaining gold survived a restart.
+- Charsi’s Trade/Repair panel now has **Repair** and **Repair All** buttons when you use a mouse and keyboard. Both use the game’s original prices. We verified that repaired items and the remaining gold survived a restart.
+
+Thanks to @BurningSea for reproducing the problem, sharing the [PC repair patch](https://github.com/PowerBeef/d2r-metal/issues/2#issuecomment-7619926845) and testing both buttons in-game. Thanks to @ddeconinck for [reporting the missing buttons](https://github.com/PowerBeef/d2r-metal/issues/2).
 
 ## What we measured
 

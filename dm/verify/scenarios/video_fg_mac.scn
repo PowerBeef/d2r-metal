@@ -1,10 +1,11 @@
-# MetalFX Temporal and Frame Generation are always on, with no rows (dm_video.c load_once, nvn_mv.inc, nvn_fg.inc): the game starts with both on this Mac's Recommended. The Video tab has no row for them, for anti-aliasing or for the
-# frame rate, so ten DOWN presses go from Display Mode to Frame Drops, the last row (a video_row event naming another row means the rows changed), where RIGHT goes from this Mac's Lower (rays are on, dm_picrec.c) to Keep. A 3D Resolution of 75% rebuilds the scaler and the interpolator live,
-# and 100% again. Performance leaves them alone (video_presets_mac.scn). Rows: mode, res, color, preset, s3d, aniso, envsh, shq, envd, rt, drops
+# Exercise live MetalFX rebuilds on the M6 1440p profile. Recommended starts at
+# 85%. Select 75%, then the highest setting (99% for temporal scaling), then
+# restore 85%. The FPS and anti-aliasing rows remain hidden. Ten DOWN presses
+# reach Frame Drops, where RIGHT changes Lower to Keep.
 name video_fg_mac
 requires mac-app
 save warlock
-env DM_TEST_VIDEO_FIRSTBOOT=1
+env DM_TEST_VIDEO_FIRSTBOOT=1 "DM_TEST_GPU_NAME=Apple M6" DM_TEST_GPU_CORES=12 DM_TEST_RAM_GB=16 DM_TEST_SCREEN_PX=2560x1440 DM_TEST_DRAWABLE_PX=2560x1440 DM_TEST_SCREEN_HZ=60 "DM_TEST_PRODUCT=Mac mini"
 timeout 240
 
 enter_game
@@ -36,8 +37,6 @@ press UP
 press UP
 press UP
 press RIGHT
-sleep 0.5
-press RIGHT
 sleep 1
 msg OptionsPanelMessage:AcceptChanges
 sleep 5
@@ -48,15 +47,24 @@ press LEFT
 sleep 1
 msg OptionsPanelMessage:AcceptChanges
 sleep 5
+press RIGHT
+sleep 1
+msg OptionsPanelMessage:AcceptChanges
+sleep 5
 quit
-check event picture how=first up=2 fg=1
+check event picture how=first up=2 fg=1 s3d=1 rt=3
 check event video_row row=drops value=1
 check event video_row row=s3d
-check event picture how=apply up=2 fg=1
-check event scale3d pct=75
+check event picture how=apply up=2 fg=1 s3d=2
+check event picture how=apply up=2 fg=1 s3d=0
+check event picture how=apply up=2 fg=1 s3d=1
+check event scale3d pct=85 tw=2176 th=1224 ow=2560 oh=1440
+check event scale3d pct=75 tw=1920 th=1080 ow=2560 oh=1440
 check event scale3d pct=99
-check log_has "temporal scaler: .* built in" min=3
+check log_has "temporal scaler: .* built in" min=4
+check log_has re="temporal scaler: 2176x1224 .* -> 2560x1440" last="temporal scaler: .* built in"
 check log_has "temporal scaler: camera jitter seen"
-check log_has "frame generation: interpolator .* built in" min=3
+check log_has "frame generation: interpolator .* built in" min=4
+check log_has re="frame generation: interpolator 2176x1224 -> 2560x1440" last="frame generation: interpolator .* built in"
 check no_red
 check no_red_log
