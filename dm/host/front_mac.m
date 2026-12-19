@@ -560,7 +560,6 @@ static int ctl_app(const char *w) {
     return 0;
 }
 static const char *ui(const char *k) { const char *dm_ui(const char *key); return dm_ui(k); }
-static void show_keys(void) { NSAlert *a = [NSAlert new]; a.messageText = @(ui("dmAppKeysTitle")); a.informativeText = @(ui("dmAppKeysText")); [a addButtonWithTitle:@(ui("dmAppOK"))]; [a runModal]; }
 // 分享日志的脱敏规则（dm_scrub.c，同 iOS 的 dm_sharelog.m）：家目录 → ~、显示器型号 → <display>、挂着的盘名、登录名 / 全名 / 主机名、
 // 不是本项目自己的包名（org.d2rmobile.*）时的包名，以及存档里的角色名 → <char1> …；路径里的 UUID、/var/folders 与 .d2s 文件名按形状换（见 dm_scrub.c）
 // Scrubbing rules of the shared log (dm_scrub.c, as iOS's dm_sharelog.m): home directory -> ~, display models -> <display>, mounted disk names, login / full / host name,
@@ -706,7 +705,17 @@ double front_display_refresh(char *name, size_t n) {
     (void)n; [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self andSelector:@selector(quitEvent:reply:) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
 }
 - (void)quitEvent:(NSAppleEventDescriptor *)e reply:(NSAppleEventDescriptor *)r { (void)e; (void)r; app_quit("系统退出"); }
-- (void)keys:(id)s { (void)s; show_keys(); }
+- (void)keys:(id)s {
+    // Help is opt-in. A modal alert during the fullscreen transition can disappear
+    // behind the game window and prevent the guest thread from ever starting.
+    (void)s;
+    if (!g_win || g_win.attachedSheet) return;
+    NSAlert *guide = [NSAlert new];
+    guide.messageText = @(ui("dmAppKeysTitle"));
+    guide.informativeText = @(ui("dmAppKeysText"));
+    [guide addButtonWithTitle:@(ui("dmAppOK"))];
+    [guide beginSheetModalForWindow:g_win completionHandler:nil];
+}
 // Window > Minimize (Cmd-M): a background test run emulates it, as the control port's app minimize does
 - (void)minimize:(id)s { if (bgrun()) emu_minimize(1); else [g_win miniaturize:s]; }
 // Minimize is off in full screen (as in other Mac apps) and while minimized; every other item stays on
@@ -1143,7 +1152,6 @@ void front_run(void (*guest)(void)) {
                       if (hid || now - since < idle || !NSPointInRect(m, [win convertRectToScreen:v.frame])) return;   // 已藏过、没到时长、指针不在内容区：不动 | already hidden, not long enough, or pointer outside the content area: leave it
                       [NSCursor setHiddenUntilMouseMoves:YES]; hid = YES; }]; } }
         }
-        if (getenv("DM_APP") && !getenv("DM_APP_ROMFS") && ![NSUserDefaults.standardUserDefaults boolForKey:@"KeysShown"]) { show_keys(); [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"KeysShown"]; }   // 第一次启动给一次键位对照（界面上的按键提示是手柄字母）；以后在「帮助」菜单里 | Show the key mapping once on first launch (button prompts on screen are gamepad letters); afterwards it is in the Help menu
         { const char *e;   // 测试（没人点窗口时用）：DM_TEST_WINSIZE=宽x高 设内容区大小；DM_TEST_FULLSCREEN_AT=<秒> 进全屏；DM_TEST_QUIT_AT=<秒> 走一次退出 | Tests (for when nobody is there to click the window): DM_TEST_WINSIZE=WxH sets the content size; DM_TEST_FULLSCREEN_AT=<seconds> enters full screen; DM_TEST_QUIT_AT=<seconds> goes through one quit
           int w, h; if ((e = getenv("DM_TEST_WINSIZE")) && sscanf(e, "%dx%d", &w, &h) == 2) { [win setContentSize:NSMakeSize(w, h)]; if (bg) { g_emu_win = NSMakeSize(w, h); bg_place(g_emu_win); } layout_game(); }
           if ((e = getenv("DM_TEST_FULLSCREEN_AT"))) for (const char *q = e; q && *q; q = strchr(q, ';') ? strchr(q, ';') + 1 : NULL)   // 「秒[;秒…]」：每个时刻切一次全屏（来回切） | "seconds[;seconds...]": toggle full screen at each time (back and forth)

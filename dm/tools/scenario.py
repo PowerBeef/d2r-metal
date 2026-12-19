@@ -330,7 +330,8 @@ class MacAppBackend(CliBackend):
     """Mac App（玩家装的那个包）：直接起包里的可执行文件当子进程，DM_APP_SUPPORT 指到结果目录里的 support/（存档副本、设置、日志都在那里，iCloud 不同步，
     玩家的存档与日志不动），DM_APP_ROMFS 给资源。测试用的包缺省是 $DM_ROOT/out/macapp_test/D2R Metal.app（没有就用 dm/tools/mac_app.sh 出一个；DM_MAC_APP 可另指）。
     The Mac App (the package players install): its executable runs directly as a child process, with DM_APP_SUPPORT pointing at support/ in the result directory (the save copy, settings and logs live there, iCloud does not sync,
-    and the player's saves and logs are untouched) and DM_APP_ROMFS giving the resources. The test package defaults to $DM_ROOT/out/macapp_test/D2R Metal.app (made with dm/tools/mac_app.sh when missing; DM_MAC_APP points elsewhere)."""
+    and the player's saves and logs are untouched). Launcher installs use their packaged paths. Development bundles use DM_APP_ROMFS.
+    The test package defaults to $DM_ROOT/out/macapp_test/D2R Metal.app (made with dm/tools/mac_app.sh when missing; DM_MAC_APP points elsewhere)."""
     name = 'mac-app'
 
     def start(self):
@@ -340,15 +341,21 @@ class MacAppBackend(CliBackend):
             p = subprocess.run(['bash', os.path.join(DM, 'tools', 'mac_app.sh'), os.path.dirname(app)], capture_output=True, text=True, check=False)
             if p.returncode or not os.path.isdir(app): raise ScenarioError('mac_app.sh failed: ' + (p.stdout + p.stderr).strip()[-300:])
         import plistlib   # noqa: PLC0415
-        with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f: exe = os.path.join(app, 'Contents', 'MacOS', plistlib.load(f).get('CFBundleExecutable', ''))
+        with open(os.path.join(app, 'Contents', 'Info.plist'), 'rb') as f: info = plistlib.load(f)
+        exe = os.path.join(app, 'Contents', 'MacOS', info.get('CFBundleExecutable', ''))
         if not os.access(exe, os.X_OK): raise ScenarioError(f'no executable in {app}')
-        romfs = os.environ.get('DM_APP_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.4.95035', 'Update')
         sup = os.path.join(self.run, 'support'); os.makedirs(sup, exist_ok=True)
         save = prepare_save(self.meta, self.run); shutil.move(save, os.path.join(sup, 'save'))
         srv, port = dmctl.bind()
         env = {k: v for k, v in os.environ.items() if k not in ('DM_SAVE', 'DM_TEMP', 'DM_ROMFS', 'DM_ROOT')}
-        env.update(DM_APP_SUPPORT=sup, DM_APP_ROMFS=romfs, DM_CTL_PORT=str(port), DM_EVENTS=os.path.join(self.run, 'events.ndjson'), DM_AUDIO='0', DM_WATCH=str(self.meta['timeout'] + 60),
+        env.update(DM_APP_SUPPORT=sup, DM_CTL_PORT=str(port), DM_EVENTS=os.path.join(self.run, 'events.ndjson'), DM_AUDIO='0', DM_WATCH=str(self.meta['timeout'] + 60),
                    DM_CRASH_JSON=os.path.join(self.run, 'crash.json'))
+        if info.get('DMLauncherManaged'):
+            # Match Play. Injecting a resource path bypassed the broken first-launch guide in 2.2.0.
+            env.pop('DM_APP_ROMFS', None)
+            env['DM_FROM_LAUNCHER'] = '1'
+        else:
+            env['DM_APP_ROMFS'] = env.get('DM_APP_ROMFS') or os.path.join(DM_ROOT, 'data', 'switch', '3.4.95035', 'Update')
         if self.bgrun is not None: env['DM_TEST_BGRUN'] = self.bgrun   # background (or front) test run: the scenario's own env below still wins
         env.update(scn_env(self.meta['env'], self.run))
         self.log = open(os.path.join(self.run, 'launch.log'), 'wb')

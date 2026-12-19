@@ -1,0 +1,19 @@
+# A fresh Mac install must reach a lit character screen without dismissing a controls dialog.
+name mac_first_launch
+requires mac-app
+save empty
+front fullscreen
+env DM_TEST_VIDEO_FIRSTBOOT=1
+timeout 120
+
+expect_state panels~=CharacterCreatePanel timeout=80
+sleep 3
+fe "0 layout"
+expect layout fs=true timeout=5
+shot first_launch.png
+quit
+check event picture how=first mode=1
+check visible_frame first_launch.png
+check no_red
+check no_red_log
+check exit 0

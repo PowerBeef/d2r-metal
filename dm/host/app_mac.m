@@ -225,10 +225,9 @@ int dm_app_bootstrap(int *argc, char ***argv) {
             alert(T("dmAppBrokenTitle"), T("dmAppBroken")); exit(1);
         }
         NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-        // 包标识换过（内测正式包为了 iCloud 改用与 iOS 包同一个标识）：偏好按包标识分域，选过的资源文件夹、看过键位对照这两项从旧域（公开口径的标识）接过来一次，免得再选一遍
-        // The bundle identifier has changed (the internal build switched to the same identifier as the iOS package for iCloud): preferences are scoped by bundle identifier, so the two items - the chosen resource folder and having seen the key reference - are carried over once from the old domain (the identifier of public builds), to avoid choosing again
+        // Carry the resource folder across a bundle ID change. Help no longer needs a first-run preference.
         if (![ud stringForKey:kRomfsKey] && ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"org.d2rmobile.mac"]) { NSUserDefaults *old = [[NSUserDefaults alloc] initWithSuiteName:@"org.d2rmobile.mac"]; NSString *r = [old stringForKey:kRomfsKey];
-            if (r) { [ud setObject:r forKey:kRomfsKey]; if ([old boolForKey:@"KeysShown"]) [ud setBool:YES forKey:@"KeysShown"]; LOG("App：从旧包标识的偏好里接过资源文件夹 %s", r.UTF8String); } }
+            if (r) { [ud setObject:r forKey:kRomfsKey]; LOG("App：从旧包标识的偏好里接过资源文件夹 %s", r.UTF8String); } }
         NSString *saved = [ud stringForKey:kRomfsKey], *why = nil, *bundled = res_item(@"romfs");
         NSString *rom = bundled ? romfs_root(bundled, &why) : saved ? romfs_root(saved, &why) : nil;
         if (bundled && !rom) { alert(g_romfs_title ?: T("dmAppNotRomfsTitle"), why ?: T("dmAppNoRead")); exit(2); }

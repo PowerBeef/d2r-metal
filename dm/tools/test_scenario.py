@@ -1,6 +1,7 @@
 """scenario.py 的单测：解析（表头、位置参数、坏行）与运行（假宿主照协议回执、按命令发事件），不跑游戏。 | Unit tests for scenario.py: parsing (header, positional arguments, bad lines) and running (a fake host replies per the protocol and emits events per command); the game is not run."""
 import json
 import os
+import plistlib
 from pathlib import Path
 import socket
 import sys
@@ -75,6 +76,32 @@ class ScenarioTest(unittest.TestCase):
 
     def scn(self, text, name='t.scn'):
         p = self.dir / name; p.write_text(text, encoding='utf-8'); return str(p)
+
+    def test_launcher_uses_installed_resources_with_isolated_support(self):
+        app = self.dir / 'Test.app'
+        exe = app / 'Contents/MacOS/Test'
+        exe.parent.mkdir(parents=True)
+        exe.touch(mode=0o700)
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                info = dict(CFBundleExecutable='Test', DMLauncherManaged=managed)
+                (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
+                run = self.dir / str(managed)
+                backend = scenario.MacAppBackend(dict(save='empty', env={}, timeout=10), str(run), False)
+                with mock.patch.dict(os.environ, {'DM_MAC_APP': str(app), 'DM_APP_ROMFS': '/fixture'}, clear=True), \
+                     mock.patch.object(scenario.dmctl, 'bind', return_value=(None, 1)), \
+                     mock.patch.object(scenario.dmctl, 'Ctl'), mock.patch.object(scenario.subprocess, 'Popen') as launch:
+                    backend.start()
+                    backend.log.close()
+                    env = launch.call_args.kwargs['env']
+                self.assertEqual(env['DM_APP_SUPPORT'], str(run / 'support'))
+                self.assertTrue((run / 'support/save').is_dir())
+                if managed:
+                    self.assertEqual(env['DM_FROM_LAUNCHER'], '1')
+                    self.assertNotIn('DM_APP_ROMFS', env)
+                else:
+                    self.assertEqual(env['DM_APP_ROMFS'], '/fixture')
+                    self.assertNotIn('DM_FROM_LAUNCHER', env)
 
     def test_low_space_stops_before_launch(self):
         path = self.scn('name capture\nsave empty\nenv DM_FRAME_REC=1:5:{run}/clip\n\nquit\n')

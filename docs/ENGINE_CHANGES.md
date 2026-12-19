@@ -896,3 +896,9 @@ On December 15 the direct skill and character shortcuts displayed the nearby NPC
 The 1.0.35.0 shortcut path now uses the game's inventory binding to create the menu group. It selects the requested page via the same method as the mouse in that poll. It looks up the live panel ID across the group's slots including hidden tabs, and checks the handler, count and current page before switching. An existing group changes pages directly. Dialogs, held items, pending transactions, target selection and other bindings retain their original handling. The host writes no widget flags.
 
 The menu_tabs01 observations, group01 handoff and menutest01 run in re/live/qa confirm that the keyboard pages, pointer selection and controller Back use the same group. The automated route checks event coverage, state and visible frames. Review the shots for overlap and the highlighted tab. The first isolated run passed 61 steps and 15 checks, with 42 passing UI assertions in t_ui_taps plus the keyboard test. Use the checkout command dm/verify/dev.sh mac-menus to repeat this check.
+
+### Mac first launch and the controls guide
+
+On December 19, 2026, the v2.2.0 launcher opened a black fullscreen window on the M6 Mac mini. Two samples of the stalled process showed the main thread waiting in the controls alert before it created the game thread. Marking the guide as seen let the same install reach character selection. The Mac host now presents the guide only from Help, attached to the game window. This changes no game code or save format.
+
+The first-launch scenario starts with an empty save, checks fullscreen and verifies the captured image. A matching development build reached the character screen at 2560 × 1440 without input. The upgrade rehearsal also runs this check using the installed resource paths, since passing a test resource path used to skip the alert.

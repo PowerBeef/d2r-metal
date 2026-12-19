@@ -162,7 +162,9 @@ Play with touch controls or a paired controller. Recommended balances lighting a
 
 Use Apple silicon with macOS 27 or later, or an A14 or later with iOS or iPadOS 27 or later. A14–A16 devices also need the one-time [Legacy Device Pack](docs/LEGACY_DEVICES.md). Devices with 4 GB of memory have little room to spare.
 
-**D2R Metal 2.2.0 for Mac requires game update 1.0.35.0.** [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) uses the [previous game update](docs/MAC.md#matching-the-game-update). Keep your current installation and game files until you choose to upgrade.
+**Black screen on first launch with v2.2.0?** Quit the game, open D2R Metal Launcher in Applications and choose **Update** to install [v2.2.1](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.2.1). The controls guide is available under **Help → Keys, Mouse and Controller**.
+
+**D2R Metal 2.2.x for Mac requires game update 1.0.35.0.** [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) uses the [previous game update](docs/MAC.md#matching-the-game-update). Keep your current installation and game files until you choose to upgrade.
 
 #### Mac
 
@@ -210,7 +212,7 @@ The memory columns are examples from the recommendation tests with the required 
 
 <h2 align="center" id="getting-started"><img src="docs/images/r3-plate-start.jpg" width="100%" alt="Get Started"></h2>
 
-**[Check which game update matches your version](docs/MAC.md#matching-the-game-update) before installing.** Use your own Nintendo Switch copy of Diablo II: Resurrected with Reign of the Warlock. Use **1.0.35.0** for v2.2.0 and for builds from this source. Back up your saves before upgrading. [Use your own game files](docs/GAME_FILES.md). This project distributes neither the game nor its updates.
+**[Check which game update matches your version](docs/MAC.md#matching-the-game-update) before installing.** Use your own Nintendo Switch copy of Diablo II: Resurrected with Reign of the Warlock. Use **1.0.35.0** for v2.2.x and for builds from this source. Back up your saves before upgrading. [Use your own game files](docs/GAME_FILES.md). This project distributes neither the game nor its updates.
 
 **On a Mac:**
 

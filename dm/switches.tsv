@@ -8,8 +8,8 @@ DM_AIM_CONE	host	host/hle_private_aim.c	-
 DM_AOC_OWNED	host	host/hle_misc.c	-
 DM_APP	host	host/app_mac.m host/dm_padmode.c host/dm_tables.c host/front_mac.m …	-
 DM_APP_POOL_ADD_MB	host	host/hle_svc.c host/tests/t_svc_mem.c	-
-DM_APP_ROMFS	host,tools	host/app_mac.m host/front_mac.m tools/scenario.py	-
-DM_APP_SUPPORT	host,other	host/app_mac.m host/dm_ctl_cmds.c host/dm_padmode.c host/front_mac.m …	y
+DM_APP_ROMFS	host,tools	host/app_mac.m tools/scenario.py tools/test_scenario.py	-
+DM_APP_SUPPORT	host,other,tools	host/app_mac.m host/dm_ctl_cmds.c host/dm_padmode.c host/front_mac.m …	y
 DM_ASC_ENV	ios-tools	ios/tools/asc_env.sh	-
 DM_ASSETS_TEST	ios	ios/Sources/main.m	-
 DM_ASSET_BASE	ios,ios-tools	ios/Sources/asset_dl.m ios/Sources/main.m ios/run.sh	y
@@ -84,7 +84,7 @@ DM_FPS	gfx,tools	gfx/nvn/nvn_mtl.m tools/workspace_storage.py	y
 DM_FRAMES	gfx,host	gfx/tests/nvn_replay.m host/diag.c	y
 DM_FRAME_REC	gfx,tools	gfx/nvn/nvn_framerec.inc gfx/tests/t_framerec.m tools/workspace_storage.py	y
 DM_FREE_ACCOUNT	ios-tools	ios/run.sh	-
-DM_FROM_LAUNCHER	host,other	host/app_mac.m launcher/Sources/D2RMetalLauncher/LauncherModel.swift	-
+DM_FROM_LAUNCHER	host,other,tools	host/app_mac.m launcher/Sources/D2RMetalLauncher/LauncherModel.swift tools/test_scenario.py	-
 DM_FS	host	host/main.c	-
 DM_FSLOG	host	host/hle_fs.c	-
 DM_FSLOG_HASH	host	host/hle_fs.c	-

@@ -280,12 +280,15 @@ def main(argv):
             subprocess.run([LSREGISTER, '-u', stand], capture_output=True); shutil.rmtree(stand_dir, ignore_errors=True)
             subprocess.run([LSREGISTER, '-f', a.installed], capture_output=True)
             if not game_gone: quit_app(TEST_ID, f'{new_app}/Contents/MacOS/')
-            out = os.path.join(run, 'scenario')
-            sc = subprocess.run([sys.executable, os.path.join(DM, 'tools', 'scenario.py'), 'run', os.path.join(DM, 'verify', 'scenarios', 'enter_game.scn'),
-                                 '--backend', 'mac-app', '--out', out], env=dict(os.environ, DM_MAC_APP=new_app, DM_TEST_VIDEO_FIRSTBOOT='1'),
-                                capture_output=True, text=True, timeout=900)
-            res_line = next((l for l in reversed(sc.stdout.splitlines()) if l.startswith('RESULT')), '')
-            check('a game scenario on the updated app (enter_game)', sc.returncode == 0 and '"verdict": "OK"' in res_line, res_line[:160])
+            # Exercise first launch before a populated save. Require a real fullscreen picture without any input.
+            for name, folder in (('picture/mac_first_launch', 'first-launch'), ('enter_game', 'scenario')):
+                scenario = os.path.join(DM, 'verify', 'scenarios', name + '.scn')
+                sc = subprocess.run([sys.executable, os.path.join(DM, 'tools', 'scenario.py'), 'run', scenario,
+                                     '--backend', 'mac-app', '--out', os.path.join(run, folder)],
+                                    env=dict(os.environ, DM_MAC_APP=new_app, DM_TEST_VIDEO_FIRSTBOOT='1'),
+                                    capture_output=True, text=True, timeout=900)
+                res_line = next((l for l in reversed(sc.stdout.splitlines()) if l.startswith('RESULT')), '')
+                check(f'a game scenario on the updated app ({name})', sc.returncode == 0 and '"verdict": "OK"' in res_line, res_line[:160])
 
         if a.clean_mac:   # the new release's Repair, in the sandbox (same build: the previous version stays)
             ok, detail = launcher('repair')

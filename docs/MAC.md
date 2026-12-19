@@ -15,7 +15,7 @@ Check the D2R Metal version you plan to run before choosing the update for your 
 | D2R Metal version | Required game update |
 | --- | --- |
 | [v2.1.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.1.0) | **1.0.34.0** |
-| [v2.2.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.2.0) | **1.0.35.0** |
+| [v2.2.0](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.2.0) and [v2.2.1](https://github.com/PowerBeef/d2r-metal/releases/tag/v2.2.1) | **1.0.35.0** |
 
 You can keep playing v2.1.0 until you have the matching files for the new build. Keep the older files separate, and back up your characters and shared stash before opening them in a newer game. If you return to the older game, use the backup made before upgrading. Compatibility of newer saves with the older game is unverified.
 
@@ -46,7 +46,7 @@ The App gets the project's own icon (the layered Runestone icon from `dm/brand`)
 
 Open the game from the launcher (an App it installs already knows where your game files are) or double-click an App you built. An App you built asks on its first launch for the **game resource folder**: pick `~/dm-work/data/switch/3.4.95035/Update` (or the `RomFS` inside it); it must contain a `data` folder. Choosing the folder that directly holds the `.data` files and `build_manifest.psv` also works. A wrong choice is explained and you are asked again; a correct one is remembered.
 
-A key reference is then shown once; afterwards it is under Help in the menu bar.
+Choose **Help → Keys, Mouse and Controller** in the menu bar when you want the controls guide. Starting with v2.2.1, the game opens directly so that a hidden guide cannot block the first frame.
 
 Language: the first launch follows the system language: a Chinese system starts in Chinese, every other one in English. To change it (Chinese, English, Spanish, Russian or Korean): Options → Extras, the language switch in the first row → Apply → close and reopen the App.
 

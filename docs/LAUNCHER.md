@@ -4,7 +4,7 @@ The launcher installs D2R Metal on your Mac from your own game files and keeps i
 
 ## What you need
 
-These instructions cover D2R Metal 2.2.0 for Mac. If you downloaded v2.1.0, [check the game update for that release](MAC.md#matching-the-game-update) before selecting files.
+These instructions cover D2R Metal 2.2.x for Mac. If you downloaded v2.1.0, [check the game update for that release](MAC.md#matching-the-game-update) before selecting files.
 
 - **A Mac with Apple silicon and macOS 27 or later.**
 - **Your own copy of the game:** the Nintendo Switch release of Diablo II: Resurrected with the Reign of the Warlock expansion, updated to **1.0.35.0**, dumped from your own console ([Getting your game files](GAME_FILES.md)).
@@ -35,7 +35,9 @@ These instructions cover D2R Metal 2.2.0 for Mac. If you downloaded v2.1.0, [che
 You can keep using your Mac. **Stop** (or Esc) stops the running step cleanly; quitting the launcher asks first and does the same. The next run
 continues where it stopped, and if your game files were already unpacked the welcome screen offers **Continue** without choosing them again.
 
-4. Press **Play**.
+4. Press **Play**. To see the controls, choose **Help → Keys, Mouse and Controller** from the game’s menu bar.
+
+If v2.2.0 stays black on first launch, quit the game and reopen the launcher in Applications. Let the launcher restart, then choose **Update** for the game. Version 2.2.1 removes the startup dialog that could get hidden during the switch to fullscreen. Your existing 1.0.35.0 files work with this fix.
 
 The launcher is how you open the game, as Battle.net is for Blizzard's games: D2R Metal itself is not in Applications or in app search. If you open
 it some other way (a Dock icon kept from an earlier session, say), it opens the launcher instead.
@@ -194,7 +196,7 @@ python3 dm/verify/launcher_update.py --feed file://$HOME/dm-work/release/1.0.0/m
 
 It clones the install root (APFS clones: instant, no extra space), runs the installed launcher's Update on the copy with a test bundle ID,
 then checks the engine's steps, the install record, the new app (version, icon, signature, host, paths), the previous version kept for
-revert, the hand-over to the launcher (to a test launcher, never the installed one), a game scenario on the updated app and the way back to the
+revert, the hand-over to the launcher (to a test launcher, never the installed one), a first launch with an empty save and a visible fullscreen character screen, an in-game scenario and the way back to the
 previous version; then a stop in the middle of a repair (no process left, the lock released, the next run resumes), a game running during an
 update (refused until it quits), an offline feed and a run killed outright (the next run sweeps what it left). Last, it checks that the real
 install, its app, the installed launcher, the saves and Applications did not change. `--keep` keeps the copy; `--no-game` skips the in-game
