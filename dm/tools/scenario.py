@@ -951,6 +951,7 @@ def main(argv):
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run'); r.add_argument('files', nargs='+'); r.add_argument('--backend', default='cli', choices=('cli', 'mac-app', 'ios-mac', 'device'))
     r.add_argument('--out'); r.add_argument('--headless', action='store_true')
+    r.add_argument('--keep', action='store_true', help='pin default scenario output including screenshots and raw frames')
     r.add_argument('--metal-validation', choices=sorted(METAL_VALIDATION), help='turn on the Metal validation layers; messages go to metal_validation.txt (lint: summary only)')
     r.add_argument('--env', action='append', default=[], help='K=V words (repeatable, shell-quoted) merged into every scenario\'s env; the command line wins')
     r.add_argument('--front', action='store_true', help='run windowed scenarios in front (DM_TEST_BGRUN=0), to watch them; judged for disturbances and redone')
@@ -987,6 +988,10 @@ def main(argv):
         except ScenarioError as e: res, code = dict(name=os.path.basename(f), verdict='RED', reason=str(e)), 1; print(f'SCENARIO {os.path.basename(f)} RED {e}')
         results.append(res); codes.append(code)
     rc = final_rc(codes)
+    if not a.out:
+        for result in results:
+            if result.get('dir') and (a.keep or (rc == 0 and result['verdict'] == 'OK')):
+                workspace_storage.finish_run(DM_ROOT, result['dir'], keep=a.keep)
     print('RESULT ' + json.dumps(dict(name='scenario', verdict={0: 'OK', 3: 'UNAVAILABLE'}.get(rc, 'RED'), scenarios=[dict(name=r['name'], verdict=r['verdict'], reason=r.get('reason'), dir=r.get('dir')) for r in results]), ensure_ascii=False))
     return rc
 

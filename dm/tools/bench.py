@@ -55,6 +55,7 @@ sys.path.insert(0, HERE)
 import dmevents  # noqa: E402
 import picture  # noqa: E402
 import scenario  # noqa: E402
+import workspace_storage  # noqa: E402
 import workspace_prune  # noqa: E402
 
 DM_ROOT = scenario.DM_ROOT
@@ -363,7 +364,7 @@ def cmd_run(a):
     res = dict(schema='bench/1', route=name, backend=a.backend, picture=a.picture, started=stamp, env=env, host=a.host, environment=environment(), verdict=verdict, missing=missing, reps=reps, summary=summarize(reps))
     out = a.out or os.path.join(base, 'bench.json')
     with open(out, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
-    keep(base, a)
+    finish(base, a)
     show(res)
     if verdict == 'NOT_JUDGED' and missing and not any(r.get('disturbed') for r in reps): print(f"⚪ BENCH {name} not judged: no measurements for {', '.join(missing)} → {out}")
     elif verdict == 'NOT_JUDGED': print(not_judged_line('BENCH', name, reps) + f' → {out}')
@@ -442,7 +443,7 @@ def cmd_ab(a):
     res['run_spread'] = run_spread(reps, order)
     print_spread(res['run_spread'])
     with open(out, 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
-    keep(base, a)
+    finish(base, a)
     if verdict == 'OK':
         ledger = ledger_write(stamp, envinfo, f'{name}@{a.picture}', a.metric, a.a_env or a.a_host or '-', a.b_env or a.b_host or '-', rows)
         print(f"BENCH-AB OK {name} → {out} (ledger {ledger})")
@@ -505,6 +506,7 @@ def cmd_profile(a):
         verdict = 'NOT_JUDGED'
     res.update(verdict=verdict, missing=missing)
     with open(os.path.join(out, 'why.json'), 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
+    finish(out, a)
     if smp: bench_why.folded(smp, names, os.path.join(out, 'stacks.folded'))
     bench_why.report(res, a.top)
     for fl in res['flags']: print(f'⚠️ {fl}: the samples are off, so the hot tables are only a guide')
@@ -570,6 +572,7 @@ def cmd_headroom(a):
     if res['verdict'] == 'UNAVAILABLE':
         print(f"⚪ BENCH-HEADROOM {name} not judged: missing fits {missing}, disturbed {r.get('disturbed')}")
     with open(os.path.join(root, 'headroom.json'), 'w', encoding='utf-8') as f: json.dump(res, f, ensure_ascii=False, indent=1)
+    finish(root, a)
     print('RESULT ' + json.dumps(dict(name='bench-headroom', verdict=res['verdict'], route=name, segments={k: {x: v[x] for x in ('own_work_ms', 'free_ms', 'last_clean_n')} for k, v in res['segments'].items()}, file=os.path.join(root, 'headroom.json'))))
     return {'OK': 0, 'UNAVAILABLE': 3, 'RED': 1}[res['verdict']]
 
@@ -675,7 +678,6 @@ def cmd_regress(a):
     for i, v in enumerate(order, 1):
         print(f'== {i}/{len(order)} 变体 | variant {v}', flush=True)
         reps[v].append(run_once(a.route, a.backend, os.path.join(out, f'{i:02d}{v}'), picture_env(a.picture, a.backend, benv if v == 'A' else {}), hosts[v], a.cool))
-    keep(out, a)
     envinfo = environment(); by = {m: compare(reps, m) for m in metrics}; rows = [r for rr in by.values() for r in rr]
     holm(rows, family_size=ncmp)   # one family: every segment x metric of this regression
     for r in rows:
@@ -692,6 +694,7 @@ def cmd_regress(a):
     print_spread(spread)
     with open(os.path.join(out, 'regress.json'), 'w', encoding='utf-8') as f:
         json.dump(dict(route=name, picture=a.picture, hosts=hosts, sides=sides, order=order, verdict=verdict, not_judged=unjudged, rows=rows, environment=envinfo, reps=reps, run_spread=spread), f, ensure_ascii=False, indent=1)
+    finish(out, a)
     gap = '; '.join(f"{m} ({', '.join(s)})" for m, s in unjudged.items() if m != 'disturbed')
     dgap = f"{len(dist)} runs disturbed ({'; '.join(dist)[:160]})" if dist else ''
     if verdict == 'UNAVAILABLE': print(f'⚪ BENCH-REGRESS {name}: not judged, ' + '; '.join(x for x in (dgap, f'incomplete measurements: {gap}' if gap else '') if x))
@@ -710,10 +713,9 @@ def not_judged(rows, metrics, segs):
     return {m: s for m, s in out.items() if s}
 
 
-def keep(folder, a):
-    """--keep: a .keep file in the result folder, so workspace_prune.py never takes it (A/B evidence cited in a commit or the README)."""
-    if getattr(a, 'keep', False) and os.path.isdir(folder):
-        open(os.path.join(folder, '.keep'), 'w', encoding='utf-8').close()
+def finish(folder, a):
+    """Retain explicit reports and pinned evidence. Run housekeeping after all timed repetitions."""
+    workspace_storage.finish_run(DM_ROOT, folder, keep=bool(getattr(a, 'keep', False) or getattr(a, 'out', None)))
 
 
 def main(argv):
@@ -735,6 +737,8 @@ def main(argv):
     bl = sub.add_parser('baseline'); bl.add_argument('op', choices=('save',)); bl.add_argument('--host'); bl.add_argument('--name', help='baseline folder name (default: the git revision)')
     rg = sub.add_parser('regress'); rg.add_argument('route'); rg.add_argument('--backend', default='cli', choices=('cli',), help='the kept host runs on the command-line host only'); rg.add_argument('--reps', type=int, default=6)
     rg.add_argument('--metrics', default='cpu_ms.p50,nvn_ms.p50,proc_cpu_ms.p50', help='comma-separated; gpu_ms is left out by default: on a fast Mac it is clock-scaled'); rg.add_argument('--cool', type=float, default=120); rg.add_argument('--keep', action='store_true', help='write .keep into the result folder')
+    for sp in (hr, pr):
+        sp.add_argument('--keep', action='store_true', help='pin the benchmark samples and screenshots')
     for sp in (r, b, pr, rg):
         sp.add_argument('--picture', default='rec', choices=('rec', 'rect', 'conv', 'orig', 'rec75', 'rec75t', 'phone'),
                         help="rec uses live Recommended on mac-app and a fixed 1440p reference on cli. orig keeps host defaults. See dm/tools/picture.py")

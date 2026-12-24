@@ -17,6 +17,9 @@ Last lines: LAUNCHER-SELFUPDATE OK|RED, then RESULT {json}.
 """
 import argparse, base64, datetime, hashlib, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
+from workspace_storage import finish_launcher_run
+
 DM_ROOT = os.environ.get('DM_ROOT', os.path.expanduser('~/dm-work'))
 LAUNCHER_ID = 'org.d2rmetal.launcher'
 NAME = 'D2R Metal Launcher.app'
@@ -202,9 +205,10 @@ def main(argv):
     finally:
         # 4. clean up; the installed launcher untouched and still the one macOS opens
         stop(new_proc)
-        for app in (old, os.path.join(root, 'build', 'launcher-previous.noindex', NAME), os.path.join(ref, NAME)):
-            if os.path.isdir(app): subprocess.run([LSREGISTER, '-u', app], capture_output=True)
-        if not a.keep: shutil.rmtree(run, ignore_errors=True)
+        try:
+            finish_launcher_run(run, LSREGISTER, a.keep)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            check('retired test apps', False, str(exc))
         if os.path.isdir(a.launcher): subprocess.run([LSREGISTER, '-f', a.launcher], capture_output=True)
         check('the installed launcher untouched', real_sha is None or sha256(real_exe) == real_sha)
         opener = opens_for_id()

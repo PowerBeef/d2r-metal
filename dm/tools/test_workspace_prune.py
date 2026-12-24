@@ -15,7 +15,7 @@ OLD = time.time() - 30 * 86400
 class PruneTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='prune ')
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.saved = workspace_prune.ROOT
         workspace_prune.ROOT = str(self.root)
 
@@ -51,6 +51,17 @@ class PruneTest(unittest.TestCase):
         got = {os.path.relpath(p, self.root): why for p, why in workspace_prune.candidates(7)}
         self.assertEqual(sorted(got), ['run/bench/baseline/bbb', 'run/bench/old_run'], got)
         self.assertEqual(got['run/bench/baseline/bbb'], 'older bench baseline')
+
+    def test_protected_descendants_unknown_areas_and_redirects_stay(self):
+        for path in ("scenario/pinned/sub/.keep", "scenario/trace/a.gputrace/data",
+                     "bench/capture/a.nvncap", "bench/analysis/re/db", "bench/work/decomp-private/src",
+                     "renderer-audit-123/intermediate/result", "candidates.noindex/old.noindex/data",
+                     "mac-upgrade-1218/fresh/data"):
+            self.put("run/" + path)
+        self.put("run/scenario/redirect/file")
+        (self.root / "run/scenario/redirect/link").symlink_to(self.root)
+        self.age_all()
+        self.assertFalse(workspace_prune.candidates(0))
 
     def test_keep_and_fresh_baselines(self):   # a .keep in a baseline keeps it; a baseline younger than --days stays; with no current link every old one goes
         self.put('run/bench/baseline/old1/host/dmhost'); self.put('run/bench/baseline/old2/.keep', ''); self.put('run/bench/baseline/new1/host/dmhost')

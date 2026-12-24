@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 
@@ -35,6 +36,31 @@ STILL_PX = 0.5          # picture motion below this (in pixels of the frame) cou
 CAM_WALK_PX = 1.0       # camera motion per drawn frame above which the hero counts as walking (limbs)
 FROZEN_LIMB_PX = 1.0    # a drawn frame's fastest limb pixels (95th percentile) below this count as a frozen pose. Measured on an M6, town walk: healthy frames 2.7-17 px, frozen ones 0.0-0.1
 FREEZE_MAX = 3          # the longest run of frozen frames allowed. Healthy runs had at most 1; the fixed clock at 52 days (DM_DETCLOCK_ALIGN_NS), which does freeze the pose, had 16 and 33
+
+
+def frame_file(path, expected):
+    """Keep random access for archived recordings without leaving a second raw copy on disk."""
+    if os.path.lexists(path) or not os.path.isfile(path + '.zst'):
+        return open(path, 'rb')
+    from compression import zstd
+    import workspace_storage
+
+    workspace_storage.preflight(tempfile.gettempdir(), expected)
+    temp = tempfile.TemporaryFile()
+    try:
+        with zstd.open(path + '.zst', 'rb') as src:
+            while chunk := src.read(1 << 20):
+                if temp.tell() + len(chunk) > expected:
+                    raise ValueError('archive exceeds declared frame count')
+                temp.write(chunk)
+        temp.seek(0)
+        return temp
+    except (EOFError, zstd.ZstdError) as exc:
+        temp.close()
+        raise ValueError('damaged frame archive') from exc
+    except BaseException:
+        temp.close()
+        raise
 
 
 def recording(path):
@@ -60,9 +86,9 @@ def recording(path):
                 raise ValueError(f'nonconsecutive tickets at index {i}')
             previous = ticket
             rows.append(dict(zip(keys, fields)))
-    with open(path + '.raw', 'rb') as f:
+    expected = len(rows) * h * w * 4
+    with frame_file(path + '.raw', expected) as f:
         size = os.fstat(f.fileno()).st_size
-        expected = len(rows) * h * w * 4
         if not rows or size != expected:
             raise ValueError(f'{len(rows)} rows require {expected} bytes, found {size}')
         data = np.memmap(f, dtype=np.uint8, mode='r', shape=(len(rows), h, w, 4))

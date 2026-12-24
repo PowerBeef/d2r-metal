@@ -27,6 +27,9 @@ import argparse, datetime, fcntl, glob, hashlib, json, os, plistlib, shutil, sig
 from typing import Any
 
 DM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(DM, 'tools'))
+from workspace_storage import finish_launcher_run
+
 DM_ROOT = os.environ.get('DM_ROOT', os.path.expanduser('~/dm-work'))
 TEST_ID = 'org.d2rmobile.mac.updatetest'
 STAND_IN_ID = 'org.d2rmetal.launcher.handovertest'   # the stand-in launcher's id (DM_TEST_LAUNCHER_ID): never the real launcher's
@@ -358,15 +361,16 @@ def main(argv):
         check('ran to the end', False, f'{type(e).__name__}: {e}')
     finally:
         # 7. clean up; the player's own install must not have changed
-        for app in glob.glob(os.path.join(root, '**', '*.app'), recursive=True):
-            subprocess.run([LSREGISTER, '-u', app], capture_output=True)
+        try:
+            finish_launcher_run(run, LSREGISTER, a.keep)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            check('retired test apps', False, str(exc))
         if os.path.realpath(a.launcher) != os.path.realpath(a.installed):   # a launcher run from elsewhere registered itself: the installed one again
             subprocess.run([LSREGISTER, '-u', a.launcher], capture_output=True)
             if os.path.isdir(a.installed): subprocess.run([LSREGISTER, '-f', a.installed], capture_output=True)
         cache = subprocess.run(['getconf', 'DARWIN_USER_CACHE_DIR'], capture_output=True, text=True).stdout.strip()
         if cache and os.path.isdir(os.path.join(cache, TEST_ID)): shutil.rmtree(os.path.join(cache, TEST_ID), ignore_errors=True)
         subprocess.run(['defaults', 'delete', TEST_ID], capture_output=True)
-        if not a.keep: shutil.rmtree(run, ignore_errors=True)
         after = snapshot(real)
         check("the player's install untouched", after == before,
               ', '.join(k for k in before if before[k] != after[k]) or 'state, app, saves, /Applications')

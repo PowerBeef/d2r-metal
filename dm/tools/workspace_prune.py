@@ -4,7 +4,7 @@
 What goes (each regenerable or done with):
   - shader libraries of older translation-chain versions (build/cache/metal_shader_cache/b-<V>, all but the version dm/gfx/nvn/dmsh_chain.h names);
   - rewrite products of older revisions (build/cache/dm/out/<P>-<kind>, all but dm/PRODUCT's);
-  - test runs older than --days (run/<area>/<entry>: scenarios, captures, measurements, gate results, ...);
+  - scenario and benchmark runs older than --days. Unknown run areas and private audits stay.
   - bench baselines older than --days other than the current one (run/bench/baseline/<rev>; never `current` or the folder it points to);
   - local test releases older than --days (release/<version>), never the newest one, the release cache or the notes;
   - Mac App test copies older than a day (out/macapp_test, out/macapp-<name>; never out/macapp, the player's App).
@@ -19,7 +19,7 @@ Rules for run/ (rules, not a list, so a tool's new state file is safe without an
   - a `latest` link and the folder it points to stay.
 
 Usage: workspace_prune.py [--apply] [--days N] [--quiet]
-  without --apply it only lists; the last line is "PRUNE <total> GB in use, <n> GB to free"
+  without --apply it only lists allocated space, including blocks shared with other files
   --apply moves everything listed into ~/.Trash/dm-work prune <date> (one folder; recoverable until the Trash is emptied)
   --quiet prints only the last line (the session-start check uses it)
 Standard library only.
@@ -27,6 +27,9 @@ Standard library only.
 import argparse, os, re, shutil, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from workspace_storage import protected_tree  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(HERE))
 ROOT = os.path.expanduser(os.environ.get('DM_ROOT') or '~/dm-work')
 DAY = 86400
@@ -78,14 +81,16 @@ def candidates(days):
         for n in sorted(os.listdir(shaders)):
             if n.startswith('b-') and n != 'b-' + chain: out.append((os.path.join(shaders, n), 'older shader library version'))
     products = os.path.join(ROOT, 'build', 'cache', 'dm', 'out')
-    try: prod = open(os.path.join(REPO, 'dm', 'PRODUCT'), encoding='utf-8').read().strip()
+    try:
+        with open(os.path.join(REPO, 'dm', 'PRODUCT'), encoding='utf-8') as version:
+            prod = version.read().strip()
     except OSError: prod = None
     if prod and os.path.isdir(products):
         for n in sorted(os.listdir(products)):
             if not n.startswith(prod + '-'): out.append((os.path.join(products, n), 'older rewrite product'))
     run = os.path.join(ROOT, 'run')
-    if os.path.isdir(run):
-        for area in sorted(os.listdir(run)):
+    if os.path.isdir(run) and not os.path.lexists(os.path.join(run, '.keep')):
+        for area in ('bench', 'scenario'):
             a = os.path.join(run, area)
             if not os.path.isdir(a) or os.path.islink(a) or os.path.exists(os.path.join(a, '.keep')): continue
             latest = os.path.realpath(os.path.join(a, 'latest')) if os.path.islink(os.path.join(a, 'latest')) else None
@@ -106,7 +111,7 @@ def candidates(days):
         for n in sorted(os.listdir(apps)):
             p = os.path.join(apps, n)
             if (n == 'macapp_test' or n.startswith('macapp-')) and now - newest(p) > DAY: out.append((p, 'Mac App test copy older than a day'))
-    return out
+    return [(p, why) for p, why in out if not protected_tree(p)]
 
 
 def main():
@@ -120,9 +125,12 @@ def main():
     if a.apply and items:
         trash = os.path.join(os.path.expanduser('~/.Trash'), 'dm-work prune ' + time.strftime('%Y-%m-%d %H%M%S'))
         for p, _, _ in items:
+            if protected_tree(p):
+                raise ValueError(f'Protection changed since inventory at {p}')
             dst = os.path.join(trash, os.path.relpath(p, ROOT)); os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.move(p, dst)
         if not a.quiet: print('moved %d item(s) to %s' % (len(items), trash))
-    print('PRUNE %.1f GB in use, %.1f GB %s' % (total / 1e9, free / 1e9, 'moved to the Trash' if a.apply else 'to free (run with --apply)'))
+    print('PRUNE %.1f GB allocated, %.1f GB %s (includes shared blocks)' %
+          (total / 1e9, free / 1e9, 'moved to the Trash' if a.apply else 'selected for review'))
     return 0
 
 

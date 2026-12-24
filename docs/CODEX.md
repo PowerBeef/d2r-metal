@@ -66,6 +66,31 @@ Full setup, extraction, installation and GPU trace tools retain their own space 
 For CLI and Mac app scenario recordings, the runner checks the raw output before launch using the crop
 or game resolution, four bytes per pixel and the duration. It assumes 3840 × 2160 when dimensions are
 unknown and 120 Hz unless pinned to 30 or 60. Check larger, faster or unbounded sessions separately.
+The limit is 5 GiB per recording. For standard `run/scenario/<run>` output, that budget also
+includes existing raw and archived clips in the area. Shorten or crop the capture, or for a planned exception set
+`DM_QA_LARGE_CAPTURE=1`. The 8 GiB free-space reserve still applies.
+
+### Retain test evidence
+
+Use `--keep` on `scenario.py run` or a benchmark when the original files matter. For Mac runs,
+put `.keep` in the run directory before starting another run. Pin the whole area with
+`run/<area>/.keep` before a release investigation. Explicit output paths stay outside automatic cleanup.
+
+After successful default runs, the checkout records replaceable PNG screenshots and benchmark
+`frames.tsv` and `nvn.tsv` samples in `.qa-disposable.json`. This covers `scenario`, `bench` and the
+Mac enter, menus, repair and check commands when the driver produces one identifiable result.
+Each area keeps its newest two managed runs. On subsequent runs, older marked files expire after
+seven days or when they no longer fit the area's 1 GiB budget. These are soft limits. Saved games,
+reports, logs, baselines, private analysis, GPU traces, unmarked runs, edited files, failed or disturbed
+results and the `latest` target stay. Keep the release workspace's explicit benchmark pins.
+
+Default scenario recordings of at least 64 MiB get lossless Zstandard compression after success.
+For a completed custom recording, use
+`dm/verify/dev.sh storage --root "$workspace" --compress "$recording.raw"` with Python 3.14.
+The tool checks the frame count and verifies a SHA-256 round trip before removing the raw file.
+Keep the TSV index alongside the archive. `motion_scan.py` reads the original prefix, using temporary
+space for random access. To restore a raw copy use `zstd -dk "$recording.raw.zst"`.
+Recordings stay local and do not expire automatically.
 
 ### Prepare one candidate
 
@@ -80,7 +105,10 @@ dm/verify/dev.sh storage --root "$workspace" --prepare "$candidate_id"
 The second command creates or reopens `run/candidates.noindex/<id>.noindex/{clean,upgrade}` and labels
 each root empty or populated. It refuses symlinks and unrelated candidate folders. Use the printed paths
 for the installer tests. Keep the marker and the run evidence together. Reusing a populated root cannot
-prove a fresh install.
+prove a fresh install. Before starting another candidate, review any previous clean or upgrade root
+containing game data or a build cache. Pin required rollback roots with a separate `.keep` inside
+each one. Retire obsolete fixtures only after confirming they are inactive and verifying retained
+game inputs and evidence. The preparation command never deletes a previous candidate.
 
 - **Read the sizes correctly.** Allocated bytes include blocks shared by APFS clones. Exclusive bytes cover only
   blocks private to individual files. Unknown bytes have no usable private-size measurement. Hard links are
@@ -98,14 +126,22 @@ prove a fresh install.
   build space with available disk space. Keep a short event window, settings, hashes, metrics and verdict
   for each case. Keep full traces and recordings that reproduce an open issue. Before considering local
   removal, verify a private archive by checksum and reopen the evidence.
-- **Finish a rehearsal.** Close each test app, unregister its exact QA path and check for duplicate entries.
-  Store retained apps under `.noindex`. If a completed copy keeps reappearing, record its path and rename
-  the inactive test bundle from `.app` to `.app.noindex`. Restore the original name before using it again.
-  Leave the player’s apps, working rollback pair, source files and baselines alone.
+- **Finish a rehearsal.** Use the default disposable runs of `launcher_update.py` and
+  `launcher_selfupdate.py`. With `--keep` they unregister and rename their closed test apps to
+  `.app.noindex`. Inspect any cleanup failure before retrying. For manual runs, close the QA apps,
+  unregister their exact paths and park the inactive bundles the same way. A parent folder ending
+  in `.noindex` alone still allows launched bundles to appear in Apps. Record original paths and
+  restore the names of both rollback partners before reuse. Leave player installs untouched.
+- **Check for duplicates.** Run `dm/verify/dev.sh storage --root ~/dm-work --check-apps` after QA.
+  This filesystem check lists D2R bundles even inside hidden folders and fails above one active app.
+  Keep only the development build in `macapp_test` active. Check macOS registrations separately.
+  `--prepare` refuses a new candidate with leftover apps in its candidate tree, while allowing
+  a matching rehearsal to resume. Never reset the system registration database.
 
-Use `python3 dm/tools/workspace_prune.py` only for a preview in a matching workspace. Its size estimate
-includes shared blocks. Put `.keep` in run areas holding release evidence. Review the paths and obtain explicit
-approval before any pruning. Moving a folder to Trash does not immediately free its storage.
+Use `python3 dm/tools/workspace_prune.py` for a preview in a matching workspace. Its size estimate
+includes shared blocks. Under `run/` it considers only scenarios and benchmarks. It skips trees with
+private analysis, GPU traces, nested pins or redirected directories. Review the paths and obtain
+explicit approval before `--apply`. Moving a folder to Trash does not immediately free its storage.
 
 ## Active Mac development
 

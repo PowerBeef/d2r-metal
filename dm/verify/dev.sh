@@ -10,7 +10,7 @@ storage_check() {
 }
 
 route_mac() {
-  local pin rc root product driver interpreter
+  local pin rc root product driver interpreter started
   # Preserve trailing empty values so duplicate settings cannot collapse into one.
   if pin=$(git config --local --get-all d2r.macProfile && printf .); then
     pin=${pin%$'\n.'}
@@ -43,6 +43,12 @@ route_mac() {
     case "$mode" in
       mac-build) storage_check "$root" build ;;
       mac-verify) storage_check "$root" verify ;;
+      mac-enter|mac-menus|mac-repair|mac-check)
+        started=$(date +%s)
+        "$interpreter" -I -B "$driver" "$@"
+        "$interpreter" -I -B dm/tools/workspace_storage.py --root "$root" --finish-mac "$mode" "$started" ||
+          echo "QA retention incomplete. Inspect the run before cleanup." >&2
+        exit 0 ;;
       mac-qa) if [[ " $* " == *" --record "* ]]; then storage_check "$root/run" audio; fi ;;
       capture) storage_check "$root/run" audio ;;
     esac
